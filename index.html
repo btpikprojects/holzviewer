@@ -2908,6 +2908,9 @@ const state = {
   elementGroups: [],
   elementByObject: null,
   selectedElements: [],
+  historyUndo: [],
+  historyRedo: [],
+  historyLimit: 100,
   hideMode: false,
   rulerMode: false,
   rulerTool: 'points',
@@ -4785,7 +4788,17 @@ const I18N = {
     libraryUnlock: 'Открыть',
     libraryWrongPassword: 'Неверный пароль',
     libraryRemember: 'Запомнить на этом компьютере',
-    libraryDecrypting: 'Расшифровка'
+    libraryDecrypting: 'Расшифровка',
+    historyHide: 'скрытие',
+    historyShow: 'показ',
+    historyGroup: 'группа',
+    historyShowAll: 'показ всех',
+    historyWireframe: 'каркас',
+    historyGrid: 'сетка',
+    historyRotate: 'вращение',
+    historyUndo: 'Отменено',
+    historyRedo: 'Повторено',
+    historyEmpty: 'Нечего отменять'
   },
   de: {
     open: 'Modell öffnen', tagline: '3D-Vorschau', eyebrow: '3D-Vorschau / DAE + Texturen',
@@ -4831,7 +4844,17 @@ const I18N = {
     libraryUnlock: 'Öffnen',
     libraryWrongPassword: 'Falsches Passwort',
     libraryRemember: 'Auf diesem Computer merken',
-    libraryDecrypting: 'Entschlüsseln'
+    libraryDecrypting: 'Entschlüsseln',
+    historyHide: 'Ausblenden',
+    historyShow: 'Einblenden',
+    historyGroup: 'Gruppe',
+    historyShowAll: 'Alles einblenden',
+    historyWireframe: 'Drahtgitter',
+    historyGrid: 'Raster',
+    historyRotate: 'Drehung',
+    historyUndo: 'Rückgängig',
+    historyRedo: 'Wiederholt',
+    historyEmpty: 'Nichts rückgängig zu machen'
   },
   en: {
     open: 'Open model', tagline: '3D preview', eyebrow: '3D preview / DAE + textures',
@@ -4877,7 +4900,17 @@ const I18N = {
     libraryUnlock: 'Unlock',
     libraryWrongPassword: 'Wrong password',
     libraryRemember: 'Remember on this computer',
-    libraryDecrypting: 'Decrypting'
+    libraryDecrypting: 'Decrypting',
+    historyHide: 'hide',
+    historyShow: 'show',
+    historyGroup: 'group',
+    historyShowAll: 'show all',
+    historyWireframe: 'wireframe',
+    historyGrid: 'grid',
+    historyRotate: 'rotation',
+    historyUndo: 'Undone',
+    historyRedo: 'Redone',
+    historyEmpty: 'Nothing to undo'
   }
 };
 
@@ -5431,22 +5464,146 @@ function toggleGroup(group) {
   const allVisible = group.elements.every((element) => element.object.visible);
   const nextVisible = !allVisible;
 
-  for (const element of group.elements) {
-    setElementVisible(element, nextVisible);
-  }
-  syncGroupState(group);
-  updateVisibilitySummary();
-  refreshSelectionUI();
+  recordHistoryAction(allVisible ? t('historyHide') : t('historyShow'), () => {
+    for (const element of group.elements) {
+      setElementVisible(element, nextVisible);
+    }
+    syncGroupState(group);
+    updateVisibilitySummary();
+    refreshSelectionUI();
+  });
 }
 
 function showAllElements() {
-  for (const element of state.elements) {
-    setElementVisible(element, true);
+  recordHistoryAction(t('historyShowAll'), () => {
+    for (const element of state.elements) {
+      setElementVisible(element, true);
+    }
+    for (const group of state.elementGroups) {
+      syncGroupState(group);
+    }
+    updateVisibilitySummary();
+  });
+}
+
+function captureHistoryState() {
+  const elementIndex = new Map();
+  state.elements.forEach((element, index) => elementIndex.set(element, index));
+
+  return {
+    visibility: Uint8Array.from(state.elements, (element) => (element.object.visible ? 1 : 0)),
+    selected: state.selectedElements
+      .map((element) => elementIndex.get(element))
+      .filter((index) => Number.isInteger(index))
+      .sort((a, b) => a - b),
+    wireframe: state.wireframe,
+    grid: state.grid,
+    autoRotate: state.autoRotate,
+  };
+}
+
+function historyStatesEqual(a, b) {
+  if (!a || !b) return false;
+  if (a.wireframe !== b.wireframe || a.grid !== b.grid || a.autoRotate !== b.autoRotate) return false;
+  if (a.selected.length !== b.selected.length) return false;
+  for (let i = 0; i < a.selected.length; i++) {
+    if (a.selected[i] !== b.selected[i]) return false;
   }
+  if (a.visibility.length !== b.visibility.length) return false;
+  for (let i = 0; i < a.visibility.length; i++) {
+    if (a.visibility[i] !== b.visibility[i]) return false;
+  }
+  return true;
+}
+
+function applyHistoryState(snapshot) {
+  if (!snapshot) return;
+
+  for (let index = 0; index < state.elements.length; index++) {
+    const element = state.elements[index];
+    const visible = snapshot.visibility[index] === 1;
+    element.object.visible = visible;
+    if (element.batchRefs) {
+      for (const ref of element.batchRefs) {
+        ref.batch.setVisibleAt(ref.instanceId, visible);
+      }
+    }
+    updateElementRow(element);
+  }
+
   for (const group of state.elementGroups) {
     syncGroupState(group);
   }
   updateVisibilitySummary();
+
+  if (state.wireframe !== snapshot.wireframe) {
+    state.wireframe = snapshot.wireframe;
+    for (const material of state.materials) {
+      material.wireframe = state.wireframe;
+      material.needsUpdate = true;
+    }
+  }
+
+  state.grid = snapshot.grid;
+  if (gridHelper) gridHelper.visible = state.grid;
+  state.autoRotate = snapshot.autoRotate;
+
+  state.selectedElements = snapshot.selected
+    .map((index) => state.elements[index])
+    .filter(Boolean);
+
+  syncToolbar();
+  refreshSelectionUI();
+}
+
+function resetHistory() {
+  state.historyUndo = [];
+  state.historyRedo = [];
+}
+
+function recordHistoryAction(label, mutate) {
+  if (!state.hasModel) {
+    mutate();
+    return;
+  }
+
+  const before = captureHistoryState();
+  mutate();
+  const after = captureHistoryState();
+
+  if (historyStatesEqual(before, after)) return;
+
+  state.historyUndo.push({ label, before });
+  if (state.historyUndo.length > state.historyLimit) state.historyUndo.shift();
+  state.historyRedo = [];
+}
+
+function undoHistory() {
+  if (!state.hasModel) return;
+
+  if (!state.historyUndo.length) {
+    toast(t('historyEmpty'), 'info', 2000);
+    return;
+  }
+
+  const entry = state.historyUndo.pop();
+  state.historyRedo.push({ label: entry.label, before: captureHistoryState() });
+  applyHistoryState(entry.before);
+  toast(`${t('historyUndo')}: ${entry.label}`, 'info', 2000);
+}
+
+function redoHistory() {
+  if (!state.hasModel) return;
+
+  if (!state.historyRedo.length) {
+    toast(t('historyEmpty'), 'info', 2000);
+    return;
+  }
+
+  const entry = state.historyRedo.pop();
+  state.historyUndo.push({ label: entry.label, before: captureHistoryState() });
+  applyHistoryState(entry.before);
+  toast(`${t('historyRedo')}: ${entry.label}`, 'info', 2000);
 }
 
 function onElementsListClick(event) {
@@ -5456,10 +5613,13 @@ function onElementsListClick(event) {
     if (item) {
       const element = state.elements[Number(item.dataset.element)];
       if (element) {
-        setElementVisible(element, !element.object.visible);
-        syncGroupState(element.group);
-        updateVisibilitySummary();
-        refreshSelectionUI();
+        const visible = element.object.visible;
+        recordHistoryAction(visible ? t('historyHide') : t('historyShow'), () => {
+          setElementVisible(element, !visible);
+          syncGroupState(element.group);
+          updateVisibilitySummary();
+          refreshSelectionUI();
+        });
       }
       return;
     }
@@ -6727,28 +6887,23 @@ function hideElementsInViewport(elements) {
   if (!list.length) return;
 
   const groups = new Set(list.map((element) => element.group));
-  state.selectedElements = [];
-  clearSelection();
 
-  for (const element of list) {
-    setElementVisible(element, false);
-  }
-  for (const group of groups) syncGroupState(group);
-  updateVisibilitySummary();
+  recordHistoryAction(t('historyHide'), () => {
+    state.selectedElements = [];
+    clearSelection();
 
-  const restore = () => {
     for (const element of list) {
-      setElementVisible(element, true);
+      setElementVisible(element, false);
     }
     for (const group of groups) syncGroupState(group);
     updateVisibilitySummary();
-  };
+  });
 
   const text = list.length === 1
     ? t('hiddenOne', { name: list[0].displayName || list[0].name })
     : t('hiddenMany', { n: list.length });
 
-  toast(text, 'info', 6500, { label: t('undo'), onClick: restore });
+  toast(text, 'info', 6500, { label: t('undo'), onClick: undoHistory });
 }
 
 function hideElementInViewport(element) {
@@ -6961,6 +7116,7 @@ function collectDaeGroups(root) {
 }
 
 function buildElementsPanel(root, panelMode = 'obj') {
+  resetHistory();
   clearSelection();
   dom.elementsList.replaceChildren();
   dom.elementsSearch.value = '';
@@ -8113,23 +8269,29 @@ dom.folderInput.addEventListener('change', (event) => {
 dom.btnReset.addEventListener('click', () => resetView(true));
 
 dom.btnRotate.addEventListener('click', () => {
-  state.autoRotate = !state.autoRotate;
-  syncToolbar();
+  recordHistoryAction(t('historyRotate'), () => {
+    state.autoRotate = !state.autoRotate;
+    syncToolbar();
+  });
 });
 
 dom.btnWire.addEventListener('click', () => {
-  state.wireframe = !state.wireframe;
-  for (const material of state.materials) {
-    material.wireframe = state.wireframe;
-    material.needsUpdate = true;
-  }
-  syncToolbar();
+  recordHistoryAction(t('historyWireframe'), () => {
+    state.wireframe = !state.wireframe;
+    for (const material of state.materials) {
+      material.wireframe = state.wireframe;
+      material.needsUpdate = true;
+    }
+    syncToolbar();
+  });
 });
 
 dom.btnGrid.addEventListener('click', () => {
-  state.grid = !state.grid;
-  if (gridHelper) gridHelper.visible = state.grid;
-  syncToolbar();
+  recordHistoryAction(t('historyGrid'), () => {
+    state.grid = !state.grid;
+    if (gridHelper) gridHelper.visible = state.grid;
+    syncToolbar();
+  });
 });
 
 dom.btnShot.addEventListener('click', downloadPreview);
@@ -8435,6 +8597,32 @@ window.addEventListener('resize', onResize);
 
 window.addEventListener('keydown', (event) => {
   if (event.defaultPrevented) return;
+
+  const shortcutTarget = event.target;
+  const shortcutIsEditable = shortcutTarget && (
+    shortcutTarget.tagName === 'INPUT'
+    || shortcutTarget.tagName === 'TEXTAREA'
+    || shortcutTarget.tagName === 'SELECT'
+    || shortcutTarget.isContentEditable
+  );
+
+  if (state.hasModel
+    && !state.libraryOpen
+    && !shortcutIsEditable
+    && (event.ctrlKey || event.metaKey)
+    && !event.altKey) {
+    if (event.code === 'KeyZ') {
+      event.preventDefault();
+      if (event.shiftKey) redoHistory();
+      else undoHistory();
+      return;
+    }
+    if (event.code === 'KeyY') {
+      event.preventDefault();
+      redoHistory();
+      return;
+    }
+  }
 
   if (state.libraryOpen) {
     if (event.key === 'Escape') {
