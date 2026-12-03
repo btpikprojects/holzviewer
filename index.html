@@ -2868,6 +2868,10 @@ const state = {
   libraryUnlocking: false,
   libraryLoading: false,
   libraryDbPromise: null,
+  batches: [],
+  unbatchedElements: [],
+  batchSources: null,
+  elementByBatch: null,
 };
 
 let renderer;
@@ -2947,6 +2951,9 @@ scene.add(rimLight);
 
 const modelHolder = new THREE.Group();
 scene.add(modelHolder);
+
+const modelSources = new THREE.Group();
+modelSources.name = 'Model sources';
 
 const selectionOutline = new THREE.Group();
 selectionOutline.visible = false;
@@ -3494,14 +3501,12 @@ function pickRulerHitAt(clientX, clientY) {
   viewportPointer.set(x, y);
   viewportRaycaster.setFromCamera(viewportPointer, camera);
 
-  const targets = [];
-  for (const element of state.elements) {
-    if (element.object.visible && isEffectivelyVisible(element.object)) targets.push(element.object);
-  }
+  const targets = elementPickTargets();
   if (!targets.length) return null;
 
   const hits = viewportRaycaster.intersectObjects(targets, true);
-  for (const hit of hits) {
+  for (const rawHit of hits) {
+    const hit = resolveBatchedHit(rawHit);
     if (!hit.object.isMesh || !hit.face || !hit.object.geometry?.attributes?.position) continue;
     if (!isEffectivelyVisible(hit.object)) continue;
     return hit;
@@ -5283,6 +5288,11 @@ function updateElementRow(element) {
 
 function setElementVisible(element, visible) {
   element.object.visible = visible;
+  if (element.batchRefs) {
+    for (const ref of element.batchRefs) {
+      ref.batch.setVisibleAt(ref.instanceId, visible);
+    }
+  }
   updateElementRow(element);
   if (!visible && isElementSelected(element)) {
     state.selectedElements = state.selectedElements.filter((item) => item !== element);
@@ -5417,7 +5427,7 @@ const viewportPointer = new THREE.Vector2();
 
 function isEffectivelyVisible(object) {
   let node = object;
-  while (node && node !== modelHolder) {
+  while (node && node !== modelHolder && node !== modelSources) {
     if (!node.visible) return false;
     node = node.parent;
   }
@@ -5425,6 +5435,45 @@ function isEffectivelyVisible(object) {
 }
 
 const orbitPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function elementPickTargets() {
+  const targets = [];
+
+  if (state.batches.length) {
+    targets.push(...state.batches);
+    for (const element of state.unbatchedElements) {
+      if (element.object.visible && isEffectivelyVisible(element.object)) targets.push(element.object);
+    }
+  } else {
+    for (const element of state.elements) {
+      if (element.object.visible && isEffectivelyVisible(element.object)) targets.push(element.object);
+    }
+  }
+
+  return targets;
+}
+
+function resolveBatchedHit(hit) {
+  const batch = hit.object;
+  if (!batch?.isBatchedMesh || hit.batchId === undefined) return hit;
+
+  const source = state.batchSources?.get(batch)?.[hit.batchId];
+  if (!source) return hit;
+
+  let face = hit.face;
+  if (face) {
+    const geometryId = batch.getGeometryIdAt(hit.batchId);
+    const range = batch.getGeometryRangeAt(geometryId, {});
+    face = {
+      ...face,
+      a: face.a - range.vertexStart,
+      b: face.b - range.vertexStart,
+      c: face.c - range.vertexStart,
+    };
+  }
+
+  return { ...hit, object: source.mesh, face, batchedObject: batch };
+}
 
 function pickScenePointAt(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
@@ -5437,13 +5486,7 @@ function pickScenePointAt(clientX, clientY) {
   viewportPointer.set(x, y);
   viewportRaycaster.setFromCamera(viewportPointer, camera);
 
-  const targets = [];
-  for (const element of state.elements) {
-    if (element.object.visible && isEffectivelyVisible(element.object)) {
-      targets.push(element.object);
-    }
-  }
-
+  const targets = elementPickTargets();
   const hits = viewportRaycaster.intersectObjects(targets, true);
   if (hits.length) return hits[0].point.clone();
 
@@ -5535,16 +5578,17 @@ function pickElementAt(clientX, clientY) {
   viewportPointer.set(x, y);
   viewportRaycaster.setFromCamera(viewportPointer, camera);
 
-  const targets = [];
-  for (const element of state.elements) {
-    if (element.object.visible && isEffectivelyVisible(element.object)) {
-      targets.push(element.object);
-    }
-  }
+  const targets = elementPickTargets();
   if (!targets.length) return null;
 
   const hits = viewportRaycaster.intersectObjects(targets, true);
   for (const hit of hits) {
+    if (hit.batchId !== undefined && state.elementByBatch) {
+      const element = state.elementByBatch.get(hit.object)?.[hit.batchId];
+      if (element) return element;
+      continue;
+    }
+
     let node = hit.object;
     while (node && node !== modelHolder) {
       const element = state.elementByObject.get(node);
@@ -5870,16 +5914,14 @@ function hideElementsInViewport(elements) {
   clearSelection();
 
   for (const element of list) {
-    element.object.visible = false;
-    updateElementRow(element);
+    setElementVisible(element, false);
   }
   for (const group of groups) syncGroupState(group);
   updateVisibilitySummary();
 
   const restore = () => {
     for (const element of list) {
-      element.object.visible = true;
-      updateElementRow(element);
+      setElementVisible(element, true);
     }
     for (const group of groups) syncGroupState(group);
     updateVisibilitySummary();
@@ -6111,11 +6153,31 @@ function buildElementsPanel(root, panelMode = 'obj') {
   state.elements = [];
   state.elementGroups = [];
 
-  const sortedGroups = panelMode === 'dae' ? collectDaeGroups(root) : collectObjGroups(root);
+  let panelGroups = panelMode === 'dae' ? collectDaeGroups(root) : collectObjGroups(root);
   dom.elementsGroupNote.textContent = panelMode === 'dae' ? t('byDae') : t('byMaterial');
 
+  const osbElements = [];
+  panelGroups = panelGroups.filter((group) => {
+    const remaining = [];
+    for (const element of group.elements) {
+      if (/board/i.test(element.name)) osbElements.push(element);
+      else remaining.push(element);
+    }
+    group.elements = remaining;
+    return remaining.length > 0;
+  });
+  if (osbElements.length) {
+    panelGroups.unshift({
+      key: 'osb',
+      label: 'OSB',
+      color: groupColor('OSB'),
+      elements: osbElements,
+      collapsed: true,
+    });
+  }
+
   const seenNames = new Map();
-  for (const group of sortedGroups) {
+  for (const group of panelGroups) {
     for (const element of group.elements) {
       const seen = seenNames.get(element.name) || 0;
       seenNames.set(element.name, seen + 1);
@@ -6125,7 +6187,7 @@ function buildElementsPanel(root, panelMode = 'obj') {
 
   const fragment = document.createDocumentFragment();
 
-  sortedGroups.forEach((group, groupIndex) => {
+  panelGroups.forEach((group, groupIndex) => {
     const groupEl = document.createElement('div');
     groupEl.className = 'element-group';
     groupEl.dataset.group = String(groupIndex);
@@ -6238,6 +6300,129 @@ function buildElementsPanel(root, panelMode = 'obj') {
   setPanelOpen(autoOpen ? true : state.panelOpen, false);
 }
 
+function isBatchableMesh(mesh) {
+  if (!mesh || !mesh.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh) return false;
+  if (!mesh.geometry || !mesh.geometry.attributes.position) return false;
+  if (Array.isArray(mesh.material) || !mesh.material) return false;
+  if (mesh.geometry.morphAttributes && Object.keys(mesh.geometry.morphAttributes).length) return false;
+
+  const drawCount = mesh.geometry.drawRange?.count ?? Infinity;
+  if (Number.isFinite(drawCount) && drawCount < mesh.geometry.attributes.position.count) return false;
+
+  return true;
+}
+
+function elementBatchMeshes(element) {
+  const meshes = [];
+  let batchable = true;
+
+  element.object.traverse((child) => {
+    if (!child.isMesh) return;
+    if (!isBatchableMesh(child)) {
+      batchable = false;
+      return;
+    }
+    meshes.push(child);
+  });
+
+  return batchable && meshes.length ? meshes : null;
+}
+
+function batchLayoutKey(mesh) {
+  const geometry = mesh.geometry;
+  const attributes = Object.keys(geometry.attributes).sort().map((name) => {
+    const attribute = geometry.attributes[name];
+    const arrayType = attribute.isInterleavedBufferAttribute
+      ? 'interleaved'
+      : attribute.array?.constructor?.name || 'unknown';
+    return `${name}:${attribute.itemSize}:${attribute.normalized ? 1 : 0}:${arrayType}`;
+  }).join(',');
+
+  return `${mesh.material.uuid}|${geometry.index ? 'indexed' : 'plain'}|${attributes}`;
+}
+
+function buildBatchedModel() {
+  const groups = new Map();
+  const batchedElements = [];
+  const unbatchedElements = [];
+
+  for (const element of state.elements) {
+    element.batchRefs = [];
+    const meshes = elementBatchMeshes(element);
+
+    if (!meshes) {
+      unbatchedElements.push(element);
+      continue;
+    }
+
+    batchedElements.push(element);
+    for (const mesh of meshes) {
+      const key = batchLayoutKey(mesh);
+      let group = groups.get(key);
+      if (!group) {
+        group = { material: mesh.material, meshes: [] };
+        groups.set(key, group);
+      }
+      group.meshes.push({ mesh, element });
+    }
+  }
+
+  state.batches = [];
+  state.unbatchedElements = unbatchedElements;
+  state.elementByBatch = new WeakMap();
+  state.batchSources = new WeakMap();
+
+  if (!batchedElements.length) return;
+
+  modelHolder.updateMatrixWorld(true);
+
+  for (const group of groups.values()) {
+    let vertexCount = 0;
+    let indexCount = 0;
+
+    for (const item of group.meshes) {
+      const geometry = item.mesh.geometry;
+      geometry.computeBoundingSphere();
+      vertexCount += geometry.attributes.position.count;
+      if (geometry.index) indexCount += geometry.index.count;
+    }
+
+    const batch = new THREE.BatchedMesh(group.meshes.length, vertexCount, indexCount, group.material);
+    batch.name = `Batch: ${group.material.name || 'material'}`;
+    batch.perObjectFrustumCulled = true;
+    batch.sortObjects = Boolean(group.material.transparent);
+
+    const elements = new Array(group.meshes.length);
+    const sources = new Array(group.meshes.length);
+
+    for (const { mesh, element } of group.meshes) {
+      const geometryId = batch.addGeometry(mesh.geometry);
+      const instanceId = batch.addInstance(geometryId);
+      elements[instanceId] = element;
+      sources[instanceId] = { mesh, element };
+      element.batchRefs.push({ batch, instanceId });
+    }
+
+    state.elementByBatch.set(batch, elements);
+    state.batchSources.set(batch, sources);
+    state.batches.push(batch);
+    modelHolder.add(batch);
+  }
+
+  for (const element of batchedElements) {
+    modelSources.attach(element.object);
+  }
+  modelSources.updateMatrixWorld(true);
+
+  for (const batch of state.batches) {
+    const sources = state.batchSources.get(batch);
+    for (let index = 0; index < sources.length; index++) {
+      batch.setMatrixAt(index, sources[index].mesh.matrixWorld);
+    }
+    batch.computeBoundingSphere();
+  }
+}
+
 function disposeObject(root) {
   const materials = new Set();
   const textures = new Set();
@@ -6265,6 +6450,19 @@ function clearModel() {
   while (modelHolder.children.length) {
     disposeObject(modelHolder.children[0]);
   }
+
+  while (modelSources.children.length) {
+    const child = modelSources.children[0];
+    child.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+    });
+    child.removeFromParent();
+  }
+
+  state.batches = [];
+  state.unbatchedElements = [];
+  state.batchSources = null;
+  state.elementByBatch = null;
 }
 
 function updateStage(radius) {
@@ -6564,6 +6762,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   }
   syncToolbar();
   buildElementsPanel(object, panelMode);
+  buildBatchedModel();
 }
 
 function createAssetManager(files, urls, blobUrls) {
@@ -7977,6 +8176,10 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 initLibrary();
+
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera };
+}
 
 function animate(now) {
   requestAnimationFrame(animate);
