@@ -8824,6 +8824,18 @@ dom.rulerUnits.addEventListener('click', (event) => {
 });
 
 dom.canvas.addEventListener('pointermove', (event) => {
+  if (state.facadeMode) {
+    if (event.buttons || canvasPress) {
+      hideRulerCursor();
+      return;
+    }
+    const now = performance.now();
+    if (now - rulerHoverLastAt < 45) return;
+    rulerHoverLastAt = now;
+    updateFacadeCursor(event.clientX, event.clientY);
+    return;
+  }
+
   if (!state.rulerMode) {
     hideRulerCursor();
     hideRulerEdgePreview();
@@ -9846,7 +9858,8 @@ function pickFacadePoint(clientX, clientY) {
     const point = rawHit.point.clone();
     if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
-    return { point, normal, element };
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    return { point: snapped.point, normal, element, kind: snapped.kind };
   }
 
   return null;
@@ -10096,6 +10109,7 @@ async function enterFacadeMode() {
   state.facadeStage = 'first';
   state.facadeStart = null;
   clearFacadeMarker();
+  rulerGroup.visible = true;
   document.body.classList.add('facade-mode');
   updateFacadeHud();
 }
@@ -10106,6 +10120,8 @@ function exitFacadeMode() {
   state.facadeStage = 'first';
   state.facadeStart = null;
   clearFacadeMarker();
+  rulerCursor.visible = false;
+  if (!state.rulerMode) rulerGroup.visible = false;
   document.body.classList.remove('facade-mode');
   updateFacadeHud();
 }
@@ -10192,6 +10208,27 @@ function handleFacadeClick(clientX, clientY) {
   } else {
     toast(t('facadeBadRow'), 'warn', 2600);
   }
+}
+
+function updateFacadeCursor(clientX, clientY) {
+  if (!state.facadeMode) {
+    hideRulerCursor();
+    return;
+  }
+
+  const hit = pickFacadePoint(clientX, clientY);
+  if (!hit) {
+    hideRulerCursor();
+    return;
+  }
+
+  positionRulerCursor(hit.point);
+  rulerCursor.material = hit.kind === 'vertex'
+    ? rulerVertexCursorMaterial
+    : hit.kind === 'edge'
+      ? rulerEdgeCursorMaterial
+      : rulerSurfaceCursorMaterial;
+  rulerCursor.visible = true;
 }
 
 function setFacadeOpen(open) {
