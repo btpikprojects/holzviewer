@@ -2395,6 +2395,9 @@
     scrollbar-color: rgba(255, 255, 255, .14) transparent;
   }
 
+  .facade-elements-group { margin-bottom: 8px; }
+  .facade-elements-group:last-child { margin-bottom: 0; }
+
   .facade-elements-group-head {
     display: flex;
     align-items: center;
@@ -3187,14 +3190,7 @@
       <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
     </button>
   </header>
-  <div class="facade-elements-body">
-    <div class="facade-elements-group-head">
-      <span class="facade-elements-dot" aria-hidden="true"></span>
-      <span class="facade-elements-group-name">wandtrapezblezh</span>
-      <span class="facade-elements-group-count" id="facadeGroupCount">0</span>
-    </div>
-    <div class="facade-sheet-list" id="facadeSheetList"></div>
-  </div>
+  <div class="facade-elements-body" id="facadeGroups"></div>
 </aside>
 
 <div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
@@ -3469,8 +3465,7 @@ const dom = {
   facadeElementsCount: $('#facadeElementsCount'),
   facadeElementsMeta: $('#facadeElementsMeta'),
   btnCloseFacadeElements: $('#btnCloseFacadeElements'),
-  facadeGroupCount: $('#facadeGroupCount'),
-  facadeSheetList: $('#facadeSheetList'),
+  facadeGroups: $('#facadeGroups'),
   openButtonLabel: $('#openButtonLabel'),
   openFolderLabel: $('#openFolderLabel'),
   chooseFilesLabel: $('#chooseFilesLabel'),
@@ -3588,6 +3583,7 @@ try {
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(dom.canvas.clientWidth || window.innerWidth, dom.canvas.clientHeight || window.innerHeight, false);
+renderer.localClippingEnabled = true;
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = false;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -4209,6 +4205,7 @@ function pickRulerHitAt(clientX, clientY) {
   viewportRaycaster.setFromCamera(viewportPointer, camera);
 
   const targets = elementPickTargets();
+  if (state.facadeRows.length) targets.push(...facadeGroup.children);
   if (!targets.length) return null;
 
   const hits = viewportRaycaster.intersectObjects(targets, true);
@@ -4383,6 +4380,21 @@ function findRulerBeamTop(mesh, point, radius) {
 }
 
 function makeRulerHeightResult(edge, mesh) {
+  if (mesh.userData?.facadeSheet) {
+    const box = new THREE.Box3().setFromObject(mesh);
+    const x = (edge.a.x + edge.b.x) / 2;
+    const z = (edge.a.z + edge.b.z) / 2;
+    return {
+      type: 'height',
+      a: edge.a.clone(),
+      b: edge.b.clone(),
+      dims: [{
+        top: new THREE.Vector3(x, box.max.y, z),
+        bottom: new THREE.Vector3(x, box.min.y, z),
+      }],
+    };
+  }
+
   const vertical = Math.abs(edge.dir.y) >= 0.75;
   const radius = Math.max(edge.length * 0.08, state.radius * 0.015, 0.08);
   const dims = [];
@@ -10236,6 +10248,7 @@ function clearFacadeSheetOutline() {
   for (const child of [...facadeSelectionGroup.children]) {
     facadeSelectionGroup.remove(child);
     child.geometry?.dispose?.();
+    if (child.userData?.ownsFacadeMaterial) child.material?.dispose?.();
   }
   facadeSelectionGroup.visible = false;
 }
@@ -10250,32 +10263,68 @@ function setFacadePanelOpen(open) {
 }
 
 function renderFacadeSheetPanel(openPanel = false) {
-  dom.facadeSheetList.replaceChildren();
+  dom.facadeGroups.replaceChildren();
   dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
-  dom.facadeGroupCount.textContent = String(state.facadeSheets.length);
   dom.facadeElementsMeta.textContent = t('facadeElementsMeta', {
     n: state.facadeSheets.length,
     rows: state.facadeRows.length,
   });
 
+  const sheetsByRow = new Map();
   for (const sheet of state.facadeSheets) {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'facade-sheet-item';
-    row.classList.toggle('is-selected', state.facadeSelected === sheet);
+    if (!sheetsByRow.has(sheet.row)) sheetsByRow.set(sheet.row, []);
+    sheetsByRow.get(sheet.row).push(sheet);
+  }
+
+  state.facadeRows.forEach((row, rowIndex) => {
+    const sheets = sheetsByRow.get(row) || [];
+    if (!sheets.length) return;
+
+    const group = document.createElement('div');
+    group.className = 'facade-elements-group';
+
+    const head = document.createElement('div');
+    head.className = 'facade-elements-group-head';
+
+    const dot = document.createElement('span');
+    dot.className = 'facade-elements-dot';
+    dot.setAttribute('aria-hidden', 'true');
 
     const name = document.createElement('span');
-    name.className = 'facade-sheet-name';
-    name.textContent = sheet.name;
+    name.className = 'facade-elements-group-name';
+    name.textContent = `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
 
-    const length = document.createElement('span');
-    length.className = 'facade-sheet-length';
-    length.textContent = formatBeamLength(sheet.length);
+    const count = document.createElement('span');
+    count.className = 'facade-elements-group-count';
+    count.textContent = String(sheets.length);
 
-    row.append(name, length);
-    row.addEventListener('click', () => selectFacadeSheet(sheet));
-    dom.facadeSheetList.append(row);
-  }
+    head.append(dot, name, count);
+
+    const list = document.createElement('div');
+    list.className = 'facade-sheet-list';
+
+    for (const sheet of sheets) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'facade-sheet-item';
+      item.classList.toggle('is-selected', state.facadeSelected === sheet);
+
+      const sheetName = document.createElement('span');
+      sheetName.className = 'facade-sheet-name';
+      sheetName.textContent = sheet.name;
+
+      const length = document.createElement('span');
+      length.className = 'facade-sheet-length';
+      length.textContent = formatBeamLength(sheet.length);
+
+      item.append(sheetName, length);
+      item.addEventListener('click', () => selectFacadeSheet(sheet));
+      list.append(item);
+    }
+
+    group.append(head, list);
+    dom.facadeGroups.append(group);
+  });
 
   if (openPanel && state.facadeSheets.length) setFacadePanelOpen(true);
   else setFacadePanelOpen(state.facadePanelOpen);
@@ -10284,15 +10333,18 @@ function renderFacadeSheetPanel(openPanel = false) {
 function refreshFacadeSheets(openPanel = false) {
   state.facadeSheets = [];
 
-  for (const row of state.facadeRows) {
+  state.facadeRows.forEach((row, rowIndex) => {
+    let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;
       if (!sheet) continue;
       sheet.row = row;
-      sheet.name = `${t('facadeSheetName')} ${state.facadeSheets.length + 1}`;
+      sheet.rowIndex = rowIndex;
+      sheet.name = `${t('facadeSheetName')} ${sheetIndex + 1}`;
+      sheetIndex += 1;
       state.facadeSheets.push(sheet);
     }
-  }
+  });
 
   if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
     state.facadeSelected = null;
@@ -10314,11 +10366,19 @@ function buildFacadeSheetOutline(sheet) {
     return;
   }
 
-  const line = new THREE.LineSegments(edges, selectionEdgeMaterial);
+  const clippingPlanes = mesh.material?.clippingPlanes;
+  const lineMaterial = clippingPlanes?.length ? selectionEdgeMaterial.clone() : selectionEdgeMaterial;
+  if (clippingPlanes?.length) {
+    lineMaterial.clippingPlanes = clippingPlanes;
+    lineMaterial.clipShadows = true;
+  }
+
+  const line = new THREE.LineSegments(edges, lineMaterial);
   line.matrixAutoUpdate = false;
   line.matrix.copy(mesh.matrixWorld);
   line.renderOrder = 1004;
   line.frustumCulled = false;
+  line.userData.ownsFacadeMaterial = Boolean(clippingPlanes?.length);
   facadeSelectionGroup.add(line);
   facadeSelectionGroup.visible = true;
 }
@@ -10376,6 +10436,7 @@ function clearFacadeRows() {
     row.group.removeFromParent();
     row.group.traverse((object) => {
       if (object.geometry) object.geometry.dispose();
+      if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
     });
   }
   state.facadeRows = [];
@@ -10401,9 +10462,15 @@ function buildFacadeRow(params) {
   const group = new THREE.Group();
   group.name = 'Facade row';
 
+  const rowLength = Number.isFinite(params.length)
+    ? params.length
+    : (params.count - 1) * params.effectiveWidth + params.width;
+
   for (let index = 0; index < params.count; index++) {
     const leftOffset = index * params.effectiveWidth;
     const rightOffset = leftOffset + params.width;
+    const remaining = rowLength - leftOffset;
+    if (remaining <= 0.015) continue;
 
     const leftPoint = new THREE.Vector3(
       origin.x + axisX.x * leftOffset,
@@ -10437,9 +10504,25 @@ function buildFacadeRow(params) {
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
-    const mesh = new THREE.Mesh(geometry, state.facadeMaterial);
+    let material = state.facadeMaterial;
+    let ownsMaterial = false;
+
+    if (remaining < params.width - 0.001 && index === params.count - 1) {
+      material = state.facadeMaterial.clone();
+      material.clippingPlanes = [
+        new THREE.Plane().setFromNormalAndCoplanarPoint(
+          axisX.clone().negate(),
+          origin.clone().addScaledVector(axisX, rowLength),
+        ),
+      ];
+      material.clipShadows = true;
+      ownsMaterial = true;
+    }
+
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
     mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.userData.ownsFacadeMaterial = ownsMaterial;
     mesh.userData.facadeSheet = {
       mesh,
       length: (heightLeft + heightRight) / 2,
@@ -10450,6 +10533,7 @@ function buildFacadeRow(params) {
   if (!group.children.length) {
     group.traverse((object) => {
       if (object.geometry) object.geometry.dispose();
+      if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
     });
     return null;
   }
@@ -10628,6 +10712,7 @@ function handleFacadeClick(clientX, clientY) {
     height: state.facadeBase?.height || 1,
     effectiveWidth,
     count,
+    length,
   };
 
   let placed = 0;
