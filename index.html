@@ -2288,6 +2288,202 @@
   body.facade-mode #scene { cursor: crosshair; }
   body.facade-mode .selection-bar { display: none; }
 
+  .facade-hud-btn {
+    flex: none;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid rgba(215, 255, 99, .28);
+    border-radius: 7px;
+    background: rgba(215, 255, 99, .08);
+    color: var(--accent);
+    font-family: var(--font);
+    font-size: 9px;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .facade-hud-btn:hover { background: rgba(215, 255, 99, .14); }
+
+  .facade-elements-panel {
+    position: fixed;
+    top: 92px;
+    left: 24px;
+    z-index: 19;
+    display: flex;
+    flex-direction: column;
+    width: 286px;
+    max-height: calc(100vh - 210px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: rgba(12, 15, 21, .84);
+    box-shadow: 0 26px 70px rgba(0, 0, 0, .46), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(24px) saturate(1.06);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(-14px);
+    transition: opacity .26s, transform .32s cubic-bezier(.2, .7, .2, 1), visibility .3s;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .facade-elements-panel.open {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .facade-elements-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 15px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .facade-elements-heading { min-width: 0; }
+
+  .facade-elements-eyebrow {
+    margin: 0 0 7px;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .facade-elements-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .facade-elements-title-row h2 {
+    margin: 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -.015em;
+  }
+
+  .facade-elements-count {
+    min-width: 23px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .06);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    text-align: center;
+  }
+
+  .facade-elements-meta {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 8px;
+    line-height: 1.5;
+  }
+
+  .facade-elements-body {
+    min-height: 0;
+    padding: 7px 6px 12px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .14) transparent;
+  }
+
+  .facade-elements-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .035);
+  }
+
+  .facade-elements-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: #ff9a3c;
+    box-shadow: 0 0 8px rgba(255, 154, 60, .5);
+  }
+
+  .facade-elements-group-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: #e5e9ef;
+    font-size: 10px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facade-elements-group-count {
+    flex: none;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+
+  .facade-sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+  }
+
+  .facade-sheet-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 29px;
+    padding: 5px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+
+  .facade-sheet-item:hover {
+    background: rgba(255, 255, 255, .05);
+    color: var(--text);
+  }
+
+  .facade-sheet-item.is-selected {
+    background: rgba(255, 138, 0, .13);
+    color: var(--text);
+    box-shadow: inset 2px 0 0 #ff9a3c;
+  }
+
+  .facade-sheet-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facade-sheet-length {
+    flex: none;
+    color: #ffc28c;
+    font-family: var(--mono);
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
   @media (max-width: 720px) {
     .library-btn { padding: 0 10px; }
     .library-btn span { display: none; }
@@ -2305,6 +2501,13 @@
     .facade-grid { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; padding: 16px; }
     .facade-hud { bottom: 12px; padding: 8px 11px; }
     .facade-hud-meta { display: none; }
+    .facade-elements-panel {
+      left: 10px;
+      right: 10px;
+      top: 70px;
+      width: auto;
+      max-height: calc(100vh - 180px);
+    }
   }
 
   /* ---------- loading ---------- */
@@ -2843,6 +3046,7 @@
   <span class="facade-hud-dot" aria-hidden="true"></span>
   <span class="facade-hud-text" id="facadeHudText">Кликните первую точку ряда</span>
   <span class="facade-hud-meta" id="facadeHudMeta">Отступ 70 мм · Esc — выйти</span>
+  <button class="facade-hud-btn" id="btnFacadeSheets" type="button">Листы</button>
 </div>
 
 <section class="empty" id="emptyState">
@@ -2967,6 +3171,30 @@
     <span class="elements-group-note" id="elementsGroupNote">по типам</span>
     <button class="elements-text-btn" id="btnShowAllElements" type="button" disabled>Показать всё</button>
   </footer>
+</aside>
+
+<aside class="facade-elements-panel" id="facadeElementsPanel" aria-label="Элементы фасада" aria-hidden="true">
+  <header class="facade-elements-head">
+    <div class="facade-elements-heading">
+      <p class="facade-elements-eyebrow" id="facadeElementsEyebrow">Фасад</p>
+      <div class="facade-elements-title-row">
+        <h2 id="facadeElementsTitle">Элементы фасада</h2>
+        <span class="facade-elements-count" id="facadeElementsCount">0</span>
+      </div>
+      <p class="facade-elements-meta" id="facadeElementsMeta">—</p>
+    </div>
+    <button class="panel-icon-btn" id="btnCloseFacadeElements" type="button" aria-label="Закрыть элементы фасада">
+      <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </header>
+  <div class="facade-elements-body">
+    <div class="facade-elements-group-head">
+      <span class="facade-elements-dot" aria-hidden="true"></span>
+      <span class="facade-elements-group-name">wandtrapezblezh</span>
+      <span class="facade-elements-group-count" id="facadeGroupCount">0</span>
+    </div>
+    <div class="facade-sheet-list" id="facadeSheetList"></div>
+  </div>
 </aside>
 
 <div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
@@ -3234,6 +3462,15 @@ const dom = {
   facadeHud: $('#facadeHud'),
   facadeHudText: $('#facadeHudText'),
   facadeHudMeta: $('#facadeHudMeta'),
+  btnFacadeSheets: $('#btnFacadeSheets'),
+  facadeElementsPanel: $('#facadeElementsPanel'),
+  facadeElementsEyebrow: $('#facadeElementsEyebrow'),
+  facadeElementsTitle: $('#facadeElementsTitle'),
+  facadeElementsCount: $('#facadeElementsCount'),
+  facadeElementsMeta: $('#facadeElementsMeta'),
+  btnCloseFacadeElements: $('#btnCloseFacadeElements'),
+  facadeGroupCount: $('#facadeGroupCount'),
+  facadeSheetList: $('#facadeSheetList'),
   openButtonLabel: $('#openButtonLabel'),
   openFolderLabel: $('#openFolderLabel'),
   chooseFilesLabel: $('#chooseFilesLabel'),
@@ -3315,6 +3552,9 @@ const state = {
   facadeStart: null,
   facadeOffset: 0.07,
   facadeRows: [],
+  facadeSheets: [],
+  facadeSelected: null,
+  facadePanelOpen: false,
   facadeGeometry: null,
   facadeMaterial: null,
   facadeLoadPromise: null,
@@ -3416,6 +3656,10 @@ modelSources.name = 'Model sources';
 const facadeGroup = new THREE.Group();
 facadeGroup.name = 'Facade sheets';
 scene.add(facadeGroup);
+
+const facadeSelectionGroup = new THREE.Group();
+facadeSelectionGroup.name = 'Facade selection';
+scene.add(facadeSelectionGroup);
 
 const selectionOutline = new THREE.Group();
 selectionOutline.visible = false;
@@ -5209,7 +5453,14 @@ const I18N = {
     facadeNoHit: 'Кликните по стене',
     facadeBadRow: 'Ряд слишком короткий — кликните дальше',
     facadePlaced: 'Установлено листов: {n}',
-    facadeLoadError: 'Не удалось загрузить элемент фасада'
+    facadeLoadError: 'Не удалось загрузить элемент фасада',
+    facadeElementsEyebrow: 'Фасад',
+    facadeElementsTitle: 'Элементы фасада',
+    facadeElementsMeta: '{n} листов · {rows} рядов',
+    facadeSheetName: 'Лист',
+    facadeSheets: 'Листы',
+    facadeSheetsHide: 'Скрыть',
+    facadeCloseElements: 'Закрыть элементы фасада'
   },
   de: {
     open: 'Modell öffnen', tagline: '3D-Vorschau', eyebrow: '3D-Vorschau / DAE + Texturen',
@@ -5284,7 +5535,14 @@ const I18N = {
     facadeNoHit: 'Auf die Wand klicken',
     facadeBadRow: 'Reihe zu kurz — weiter klicken',
     facadePlaced: 'Bleche gesetzt: {n}',
-    facadeLoadError: 'Fassadenelement konnte nicht geladen werden'
+    facadeLoadError: 'Fassadenelement konnte nicht geladen werden',
+    facadeElementsEyebrow: 'Fassade',
+    facadeElementsTitle: 'Fassadenelemente',
+    facadeElementsMeta: '{n} Bleche · {rows} Reihen',
+    facadeSheetName: 'Blech',
+    facadeSheets: 'Bleche',
+    facadeSheetsHide: 'Ausblenden',
+    facadeCloseElements: 'Fassadenelemente schließen'
   },
   en: {
     open: 'Open model', tagline: '3D preview', eyebrow: '3D preview / DAE + textures',
@@ -5359,7 +5617,14 @@ const I18N = {
     facadeNoHit: 'Click on a wall',
     facadeBadRow: 'Row is too short — click farther',
     facadePlaced: 'Sheets placed: {n}',
-    facadeLoadError: 'Could not load the facade element'
+    facadeLoadError: 'Could not load the facade element',
+    facadeElementsEyebrow: 'Facade',
+    facadeElementsTitle: 'Facade elements',
+    facadeElementsMeta: '{n} sheets · {rows} rows',
+    facadeSheetName: 'Sheet',
+    facadeSheets: 'Sheets',
+    facadeSheetsHide: 'Hide',
+    facadeCloseElements: 'Close facade elements'
   }
 };
 
@@ -5476,7 +5741,12 @@ function applyLanguage() {
   dom.facadeOffsetUnit.textContent = t('facadeOffsetUnit');
   dom.facadeOffsetCancel.textContent = t('facadeOffsetCancel');
   dom.facadeOffsetApply.textContent = t('facadeOffsetApply');
+  dom.facadeElementsEyebrow.textContent = t('facadeElementsEyebrow');
+  dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
+  dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
   if (state.facadeElements.length) renderFacadeElements();
+  if (state.facadeSheets.length) renderFacadeSheetPanel(false);
+  setFacadePanelOpen(state.facadePanelOpen);
   updateFacadeHud();
   dom.libraryLockTitle.textContent = t('libraryLockTitle');
   dom.libraryLockText.textContent = t('libraryLockText');
@@ -7335,6 +7605,7 @@ function revealElementInPanel(element) {
 
 function selectElement(element, additive = false) {
   if (!element || !element.object.visible) return;
+  clearFacadeSelection();
 
   if (additive) {
     if (isElementSelected(element)) {
@@ -9063,6 +9334,14 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
+  if (!state.hideMode) {
+    const sheet = pickFacadeSheetAt(event.clientX, event.clientY);
+    if (sheet) {
+      selectFacadeSheet(sheet);
+      return;
+    }
+  }
+
   const element = pickElementAt(event.clientX, event.clientY);
   if (state.hideMode) {
     if (element) hideElementInViewport(element);
@@ -9070,7 +9349,10 @@ window.addEventListener('pointerup', (event) => {
   }
 
   if (element) selectElement(element, event.shiftKey);
-  else if (!event.shiftKey) clearSelection();
+  else if (!event.shiftKey) {
+    clearSelection();
+    clearFacadeSelection();
+  }
 });
 
 window.addEventListener('pointercancel', (event) => {
@@ -9759,8 +10041,8 @@ const facadeDefaultElement = {
   obj: 'library/elements/wandtrapezblech.obj',
   width: 1.0839,
   height: 1.0,
-  effectiveWidth: 1.0,
-  overlap: 0.0839,
+  effectiveWidth: 1.035,
+  overlap: 0.0489,
   color: '#c7d0da',
 };
 
@@ -9948,6 +10230,147 @@ function updateFacadeHud() {
   dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
 }
 
+const FACADE_GROUP_LABEL = 'wandtrapezblezh';
+
+function clearFacadeSheetOutline() {
+  for (const child of [...facadeSelectionGroup.children]) {
+    facadeSelectionGroup.remove(child);
+    child.geometry?.dispose?.();
+  }
+  facadeSelectionGroup.visible = false;
+}
+
+function setFacadePanelOpen(open) {
+  const next = Boolean(open && state.facadeSheets.length);
+  state.facadePanelOpen = next;
+  dom.facadeElementsPanel.classList.toggle('open', next);
+  dom.facadeElementsPanel.setAttribute('aria-hidden', String(!next));
+  dom.btnFacadeSheets.textContent = next ? t('facadeSheetsHide') : t('facadeSheets');
+  dom.btnFacadeSheets.disabled = state.facadeSheets.length === 0;
+}
+
+function renderFacadeSheetPanel(openPanel = false) {
+  dom.facadeSheetList.replaceChildren();
+  dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
+  dom.facadeGroupCount.textContent = String(state.facadeSheets.length);
+  dom.facadeElementsMeta.textContent = t('facadeElementsMeta', {
+    n: state.facadeSheets.length,
+    rows: state.facadeRows.length,
+  });
+
+  for (const sheet of state.facadeSheets) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'facade-sheet-item';
+    row.classList.toggle('is-selected', state.facadeSelected === sheet);
+
+    const name = document.createElement('span');
+    name.className = 'facade-sheet-name';
+    name.textContent = sheet.name;
+
+    const length = document.createElement('span');
+    length.className = 'facade-sheet-length';
+    length.textContent = formatBeamLength(sheet.length);
+
+    row.append(name, length);
+    row.addEventListener('click', () => selectFacadeSheet(sheet));
+    dom.facadeSheetList.append(row);
+  }
+
+  if (openPanel && state.facadeSheets.length) setFacadePanelOpen(true);
+  else setFacadePanelOpen(state.facadePanelOpen);
+}
+
+function refreshFacadeSheets(openPanel = false) {
+  state.facadeSheets = [];
+
+  for (const row of state.facadeRows) {
+    for (const mesh of row.group.children) {
+      const sheet = mesh.userData.facadeSheet;
+      if (!sheet) continue;
+      sheet.row = row;
+      sheet.name = `${t('facadeSheetName')} ${state.facadeSheets.length + 1}`;
+      state.facadeSheets.push(sheet);
+    }
+  }
+
+  if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+    state.facadeSelected = null;
+    clearFacadeSheetOutline();
+  }
+
+  renderFacadeSheetPanel(openPanel);
+}
+
+function buildFacadeSheetOutline(sheet) {
+  clearFacadeSheetOutline();
+  const mesh = sheet.mesh;
+  if (!mesh?.geometry) return;
+
+  mesh.updateWorldMatrix(true, false);
+  const edges = new THREE.EdgesGeometry(mesh.geometry, 25);
+  if (!edges.attributes.position?.count) {
+    edges.dispose();
+    return;
+  }
+
+  const line = new THREE.LineSegments(edges, selectionEdgeMaterial);
+  line.matrixAutoUpdate = false;
+  line.matrix.copy(mesh.matrixWorld);
+  line.renderOrder = 1004;
+  line.frustumCulled = false;
+  facadeSelectionGroup.add(line);
+  facadeSelectionGroup.visible = true;
+}
+
+function selectFacadeSheet(sheet) {
+  if (!sheet || !sheet.mesh?.parent) return;
+
+  if (state.facadeMode) {
+    state.facadeStage = 'first';
+    state.facadeStart = null;
+    clearFacadeMarker();
+    updateFacadeHud();
+  }
+
+  state.facadeSelected = sheet;
+  clearSelection();
+  buildFacadeSheetOutline(sheet);
+  renderFacadeSheetPanel(false);
+  setFacadePanelOpen(true);
+}
+
+function clearFacadeSelection() {
+  if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
+  state.facadeSelected = null;
+  clearFacadeSheetOutline();
+  renderFacadeSheetPanel(false);
+}
+
+function pickFacadeSheetAt(clientX, clientY) {
+  if (!state.facadeRows.length) return null;
+
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  const pointer = new THREE.Vector2(x, y);
+  facadeRaycaster.setFromCamera(pointer, camera);
+  const hits = facadeRaycaster.intersectObject(facadeGroup, true);
+
+  for (const hit of hits) {
+    let node = hit.object;
+    while (node) {
+      const sheet = node.userData?.facadeSheet;
+      if (sheet) return sheet;
+      node = node.parent;
+    }
+  }
+  return null;
+}
+
 function clearFacadeRows() {
   for (const row of state.facadeRows) {
     row.group.removeFromParent();
@@ -9956,6 +10379,11 @@ function clearFacadeRows() {
     });
   }
   state.facadeRows = [];
+  state.facadeSelected = null;
+  state.facadeSheets = [];
+  clearFacadeSheetOutline();
+  renderFacadeSheetPanel(false);
+  setFacadePanelOpen(false);
 }
 
 function buildFacadeRow(params) {
@@ -10012,6 +10440,10 @@ function buildFacadeRow(params) {
     const mesh = new THREE.Mesh(geometry, state.facadeMaterial);
     mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
     mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.userData.facadeSheet = {
+      mesh,
+      length: (heightLeft + heightRight) / 2,
+    };
     group.add(mesh);
   }
 
@@ -10034,6 +10466,8 @@ function rebuildFacadeRows(paramsList) {
     const group = buildFacadeRow(params);
     if (group) state.facadeRows.push({ group, params });
   }
+
+  refreshFacadeSheets(state.facadeRows.length > 0);
 }
 
 async function ensureFacadeElement() {
@@ -10127,6 +10561,12 @@ function exitFacadeMode() {
 }
 
 function handleFacadeClick(clientX, clientY) {
+  const existingSheet = pickFacadeSheetAt(clientX, clientY);
+  if (existingSheet) {
+    selectFacadeSheet(existingSheet);
+    return;
+  }
+
   const hit = pickFacadePoint(clientX, clientY);
   if (!hit) {
     toast(t('facadeNoHit'), 'info', 2200);
@@ -10174,7 +10614,7 @@ function handleFacadeClick(clientX, clientY) {
     .addScaledVector(axisZ, 0.02);
 
   const width = state.facadeBase?.width || state.facadeElement?.width || 1.0839;
-  const effectiveWidth = state.facadeElement?.effectiveWidth || state.facadeElement?.width || 1.0;
+  const effectiveWidth = state.facadeElement?.effectiveWidth || 1.035;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
   const params = {
     elementId: state.facadeElement?.id || 'wandtrapezblech',
@@ -10196,6 +10636,7 @@ function handleFacadeClick(clientX, clientY) {
     if (group) {
       placed = group.children.length;
       state.facadeRows.push({ group, params });
+      refreshFacadeSheets(true);
     }
   });
 
@@ -10368,6 +10809,11 @@ function registerFacadeEvents() {
   dom.facadeOffsetOverlay.addEventListener('click', (event) => {
     if (event.target === dom.facadeOffsetOverlay) closeFacadeOffset();
   });
+
+  dom.btnFacadeSheets.addEventListener('click', () => {
+    setFacadePanelOpen(!state.facadePanelOpen);
+  });
+  dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
 }
 
 /* ---------- render loop ---------- */
@@ -10436,7 +10882,7 @@ function animate(now) {
     decoGroup.position.y = 2.15 + Math.sin(time * 0.42) * 0.08;
   }
 
-  if (state.selectedElements.length) {
+  if (state.selectedElements.length || state.facadeSelected) {
     selectionEdgeMaterial.opacity = 0.78 + Math.sin(time * 4) * 0.2;
   }
 
