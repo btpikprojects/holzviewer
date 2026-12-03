@@ -5997,6 +5997,51 @@ function projectSectionHull(points, axisA, axisB) {
   return [[minA, minB], [maxA, minB], [maxA, maxB], [minA, maxB]];
 }
 
+function minimumAreaRectangle(hull) {
+  if (hull.length < 3) return null;
+
+  let best = null;
+  for (let index = 0; index < hull.length; index++) {
+    const a = hull[index];
+    const b = hull[(index + 1) % hull.length];
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const cos = Math.cos(-angle);
+    const sin = Math.sin(-angle);
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (const [x, y] of hull) {
+      const rotatedX = x * cos - y * sin;
+      const rotatedY = x * sin + y * cos;
+      if (rotatedX < minX) minX = rotatedX;
+      if (rotatedX > maxX) maxX = rotatedX;
+      if (rotatedY < minY) minY = rotatedY;
+      if (rotatedY > maxY) maxY = rotatedY;
+    }
+
+    const width = maxX - minX;
+    const height = maxY - minY;
+    const area = width * height;
+    if (!best || area < best.area) {
+      best = { angle, minX, maxX, minY, maxY, width, height, area };
+    }
+  }
+
+  return best;
+}
+
+function alignSectionHull(hull, rectangle) {
+  const cos = Math.cos(-rectangle.angle);
+  const sin = Math.sin(-rectangle.angle);
+  return hull.map(([x, y]) => [
+    x * cos - y * sin - rectangle.minX,
+    x * sin + y * cos - rectangle.minY,
+  ]);
+}
+
 function sliceElementSection(element, metrics) {
   const center = metrics.center;
   const normal = new THREE.Vector3().fromArray(metrics.lengthAxis);
@@ -6057,17 +6102,7 @@ function sliceElementSection(element, metrics) {
   const hull = projectSectionHull(points, axisA, axisB);
   if (hull.length < 3) return null;
 
-  const valuesA = hull.map((point) => point[0]);
-  const valuesB = hull.map((point) => point[1]);
-  const width = Math.max(...valuesA) - Math.min(...valuesA);
-  const depth = Math.max(...valuesB) - Math.min(...valuesB);
-  if (!(width > 0) || !(depth > 0)) return null;
-
-  return {
-    hull,
-    width: Math.max(width, depth),
-    depth: Math.min(width, depth),
-  };
+  return { hull };
 }
 
 function computeBeamMetrics(element) {
@@ -6078,12 +6113,15 @@ function computeBeamMetrics(element) {
   if (!metrics) return null;
 
   const section = sliceElementSection(element, metrics);
-  if (section) {
-    metrics.hull = section.hull;
-    metrics.width = section.width;
-    metrics.depth = section.depth;
+  const hull = section?.hull || projectSectionHull(points, metrics.sectionAxisA, metrics.sectionAxisB);
+  const rectangle = minimumAreaRectangle(hull);
+
+  if (rectangle && rectangle.width > 0 && rectangle.height > 0) {
+    metrics.hull = alignSectionHull(hull, rectangle);
+    metrics.width = Math.max(rectangle.width, rectangle.height);
+    metrics.depth = Math.min(rectangle.width, rectangle.height);
   } else {
-    metrics.hull = projectSectionHull(points, metrics.sectionAxisA, metrics.sectionAxisB);
+    metrics.hull = hull;
   }
 
   element.beamMetrics = metrics;
@@ -8743,7 +8781,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, selectElement, refreshSelectionUI, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, selectElement, refreshSelectionUI, computeBeamMetrics, THREE };
 }
 
 function animate(now) {
