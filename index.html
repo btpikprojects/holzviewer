@@ -1253,6 +1253,28 @@
 
   .selection-close svg { width: 14px; height: 14px; }
 
+  .beam-leaders {
+    position: fixed;
+    inset: 0;
+    z-index: 18;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .beam-leader {
+    stroke: rgba(255, 154, 60, .72);
+    stroke-width: 1;
+    stroke-linecap: round;
+  }
+
+  .beam-leader-dot {
+    fill: #ff9a3c;
+    stroke: rgba(9, 13, 18, .92);
+    stroke-width: 1.2;
+  }
+
   .beam-badges {
     position: fixed;
     inset: 0;
@@ -1310,7 +1332,9 @@
   }
 
   body.walk-mode .beam-badges,
-  body.ruler-active .beam-badges { display: none; }
+  body.walk-mode .beam-leaders,
+  body.ruler-active .beam-badges,
+  body.ruler-active .beam-leaders { display: none; }
 
   @media (max-width: 720px) {
     .beam-badge { padding: 5px 7px 5px 5px; gap: 6px; }
@@ -1991,6 +2015,278 @@
   .library-empty strong { display: block; margin-bottom: 6px; color: var(--text); font-size: 15px; font-weight: 600; }
   .library-empty span { font-size: 11px; }
 
+  /* ---------- facade ---------- */
+
+  .facade-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(4, 7, 11, .74);
+    backdrop-filter: blur(18px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .28s, visibility .28s;
+  }
+
+  body.facade-open .facade-overlay {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .facade-window {
+    width: min(820px, 100%);
+    max-height: min(700px, calc(100vh - 48px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(18, 23, 31, .985), rgba(9, 12, 17, .985));
+    box-shadow: 0 40px 100px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
+  }
+
+  .facade-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 18px;
+    padding: 22px 25px 27px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .14) transparent;
+  }
+
+  .facade-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .03);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    transition: transform .22s, border-color .22s, box-shadow .22s;
+  }
+
+  .facade-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(215, 255, 99, .32);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .3), 0 0 0 1px rgba(215, 255, 99, .06);
+  }
+
+  .facade-card-preview {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    background:
+      radial-gradient(120% 110% at 50% 15%, rgba(94, 113, 145, .26), transparent 62%),
+      linear-gradient(135deg, #111820, #0a0f14);
+    overflow: hidden;
+  }
+
+  .facade-card-preview svg {
+    width: 72%;
+    height: 72%;
+    overflow: visible;
+  }
+
+  .facade-card-name {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px 5px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .facade-card-meta {
+    padding: 0 14px 13px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+
+  .facade-offset-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(4, 7, 11, .68);
+    backdrop-filter: blur(20px);
+  }
+
+  .facade-offset-overlay[hidden] { display: none; }
+
+  .facade-offset-window {
+    width: min(390px, 100%);
+    padding: 22px 22px 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
+    background: rgba(12, 15, 21, .88);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06);
+    backdrop-filter: blur(24px) saturate(1.06);
+  }
+
+  .facade-offset-window .library-eyebrow { margin-bottom: 8px; }
+
+  .facade-offset-window h3 {
+    margin: 0 0 7px;
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+
+  .facade-offset-window p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
+  .facade-offset-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 18px;
+  }
+
+  .facade-offset-input {
+    width: 118px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, .3);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+    transition: border-color .18s, box-shadow .18s;
+  }
+
+  .facade-offset-input:focus {
+    border-color: rgba(215, 255, 99, .45);
+    box-shadow: 0 0 0 3px rgba(215, 255, 99, .08);
+  }
+
+  .facade-offset-input::-webkit-outer-spin-button,
+  .facade-offset-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .facade-offset-input {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  .facade-offset-unit {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .facade-offset-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  .facade-offset-cancel,
+  .facade-offset-apply {
+    height: 38px;
+    padding: 0 15px;
+    border-radius: 10px;
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .facade-offset-cancel {
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .04);
+    color: var(--muted);
+  }
+
+  .facade-offset-cancel:hover { color: var(--text); border-color: var(--line-strong); }
+
+  .facade-offset-apply {
+    border: 1px solid rgba(215, 255, 99, .4);
+    background: var(--accent);
+    color: #0a0d12;
+  }
+
+  .facade-offset-apply:hover { filter: brightness(1.06); }
+
+  .facade-hud {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 31;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: calc(100vw - 48px);
+    padding: 9px 14px;
+    border: 1px solid rgba(215, 255, 99, .26);
+    border-radius: 13px;
+    background: rgba(12, 16, 22, .9);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(20px);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 10px);
+    transition: opacity .22s, transform .26s, visibility .22s;
+    pointer-events: none;
+  }
+
+  body.facade-mode .facade-hud {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0);
+  }
+
+  .facade-hud-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  .facade-hud-text {
+    color: #e5e9ef;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .facade-hud-meta {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
+  body.facade-mode #scene { cursor: crosshair; }
+  body.facade-mode .selection-bar { display: none; }
+
   @media (max-width: 720px) {
     .library-btn { padding: 0 10px; }
     .library-btn span { display: none; }
@@ -2000,6 +2296,14 @@
     .library-head h2 { font-size: 19px; }
     .library-grid { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; padding: 16px; }
     .project-name { padding: 10px 11px 11px; font-size: 12px; }
+  }
+
+  @media (max-width: 720px) {
+    .facade-overlay { padding: 0; }
+    .facade-window { width: 100%; max-height: 100vh; height: 100%; border-radius: 0; border: 0; }
+    .facade-grid { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; padding: 16px; }
+    .facade-hud { bottom: 12px; padding: 8px 11px; }
+    .facade-hud-meta { display: none; }
   }
 
   /* ---------- loading ---------- */
@@ -2450,6 +2754,13 @@
       </svg>
       <span id="btnLibraryLabel">Библиотека</span>
     </button>
+    <button class="library-btn" id="btnFacade" type="button" aria-label="Фасад" title="Фасад">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.4 5.4h17.2v13.2H3.4z"/>
+        <path d="M6.8 5.4v13.2M10.3 5.4v13.2M13.7 5.4v13.2M17.2 5.4v13.2"/>
+      </svg>
+      <span id="btnFacadeLabel">Фасад</span>
+    </button>
     <button class="open-btn" type="button" data-open>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
         <path d="M12 5v14M5 12h14"/>
@@ -2496,6 +2807,42 @@
     </div>
   </div>
 </section>
+
+<section class="facade-overlay" id="facadeOverlay" aria-hidden="true">
+  <div class="facade-window" role="dialog" aria-modal="true" aria-labelledby="facadeTitle">
+    <header class="library-head">
+      <div class="library-heading">
+        <p class="library-eyebrow">DAE Studio · Facade</p>
+        <h2 id="facadeTitle">Библиотека фасада</h2>
+        <p class="library-subtitle" id="facadeSubtitle">Выберите элемент, затем укажите ряд на стене.</p>
+      </div>
+      <button class="library-close" id="btnFacadeClose" type="button" aria-label="Закрыть библиотеку фасада">×</button>
+    </header>
+    <div class="facade-grid" id="facadeGrid"></div>
+  </div>
+</section>
+
+<div class="facade-offset-overlay" id="facadeOffsetOverlay" hidden>
+  <form class="facade-offset-window" id="facadeOffsetForm">
+    <p class="library-eyebrow" id="facadeOffsetEyebrow">DAE Studio · Facade</p>
+    <h3 id="facadeOffsetTitle">Отступ от бетона</h3>
+    <p id="facadeOffsetText">Нижняя кромка листов поднимется на этот отступ от ближайшей бетонной поверхности.</p>
+    <div class="facade-offset-row">
+      <input class="facade-offset-input" id="facadeOffsetInput" type="number" min="0" max="2000" step="5" value="70" inputmode="numeric" />
+      <span class="facade-offset-unit" id="facadeOffsetUnit">мм</span>
+    </div>
+    <div class="facade-offset-actions">
+      <button class="facade-offset-cancel" id="facadeOffsetCancel" type="button">Отмена</button>
+      <button class="facade-offset-apply" id="facadeOffsetApply" type="submit">Начать</button>
+    </div>
+  </form>
+</div>
+
+<div class="facade-hud" id="facadeHud" aria-hidden="true">
+  <span class="facade-hud-dot" aria-hidden="true"></span>
+  <span class="facade-hud-text" id="facadeHudText">Кликните первую точку ряда</span>
+  <span class="facade-hud-meta" id="facadeHudMeta">Отступ 70 мм · Esc — выйти</span>
+</div>
 
 <section class="empty" id="emptyState">
   <div class="empty-inner">
@@ -2633,6 +2980,7 @@
   </button>
 </div>
 
+<svg class="beam-leaders" id="beamLeaders" aria-hidden="true"></svg>
 <div class="beam-badges" id="beamBadges" aria-hidden="true"></div>
 
 <div class="walk-crosshair" id="walkCrosshair" aria-hidden="true"></div>
@@ -2816,6 +3164,7 @@ const dom = {
   selectionBar: $('#selectionBar'),
   selectionName: $('#selectionName'),
   beamBadges: $('#beamBadges'),
+  beamLeaders: $('#beamLeaders'),
   btnHideSelected: $('#btnHideSelected'),
   btnClearSelection: $('#btnClearSelection'),
   btnHideMode: $('#btnHideMode'),
@@ -2865,6 +3214,25 @@ const dom = {
   libraryEmptyTitle: $('#libraryEmptyTitle'),
   libraryEmptyText: $('#libraryEmptyText'),
   btnLibraryClose: $('#btnLibraryClose'),
+  btnFacade: $('#btnFacade'),
+  btnFacadeLabel: $('#btnFacadeLabel'),
+  facadeOverlay: $('#facadeOverlay'),
+  facadeGrid: $('#facadeGrid'),
+  facadeTitle: $('#facadeTitle'),
+  facadeSubtitle: $('#facadeSubtitle'),
+  btnFacadeClose: $('#btnFacadeClose'),
+  facadeOffsetOverlay: $('#facadeOffsetOverlay'),
+  facadeOffsetForm: $('#facadeOffsetForm'),
+  facadeOffsetEyebrow: $('#facadeOffsetEyebrow'),
+  facadeOffsetTitle: $('#facadeOffsetTitle'),
+  facadeOffsetText: $('#facadeOffsetText'),
+  facadeOffsetInput: $('#facadeOffsetInput'),
+  facadeOffsetUnit: $('#facadeOffsetUnit'),
+  facadeOffsetCancel: $('#facadeOffsetCancel'),
+  facadeOffsetApply: $('#facadeOffsetApply'),
+  facadeHud: $('#facadeHud'),
+  facadeHudText: $('#facadeHudText'),
+  facadeHudMeta: $('#facadeHudMeta'),
   openButtonLabel: $('#openButtonLabel'),
   openFolderLabel: $('#openFolderLabel'),
   chooseFilesLabel: $('#chooseFilesLabel'),
@@ -2940,6 +3308,23 @@ const state = {
   libraryUnlocking: false,
   libraryLoading: false,
   libraryDbPromise: null,
+  facadeMode: false,
+  facadeOpen: false,
+  facadeStage: 'first',
+  facadeStart: null,
+  facadeOffset: 0.07,
+  facadeRows: [],
+  facadeGeometry: null,
+  facadeMaterial: null,
+  facadeLoadPromise: null,
+  facadeTargets: null,
+  facadeWallTargets: null,
+  facadeConcreteTargets: null,
+  facadePurlinTargets: null,
+  facadePurlinTopY: null,
+  facadeMarker: null,
+  facadeElement: null,
+  facadeElements: [],
   batches: [],
   unbatchedElements: [],
   batchSources: null,
@@ -3026,6 +3411,10 @@ scene.add(modelHolder);
 
 const modelSources = new THREE.Group();
 modelSources.name = 'Model sources';
+
+const facadeGroup = new THREE.Group();
+facadeGroup.name = 'Facade sheets';
+scene.add(facadeGroup);
 
 const selectionOutline = new THREE.Group();
 selectionOutline.visible = false;
@@ -3188,6 +3577,7 @@ function resetOrbitMomentum() {
 
 function enterWalkMode() {
   if (!state.hasModel || state.walkMode) return;
+  if (state.facadeMode) exitFacadeMode();
   if (state.rulerMode) exitRulerMode();
 
   state.walkSaved = {
@@ -4500,6 +4890,7 @@ function toggleRulerMode() {
 
 function enterRulerMode() {
   if (!state.hasModel || state.rulerMode || state.walkMode) return;
+  if (state.facadeMode) exitFacadeMode();
 
   state.rulerMode = true;
   state.rulerPoints = [];
@@ -4798,7 +5189,26 @@ const I18N = {
     historyRotate: 'вращение',
     historyUndo: 'Отменено',
     historyRedo: 'Повторено',
-    historyEmpty: 'Нечего отменять'
+    historyEmpty: 'Нечего отменять',
+    historyFacade: 'установка листов',
+    facade: 'Фасад',
+    facadeTitle: 'Библиотека фасада',
+    facadeSubtitle: 'Выберите элемент, затем укажите ряд на стене.',
+    facadeClose: 'Закрыть библиотеку фасада',
+    facadeElementMeta: '{width} × {height} мм · полезная {effective} мм',
+    facadeOffsetTitle: 'Отступ от бетона',
+    facadeOffsetText: 'Нижняя кромка листов поднимется на этот отступ от ближайшей бетонной поверхности.',
+    facadeOffsetUnit: 'мм',
+    facadeOffsetCancel: 'Отмена',
+    facadeOffsetApply: 'Начать',
+    facadeHintFirst: 'Кликните первую точку ряда',
+    facadeHintSecond: 'Кликните вторую точку',
+    facadeHintMeta: 'Отступ {offset} мм · Esc — выйти',
+    facadeNoModel: 'Сначала откройте модель',
+    facadeNoHit: 'Кликните по стене',
+    facadeBadRow: 'Ряд слишком короткий — кликните дальше',
+    facadePlaced: 'Установлено листов: {n}',
+    facadeLoadError: 'Не удалось загрузить элемент фасада'
   },
   de: {
     open: 'Modell öffnen', tagline: '3D-Vorschau', eyebrow: '3D-Vorschau / DAE + Texturen',
@@ -4854,7 +5264,26 @@ const I18N = {
     historyRotate: 'Drehung',
     historyUndo: 'Rückgängig',
     historyRedo: 'Wiederholt',
-    historyEmpty: 'Nichts rückgängig zu machen'
+    historyEmpty: 'Nichts rückgängig zu machen',
+    historyFacade: 'Blechmontage',
+    facade: 'Fassade',
+    facadeTitle: 'Fassadenbibliothek',
+    facadeSubtitle: 'Element wählen, dann eine Reihe an der Wand markieren.',
+    facadeClose: 'Fassadenbibliothek schließen',
+    facadeElementMeta: '{width} × {height} mm · Nutzbreite {effective} mm',
+    facadeOffsetTitle: 'Abstand zum Beton',
+    facadeOffsetText: 'Die Unterkante der Bleche wird um diesen Abstand über die nächste Betonfläche angehoben.',
+    facadeOffsetUnit: 'mm',
+    facadeOffsetCancel: 'Abbrechen',
+    facadeOffsetApply: 'Starten',
+    facadeHintFirst: 'Ersten Punkt der Reihe klicken',
+    facadeHintSecond: 'Zweiten Punkt klicken',
+    facadeHintMeta: 'Abstand {offset} mm · Esc — beenden',
+    facadeNoModel: 'Zuerst ein Modell öffnen',
+    facadeNoHit: 'Auf die Wand klicken',
+    facadeBadRow: 'Reihe zu kurz — weiter klicken',
+    facadePlaced: 'Bleche gesetzt: {n}',
+    facadeLoadError: 'Fassadenelement konnte nicht geladen werden'
   },
   en: {
     open: 'Open model', tagline: '3D preview', eyebrow: '3D preview / DAE + textures',
@@ -4910,7 +5339,26 @@ const I18N = {
     historyRotate: 'rotation',
     historyUndo: 'Undone',
     historyRedo: 'Redone',
-    historyEmpty: 'Nothing to undo'
+    historyEmpty: 'Nothing to undo',
+    historyFacade: 'sheet placement',
+    facade: 'Facade',
+    facadeTitle: 'Facade library',
+    facadeSubtitle: 'Choose an element, then mark a row on the wall.',
+    facadeClose: 'Close facade library',
+    facadeElementMeta: '{width} × {height} mm · effective {effective} mm',
+    facadeOffsetTitle: 'Offset from concrete',
+    facadeOffsetText: 'The bottom edge of the sheets will be raised by this offset above the nearest concrete surface.',
+    facadeOffsetUnit: 'mm',
+    facadeOffsetCancel: 'Cancel',
+    facadeOffsetApply: 'Start',
+    facadeHintFirst: 'Click the first point of the row',
+    facadeHintSecond: 'Click the second point',
+    facadeHintMeta: 'Offset {offset} mm · Esc — exit',
+    facadeNoModel: 'Open a model first',
+    facadeNoHit: 'Click on a wall',
+    facadeBadRow: 'Row is too short — click farther',
+    facadePlaced: 'Sheets placed: {n}',
+    facadeLoadError: 'Could not load the facade element'
   }
 };
 
@@ -5016,6 +5464,19 @@ function applyLanguage() {
   dom.btnLibraryClose.setAttribute('aria-label', t('libraryClose'));
   dom.libraryEmptyTitle.textContent = t('libraryEmptyTitle');
   dom.libraryEmptyText.textContent = t('libraryEmptyText');
+  dom.btnFacadeLabel.textContent = t('facade');
+  dom.btnFacade.title = t('facade');
+  dom.btnFacade.setAttribute('aria-label', t('facade'));
+  dom.facadeTitle.textContent = t('facadeTitle');
+  dom.facadeSubtitle.textContent = t('facadeSubtitle');
+  dom.btnFacadeClose.setAttribute('aria-label', t('facadeClose'));
+  dom.facadeOffsetTitle.textContent = t('facadeOffsetTitle');
+  dom.facadeOffsetText.textContent = t('facadeOffsetText');
+  dom.facadeOffsetUnit.textContent = t('facadeOffsetUnit');
+  dom.facadeOffsetCancel.textContent = t('facadeOffsetCancel');
+  dom.facadeOffsetApply.textContent = t('facadeOffsetApply');
+  if (state.facadeElements.length) renderFacadeElements();
+  updateFacadeHud();
   dom.libraryLockTitle.textContent = t('libraryLockTitle');
   dom.libraryLockText.textContent = t('libraryLockText');
   dom.libraryPassword.placeholder = t('libraryPassword');
@@ -5499,12 +5960,14 @@ function captureHistoryState() {
     wireframe: state.wireframe,
     grid: state.grid,
     autoRotate: state.autoRotate,
+    facade: state.facadeRows.map((row) => row.params),
   };
 }
 
 function historyStatesEqual(a, b) {
   if (!a || !b) return false;
   if (a.wireframe !== b.wireframe || a.grid !== b.grid || a.autoRotate !== b.autoRotate) return false;
+  if (JSON.stringify(a.facade) !== JSON.stringify(b.facade)) return false;
   if (a.selected.length !== b.selected.length) return false;
   for (let i = 0; i < a.selected.length; i++) {
     if (a.selected[i] !== b.selected[i]) return false;
@@ -5552,6 +6015,7 @@ function applyHistoryState(snapshot) {
     .map((index) => state.elements[index])
     .filter(Boolean);
 
+  rebuildFacadeRows(snapshot.facade || []);
   syncToolbar();
   refreshSelectionUI();
 }
@@ -6425,6 +6889,7 @@ function createSectionSvg(metrics) {
 function clearBeamBadges() {
   beamBadgeNodes.length = 0;
   dom.beamBadges.replaceChildren();
+  dom.beamLeaders.replaceChildren();
 }
 
 function rebuildBeamBadges() {
@@ -6464,8 +6929,17 @@ function rebuildBeamBadges() {
     badge.append(createSectionSvg(metrics), copy);
     dom.beamBadges.append(badge);
 
+    const leader = document.createElementNS(SVG_NAMESPACE, 'line');
+    leader.classList.add('beam-leader');
+    const dot = document.createElementNS(SVG_NAMESPACE, 'circle');
+    dot.classList.add('beam-leader-dot');
+    dot.setAttribute('r', '3.5');
+    dom.beamLeaders.append(leader, dot);
+
     beamBadgeNodes.push({
       node: badge,
+      leader,
+      dot,
       metrics,
       position: metrics.center.clone(),
       width: badge.offsetWidth || 160,
@@ -6531,6 +7005,11 @@ function rectanglesOverlap(a, b) {
   return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
 }
 
+function hideBeamLeader(item) {
+  if (item.leader) item.leader.style.display = 'none';
+  if (item.dot) item.dot.style.display = 'none';
+}
+
 function updateBeamBadges() {
   if (!beamBadgeNodes.length || state.walkMode || state.rulerMode) return;
 
@@ -6552,6 +7031,8 @@ function updateBeamBadges() {
     }));
 
   for (const item of beamBadgeNodes) {
+    hideBeamLeader(item);
+
     beamScreenToPoint.copy(item.position).sub(camera.position);
     if (beamScreenToPoint.dot(beamScreenForward) <= 0) {
       item.node.style.display = 'none';
@@ -6697,6 +7178,27 @@ function updateBeamBadges() {
     item.node.style.left = `${target.x}px`;
     item.node.style.top = `${target.y}px`;
     placed.push(target.rect);
+
+    beamScreenToPoint.copy(item.position).sub(camera.position);
+    if (beamScreenToPoint.dot(beamScreenForward) > 0) {
+      beamScreenProjected.copy(item.position).project(camera);
+      if (beamScreenProjected.z >= -1 && beamScreenProjected.z <= 1) {
+        const anchorX = (beamScreenProjected.x * 0.5 + 0.5) * width;
+        const anchorY = (-beamScreenProjected.y * 0.5 + 0.5) * height;
+        if (anchorX >= 0 && anchorX <= width && anchorY >= 0 && anchorY <= height) {
+          const badgeX = (target.rect.left + target.rect.right) / 2;
+          const badgeY = (target.rect.top + target.rect.bottom) / 2;
+          item.leader.setAttribute('x1', String(badgeX));
+          item.leader.setAttribute('y1', String(badgeY));
+          item.leader.setAttribute('x2', String(anchorX));
+          item.leader.setAttribute('y2', String(anchorY));
+          item.dot.setAttribute('cx', String(anchorX));
+          item.dot.setAttribute('cy', String(anchorY));
+          item.leader.style.display = '';
+          item.dot.style.display = '';
+        }
+      }
+    }
   }
 }
 
@@ -6867,6 +7369,7 @@ function clearSelection() {
 }
 
 function setHideMode(enabled, announce = true) {
+  if (enabled && state.facadeMode) exitFacadeMode();
   state.hideMode = enabled;
   dom.canvas.classList.toggle('hide-mode', enabled);
   dom.canvas.style.cursor = enabled ? 'crosshair' : '';
@@ -7116,6 +7619,8 @@ function collectDaeGroups(root) {
 }
 
 function buildElementsPanel(root, panelMode = 'obj') {
+  exitFacadeMode();
+  clearFacadeRows();
   resetHistory();
   clearSelection();
   dom.elementsList.replaceChildren();
@@ -7271,6 +7776,7 @@ function buildElementsPanel(root, panelMode = 'obj') {
   const complex = state.elementGroups.length > 1 || state.elements.length > 8;
   const autoOpen = !state.panelTouched && window.innerWidth > 900 && complex;
   setPanelOpen(autoOpen ? true : state.panelOpen, false);
+  prepareFacadeTargets();
 }
 
 function isBatchableMesh(mesh) {
@@ -8445,6 +8951,8 @@ dom.libraryUnlockForm.addEventListener('submit', (event) => {
   unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
 });
 
+registerFacadeEvents();
+
 dom.btnElements.addEventListener('click', toggleElementsPanel);
 dom.btnCloseElements.addEventListener('click', () => setPanelOpen(false, true));
 dom.btnShowAllElements.addEventListener('click', showAllElements);
@@ -8532,6 +9040,11 @@ window.addEventListener('pointerup', (event) => {
 
   if (press.moved || performance.now() - press.time > 900) return;
 
+  if (state.facadeMode) {
+    handleFacadeClick(event.clientX, event.clientY);
+    return;
+  }
+
   if (state.rulerMode) {
     handleRulerClick(event.clientX, event.clientY);
     return;
@@ -8608,6 +9121,8 @@ window.addEventListener('keydown', (event) => {
 
   if (state.hasModel
     && !state.libraryOpen
+    && !state.facadeOpen
+    && dom.facadeOffsetOverlay.hidden
     && !shortcutIsEditable
     && (event.ctrlKey || event.metaKey)
     && !event.altKey) {
@@ -8620,6 +9135,24 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'KeyY') {
       event.preventDefault();
       redoHistory();
+      return;
+    }
+  }
+
+  if (event.key === 'Escape') {
+    if (!dom.facadeOffsetOverlay.hidden) {
+      event.preventDefault();
+      closeFacadeOffset();
+      return;
+    }
+    if (state.facadeOpen) {
+      event.preventDefault();
+      setFacadeOpen(false);
+      return;
+    }
+    if (state.facadeMode) {
+      event.preventDefault();
+      exitFacadeMode();
       return;
     }
   }
@@ -8907,6 +9440,8 @@ function setLibraryOpen(open) {
   dom.libraryOverlay.setAttribute('aria-hidden', String(!open));
 
   if (open) {
+    if (state.facadeMode) exitFacadeMode();
+    setFacadeOpen(false);
     setLangMenuOpen(false);
     requestAnimationFrame(() => {
       if (state.libraryUnlocked) dom.btnLibraryClose.focus({ preventScroll: true });
@@ -9200,6 +9735,603 @@ async function initLibrary() {
   }
 }
 
+/* ---------- facade mode ---------- */
+
+const facadeRaycaster = new THREE.Raycaster();
+const facadeDown = new THREE.Vector3(0, -1, 0);
+const facadeUp = new THREE.Vector3(0, 1, 0);
+const facadeDefaultElement = {
+  id: 'wandtrapezblech',
+  name: 'Wandtrapezblech',
+  obj: 'library/elements/wandtrapezblech.obj',
+  width: 1.0839,
+  height: 1.0,
+  effectiveWidth: 1.0,
+  overlap: 0.0839,
+  color: '#c7d0da',
+};
+
+function facadeModelBounds() {
+  return new THREE.Box3().setFromObject(modelHolder);
+}
+
+function prepareFacadeTargets() {
+  const concretePattern = /beton|concrete|platte|floor/i;
+  const topPattern = /dach|roof|wand|koppelpfett|pfett|rafter|sparren/i;
+  const wallPattern = /wand|wall/i;
+  const purlinPattern = /koppelpfett|pfett|purlin/i;
+
+  state.facadeConcreteTargets = state.elements.filter((element) =>
+    concretePattern.test(element.group?.label || '') || concretePattern.test(element.name));
+  state.facadePurlinTargets = state.elements.filter((element) =>
+    purlinPattern.test(element.group?.label || ''));
+  state.facadeTargets = state.elements.filter((element) =>
+    topPattern.test(element.group?.label || ''));
+  state.facadeWallTargets = state.elements.filter((element) =>
+    wallPattern.test(element.group?.label || ''));
+
+  if (!state.facadeTargets.length) {
+    state.facadeTargets = state.elements.filter((element) =>
+      !state.facadeConcreteTargets.includes(element));
+  }
+  if (!state.facadeWallTargets.length) state.facadeWallTargets = state.facadeTargets;
+
+  for (const element of [
+    ...state.facadeTargets,
+    ...state.facadeWallTargets,
+    ...state.facadeConcreteTargets,
+    ...state.facadePurlinTargets,
+  ]) {
+    element.object?.updateWorldMatrix(true, true);
+  }
+
+  state.facadePurlinTopY = null;
+  if (state.facadePurlinTargets.length) {
+    const box = new THREE.Box3();
+    for (const element of state.facadePurlinTargets) {
+      box.expandByObject(element.object);
+    }
+    if (!box.isEmpty()) state.facadePurlinTopY = box.max.y;
+  }
+}
+
+function facadeRaycast(origin, direction, elements) {
+  if (!elements.length) return [];
+  facadeRaycaster.set(origin, direction);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  return facadeRaycaster.intersectObjects(elements.map((element) => element.object), true);
+}
+
+function facadeElementForHit(hit) {
+  if (hit.batchId !== undefined && state.elementByBatch) {
+    const element = state.elementByBatch.get(hit.object)?.[hit.batchId];
+    if (element) return element;
+  }
+
+  let node = hit.object;
+  while (node && node !== modelHolder && node !== modelSources) {
+    const element = state.elementByObject?.get(node);
+    if (element) return element;
+    node = node.parent;
+  }
+  return null;
+}
+
+function pickFacadePoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  const pointer = new THREE.Vector2(x, y);
+  facadeRaycaster.setFromCamera(pointer, camera);
+  const hits = facadeRaycaster.intersectObjects(elementPickTargets(), true);
+
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (element && state.facadeConcreteTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    return { point, normal, element };
+  }
+
+  return null;
+}
+
+function findFacadeConcreteY(point) {
+  const targets = state.facadeConcreteTargets || [];
+  if (!targets.length) return state.groundY;
+
+  const origin = new THREE.Vector3(point.x, point.y + 0.01, point.z);
+  const hits = facadeRaycast(origin, facadeDown, targets);
+  if (hits.length) return hits[0].point.y;
+
+  const bounds = facadeModelBounds();
+  origin.set(point.x, bounds.max.y + 1, point.z);
+  const fallback = facadeRaycast(origin, facadeDown, targets);
+  if (fallback.length) {
+    let best = fallback[0];
+    for (const hit of fallback) {
+      if (Math.abs(hit.point.y - point.y) < Math.abs(best.point.y - point.y)) best = hit;
+    }
+    return best.point.y;
+  }
+
+  return state.groundY;
+}
+
+function facadePurlinTopAt(x, z, bounds) {
+  return state.facadePurlinTopY ?? null;
+}
+
+function facadeTopAt(x, z, bottomY, normal, bounds) {
+  const targets = state.facadeWallTargets || [];
+  if (!targets.length) return null;
+
+  const origin = new THREE.Vector3(x, bounds.max.y + 1, z);
+  let hits = facadeRaycast(origin, facadeDown, targets);
+  if (!hits.length) {
+    hits = facadeRaycast(origin, facadeDown, state.facadeTargets || []);
+  }
+
+  let top = hits.length ? hits[0].point.y : null;
+  const cap = facadePurlinTopAt(x, z, bounds);
+
+  if (top === null) top = cap;
+  else if (cap !== null) top = Math.min(top, cap);
+  if (top === null) top = bounds.max.y;
+
+  return top;
+}
+
+function setFacadeMarker(point) {
+  clearFacadeMarker();
+  const radius = Math.max(0.018, state.radius * 0.006);
+  const geometry = new THREE.SphereGeometry(radius, 14, 10);
+  const material = new THREE.MeshBasicMaterial({
+    color: 0xd7ff63,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.95,
+  });
+  const marker = new THREE.Mesh(geometry, material);
+  marker.position.copy(point);
+  marker.renderOrder = 1005;
+  marker.frustumCulled = false;
+  scene.add(marker);
+  state.facadeMarker = marker;
+}
+
+function clearFacadeMarker() {
+  if (!state.facadeMarker) return;
+  state.facadeMarker.removeFromParent();
+  state.facadeMarker.geometry.dispose();
+  state.facadeMarker.material.dispose();
+  state.facadeMarker = null;
+}
+
+function updateFacadeHud() {
+  if (!dom.facadeHudText || !dom.facadeHudMeta) return;
+  dom.facadeHudText.textContent = state.facadeStage === 'second'
+    ? t('facadeHintSecond')
+    : t('facadeHintFirst');
+  dom.facadeHudMeta.textContent = t('facadeHintMeta', {
+    offset: Math.round(state.facadeOffset * 1000),
+  });
+  dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+}
+
+function clearFacadeRows() {
+  for (const row of state.facadeRows) {
+    row.group.removeFromParent();
+    row.group.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+    });
+  }
+  state.facadeRows = [];
+}
+
+function buildFacadeRow(params) {
+  const base = state.facadeGeometry;
+  if (!base) return null;
+
+  const origin = new THREE.Vector3().fromArray(params.origin);
+  const axisX = new THREE.Vector3().fromArray(params.axisX);
+  const axisY = new THREE.Vector3().fromArray(params.axisY);
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ);
+  const bounds = facadeModelBounds();
+  const baseWidth = state.facadeBase.width;
+  const baseHeight = state.facadeBase.height;
+  const basis = new THREE.Matrix4().makeBasis(axisX, axisY, axisZ);
+  const group = new THREE.Group();
+  group.name = 'Facade row';
+
+  for (let index = 0; index < params.count; index++) {
+    const leftOffset = index * params.effectiveWidth;
+    const rightOffset = leftOffset + params.width;
+
+    const leftPoint = new THREE.Vector3(
+      origin.x + axisX.x * leftOffset,
+      params.bottomY,
+      origin.z + axisX.z * leftOffset,
+    );
+    const rightPoint = new THREE.Vector3(
+      origin.x + axisX.x * rightOffset,
+      params.bottomY,
+      origin.z + axisX.z * rightOffset,
+    );
+
+    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, params.bottomY, axisZ, bounds);
+    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds);
+    if (topLeft === null || topRight === null) continue;
+
+    const heightLeft = Math.max(0.08, topLeft - params.bottomY);
+    const heightRight = Math.max(0.08, topRight - params.bottomY);
+    const geometry = base.clone();
+    const position = geometry.attributes.position;
+
+    for (let vertex = 0; vertex < position.count; vertex++) {
+      const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
+      const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
+      const height = heightLeft + (heightRight - heightLeft) * x;
+      position.setY(vertex, y * height);
+    }
+
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(geometry, state.facadeMaterial);
+    mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
+    mesh.quaternion.setFromRotationMatrix(basis);
+    group.add(mesh);
+  }
+
+  if (!group.children.length) {
+    group.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+    });
+    return null;
+  }
+
+  facadeGroup.add(group);
+  return group;
+}
+
+function rebuildFacadeRows(paramsList) {
+  clearFacadeRows();
+  if (!state.facadeGeometry) return;
+
+  for (const params of paramsList || []) {
+    const group = buildFacadeRow(params);
+    if (group) state.facadeRows.push({ group, params });
+  }
+}
+
+async function ensureFacadeElement() {
+  if (state.facadeGeometry) return true;
+  if (state.facadeLoadPromise) return state.facadeLoadPromise;
+
+  state.facadeLoadPromise = (async () => {
+    const response = await fetch('library/elements/wandtrapezblech.obj');
+    if (!response.ok) throw new Error('Facade element is unavailable');
+
+    const text = await response.text();
+    const object = new OBJLoader().parse(text);
+    let mesh = null;
+    object.traverse((child) => {
+      if (!mesh && child.isMesh) mesh = child;
+    });
+    if (!mesh) throw new Error('Facade element has no mesh');
+
+    const geometry = mesh.geometry.clone();
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
+    geometry.translate(-box.min.x, -box.min.y, -box.min.z);
+    geometry.computeBoundingBox();
+    geometry.computeVertexNormals();
+
+    state.facadeGeometry = geometry;
+    state.facadeBase = {
+      width: box.max.x - box.min.x,
+      height: box.max.y - box.min.y,
+      depth: box.max.z - box.min.z,
+    };
+    state.facadeMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#c7d0da'),
+      metalness: 0.55,
+      roughness: 0.36,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.8,
+      dithering: true,
+    });
+
+    return true;
+  })();
+
+  try {
+    return await state.facadeLoadPromise;
+  } catch (error) {
+    state.facadeLoadPromise = null;
+    throw error;
+  }
+}
+
+async function enterFacadeMode() {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  try {
+    await ensureFacadeElement();
+  } catch (error) {
+    console.error('Facade element failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+
+  if (state.walkMode) exitWalkMode();
+  if (state.rulerMode) exitRulerMode();
+  setHideMode(false, false);
+  clearSelection();
+
+  state.facadeMode = true;
+  state.facadeStage = 'first';
+  state.facadeStart = null;
+  clearFacadeMarker();
+  document.body.classList.add('facade-mode');
+  updateFacadeHud();
+}
+
+function exitFacadeMode() {
+  if (!state.facadeMode) return;
+  state.facadeMode = false;
+  state.facadeStage = 'first';
+  state.facadeStart = null;
+  clearFacadeMarker();
+  document.body.classList.remove('facade-mode');
+  updateFacadeHud();
+}
+
+function handleFacadeClick(clientX, clientY) {
+  const hit = pickFacadePoint(clientX, clientY);
+  if (!hit) {
+    toast(t('facadeNoHit'), 'info', 2200);
+    return;
+  }
+
+  if (state.facadeStage === 'first') {
+    state.facadeStart = hit;
+    state.facadeStage = 'second';
+    setFacadeMarker(hit.point);
+    updateFacadeHud();
+    return;
+  }
+
+  const start = state.facadeStart;
+  if (!start) {
+    state.facadeStage = 'first';
+    updateFacadeHud();
+    return;
+  }
+
+  const normal = start.normal.clone().normalize();
+  const raw = hit.point.clone().sub(start.point);
+  const horizontal = raw.clone();
+  horizontal.y = 0;
+  const direction = horizontal.addScaledVector(normal, -horizontal.dot(normal));
+  const length = direction.length();
+
+  if (length < 0.2) {
+    toast(t('facadeBadRow'), 'info', 2600);
+    return;
+  }
+
+  direction.normalize();
+  const axisZ = normal.clone();
+  const axisY = new THREE.Vector3(0, 1, 0).addScaledVector(axisZ, -axisZ.y);
+  if (axisY.lengthSq() < 1e-6) axisY.set(0, 1, 0);
+  axisY.normalize();
+  const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
+  const originPoint = axisX.dot(raw) >= 0 ? start.point.clone() : hit.point.clone();
+
+  const concreteY = findFacadeConcreteY(start.point);
+  const bottomY = concreteY + state.facadeOffset;
+  const origin = new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
+    .addScaledVector(axisZ, 0.02);
+
+  const width = state.facadeBase?.width || state.facadeElement?.width || 1.0839;
+  const effectiveWidth = state.facadeElement?.effectiveWidth || state.facadeElement?.width || 1.0;
+  const count = Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
+  const params = {
+    elementId: state.facadeElement?.id || 'wandtrapezblech',
+    origin: origin.toArray(),
+    axisX: axisX.toArray(),
+    axisY: axisY.toArray(),
+    axisZ: axisZ.toArray(),
+    bottomY,
+    offset: state.facadeOffset,
+    width,
+    height: state.facadeBase?.height || 1,
+    effectiveWidth,
+    count,
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeRow(params);
+    if (group) {
+      placed = group.children.length;
+      state.facadeRows.push({ group, params });
+    }
+  });
+
+  if (placed > 0) {
+    state.facadeStage = 'first';
+    state.facadeStart = null;
+    clearFacadeMarker();
+    updateFacadeHud();
+    toast(t('facadePlaced', { n: placed }), 'info', 2400);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+}
+
+function setFacadeOpen(open) {
+  if (state.facadeOpen === open) return;
+  state.facadeOpen = open;
+  document.body.classList.toggle('facade-open', open);
+  dom.facadeOverlay.setAttribute('aria-hidden', String(!open));
+
+  if (open) {
+    setLangMenuOpen(false);
+    requestAnimationFrame(() => dom.btnFacadeClose.focus({ preventScroll: true }));
+  } else if (dom.facadeOverlay.contains(document.activeElement)) {
+    dom.btnFacade.focus({ preventScroll: true });
+  }
+}
+
+async function loadFacadeElements() {
+  if (state.facadeElements.length) return;
+
+  try {
+    const response = await fetch('library/elements/elements.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Facade manifest is unavailable');
+    const data = await response.json();
+    state.facadeElements = Array.isArray(data.elements) && data.elements.length
+      ? data.elements
+      : [facadeDefaultElement];
+  } catch (error) {
+    console.warn('Facade manifest is unavailable; using the default element.', error);
+    state.facadeElements = [facadeDefaultElement];
+  }
+
+  renderFacadeElements();
+}
+
+function renderFacadeElements() {
+  dom.facadeGrid.replaceChildren();
+
+  for (const element of state.facadeElements) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'facade-card';
+    card.setAttribute('aria-label', element.name);
+
+    const preview = document.createElement('span');
+    preview.className = 'facade-card-preview';
+    preview.innerHTML = `
+      <svg viewBox="0 0 120 70" fill="none" stroke="#b9c7d6" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 57 22 18 36 57 50 18 64 57 78 18 92 57 106 18" opacity=".9"/>
+        <path d="M8 57h98M8 18h98" opacity=".25"/>
+        <path d="M8 18 106 18" stroke="#d7ff63" opacity=".35"/>
+      </svg>`;
+
+    const name = document.createElement('span');
+    name.className = 'facade-card-name';
+    name.textContent = element.name;
+
+    const meta = document.createElement('span');
+    meta.className = 'facade-card-meta';
+    meta.textContent = t('facadeElementMeta', {
+      width: Math.round((element.width || 1.0839) * 1000),
+      height: Math.round((element.height || 1) * 1000),
+      effective: Math.round((element.effectiveWidth || 1) * 1000),
+    });
+
+    card.append(preview, name, meta);
+    card.addEventListener('click', () => selectFacadeElement(element));
+    dom.facadeGrid.append(card);
+  }
+}
+
+function selectFacadeElement(element) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+  state.facadeElement = element;
+  openFacadeOffset();
+}
+
+function openFacadeOffset() {
+  let saved = 70;
+  try {
+    const stored = localStorage.getItem('daeFacadeOffset');
+    if (stored !== null && stored !== '') {
+      const value = Number(stored);
+      if (Number.isFinite(value) && value >= 0 && value <= 2000) saved = value;
+    }
+  } catch {}
+  dom.facadeOffsetInput.value = String(Math.round(saved));
+  dom.facadeOffsetOverlay.hidden = false;
+  requestAnimationFrame(() => dom.facadeOffsetInput.select());
+}
+
+function closeFacadeOffset() {
+  dom.facadeOffsetOverlay.hidden = true;
+}
+
+function applyFacadeOffset() {
+  const mm = Number(dom.facadeOffsetInput.value);
+  if (!Number.isFinite(mm) || mm < 0 || mm > 2000) return;
+
+  state.facadeOffset = mm / 1000;
+  try { localStorage.setItem('daeFacadeOffset', String(mm)); } catch {}
+  closeFacadeOffset();
+  setFacadeOpen(false);
+  enterFacadeMode();
+}
+
+async function openFacadeLibrary() {
+  if (state.facadeMode) exitFacadeMode();
+  setLibraryOpen(false);
+  try {
+    await loadFacadeElements();
+  } catch (error) {
+    console.error('Facade library failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  setFacadeOpen(true);
+}
+
+function registerFacadeEvents() {
+  dom.btnFacade.addEventListener('click', () => {
+    if (state.facadeOpen) setFacadeOpen(false);
+    else openFacadeLibrary();
+  });
+  dom.btnFacadeClose.addEventListener('click', () => setFacadeOpen(false));
+  dom.facadeOverlay.addEventListener('click', (event) => {
+    if (event.target === dom.facadeOverlay) setFacadeOpen(false);
+  });
+
+  dom.facadeOffsetForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    applyFacadeOffset();
+  });
+  dom.facadeOffsetCancel.addEventListener('click', closeFacadeOffset);
+  dom.facadeOffsetOverlay.addEventListener('click', (event) => {
+    if (event.target === dom.facadeOffsetOverlay) closeFacadeOffset();
+  });
+}
+
 /* ---------- render loop ---------- */
 
 decoGroup.visible = window.innerWidth > 1180;
@@ -9208,7 +10340,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, THREE };
 }
 
 function animate(now) {
