@@ -5972,6 +5972,8 @@ function analyzeElementBox(points) {
     length: boxes[0].extent,
     width: boxes[1].extent,
     depth: boxes[2].extent,
+    sectionExtentA: boxes[1].extent,
+    sectionExtentB: boxes[2].extent,
     center,
     lengthAxis: boxes[0].axis,
     sectionAxisA: boxes[1].axis,
@@ -6217,7 +6219,14 @@ function rebuildBeamBadges() {
     copy.append(size, length);
     badge.append(createSectionSvg(metrics), copy);
     dom.beamBadges.append(badge);
-    beamBadgeNodes.push({ node: badge, position: metrics.center.clone() });
+
+    beamBadgeNodes.push({
+      node: badge,
+      metrics,
+      position: metrics.center.clone(),
+      width: badge.offsetWidth || 160,
+      height: badge.offsetHeight || 52,
+    });
   }
 
   updateBeamBadges();
@@ -6226,6 +6235,57 @@ function rebuildBeamBadges() {
 const beamScreenProjected = new THREE.Vector3();
 const beamScreenForward = new THREE.Vector3();
 const beamScreenToPoint = new THREE.Vector3();
+const beamCorner = new THREE.Vector3();
+
+function beamScreenBounds(metrics, viewportWidth, viewportHeight) {
+  const axes = [metrics.lengthAxis, metrics.sectionAxisA, metrics.sectionAxisB];
+  const half = [
+    metrics.length / 2,
+    (metrics.sectionExtentA ?? metrics.width) / 2,
+    (metrics.sectionExtentB ?? metrics.depth) / 2,
+  ];
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let cornerIndex = 0; cornerIndex < 8; cornerIndex++) {
+    const signs = [
+      cornerIndex & 1 ? 1 : -1,
+      cornerIndex & 2 ? 1 : -1,
+      cornerIndex & 4 ? 1 : -1,
+    ];
+
+    let x = metrics.center.x;
+    let y = metrics.center.y;
+    let z = metrics.center.z;
+
+    for (let axisIndex = 0; axisIndex < 3; axisIndex++) {
+      const distance = half[axisIndex] * signs[axisIndex];
+      const axis = axes[axisIndex];
+      x += axis[0] * distance;
+      y += axis[1] * distance;
+      z += axis[2] * distance;
+    }
+
+    beamCorner.set(x, y, z).project(camera);
+    if (beamCorner.z < -1 || beamCorner.z > 1) return null;
+
+    const screenX = (beamCorner.x * 0.5 + 0.5) * viewportWidth;
+    const screenY = (-beamCorner.y * 0.5 + 0.5) * viewportHeight;
+    if (screenX < minX) minX = screenX;
+    if (screenX > maxX) maxX = screenX;
+    if (screenY < minY) minY = screenY;
+    if (screenY > maxY) maxY = screenY;
+  }
+
+  return { minX, maxX, minY, maxY };
+}
+
+function rectanglesOverlap(a, b) {
+  return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+}
 
 function updateBeamBadges() {
   if (!beamBadgeNodes.length || state.walkMode || state.rulerMode) return;
@@ -6236,6 +6296,16 @@ function updateBeamBadges() {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const placed = [];
+  const gap = 10;
+  const beamObstacles = beamBadgeNodes
+    .map((item) => beamScreenBounds(item.metrics, width, height))
+    .filter(Boolean)
+    .map((bounds) => ({
+      left: bounds.minX,
+      right: bounds.maxX,
+      top: bounds.minY,
+      bottom: bounds.maxY,
+    }));
 
   for (const item of beamBadgeNodes) {
     beamScreenToPoint.copy(item.position).sub(camera.position);
@@ -6244,60 +6314,145 @@ function updateBeamBadges() {
       continue;
     }
 
-    beamScreenProjected.copy(item.position).project(camera);
-    if (beamScreenProjected.z < -1 || beamScreenProjected.z > 1) {
+    const bounds = beamScreenBounds(item.metrics, width, height);
+    if (!bounds) {
       item.node.style.display = 'none';
       continue;
     }
 
-    let x = (beamScreenProjected.x * 0.5 + 0.5) * width;
-    let y = (-beamScreenProjected.y * 0.5 + 0.5) * height - 18;
-
-    if (x < -120 || x > width + 120 || y < -80 || y > height + 80) {
+    if (bounds.maxX < 0 || bounds.minX > width || bounds.maxY < 0 || bounds.minY > height) {
       item.node.style.display = 'none';
       continue;
     }
 
-    x = THREE.MathUtils.clamp(x, 92, width - 92);
-    y = THREE.MathUtils.clamp(y, 68, height - 12);
+    const badgeWidth = item.width || 160;
+    const badgeHeight = item.height || 52;
+    const centerX = THREE.MathUtils.clamp(
+      (bounds.minX + bounds.maxX) / 2,
+      8 + badgeWidth / 2,
+      width - 8 - badgeWidth / 2,
+    );
+    const centerY = THREE.MathUtils.clamp(
+      (bounds.minY + bounds.maxY) / 2,
+      8 + badgeHeight / 2,
+      height - 8 - badgeHeight / 2,
+    );
 
-    const vertical = y < height * 0.35 ? 1 : -1;
-    const offsets = [
-      [0, 0],
-      [0, vertical * 54],
-      [0, -vertical * 54],
-      [180, 0],
-      [-180, 0],
-      [180, vertical * 54],
-      [-180, vertical * 54],
-      [180, -vertical * 54],
-      [-180, -vertical * 54],
-      [0, vertical * 108],
-      [0, -vertical * 108],
-      [180, vertical * 108],
-      [-180, vertical * 108],
-      [180, -vertical * 108],
-      [-180, -vertical * 108],
-      [0, vertical * 162],
-      [0, -vertical * 162],
-    ];
+    const candidates = [];
+    const horizontalOffsets = [0, -90, 90, -180, 180];
+    const verticalOffsets = [0, -60, 60, -120, 120];
 
-    let target = { x, y };
-    for (const [offsetX, offsetY] of offsets) {
-      const candidateX = THREE.MathUtils.clamp(x + offsetX, 96, width - 96);
-      const candidateY = THREE.MathUtils.clamp(y + offsetY, 68, height - 12);
-      const overlaps = placed.some((other) =>
-        Math.abs(candidateX - other.x) < 150 && Math.abs(candidateY - other.y) < 54);
-      if (!overlaps) {
-        target = { x: candidateX, y: candidateY };
+    const topY = bounds.minY - gap;
+    if (topY - badgeHeight >= 8) {
+      for (const offsetX of horizontalOffsets) {
+        const x = THREE.MathUtils.clamp(
+          centerX + offsetX,
+          8 + badgeWidth / 2,
+          width - 8 - badgeWidth / 2,
+        );
+        candidates.push({
+          x,
+          y: topY,
+          transform: 'translate(-50%, -100%)',
+          rect: {
+            left: x - badgeWidth / 2,
+            right: x + badgeWidth / 2,
+            top: topY - badgeHeight,
+            bottom: topY,
+          },
+        });
+      }
+    }
+
+    const bottomY = bounds.maxY + gap;
+    if (bottomY + badgeHeight <= height - 8) {
+      for (const offsetX of horizontalOffsets) {
+        const x = THREE.MathUtils.clamp(
+          centerX + offsetX,
+          8 + badgeWidth / 2,
+          width - 8 - badgeWidth / 2,
+        );
+        candidates.push({
+          x,
+          y: bottomY,
+          transform: 'translate(-50%, 0)',
+          rect: {
+            left: x - badgeWidth / 2,
+            right: x + badgeWidth / 2,
+            top: bottomY,
+            bottom: bottomY + badgeHeight,
+          },
+        });
+      }
+    }
+
+    const rightX = bounds.maxX + gap;
+    if (rightX + badgeWidth <= width - 8) {
+      for (const offsetY of verticalOffsets) {
+        const y = THREE.MathUtils.clamp(
+          centerY + offsetY,
+          8 + badgeHeight / 2,
+          height - 8 - badgeHeight / 2,
+        );
+        candidates.push({
+          x: rightX,
+          y,
+          transform: 'translate(0, -50%)',
+          rect: {
+            left: rightX,
+            right: rightX + badgeWidth,
+            top: y - badgeHeight / 2,
+            bottom: y + badgeHeight / 2,
+          },
+        });
+      }
+    }
+
+    const leftX = bounds.minX - gap;
+    if (leftX - badgeWidth >= 8) {
+      for (const offsetY of verticalOffsets) {
+        const y = THREE.MathUtils.clamp(
+          centerY + offsetY,
+          8 + badgeHeight / 2,
+          height - 8 - badgeHeight / 2,
+        );
+        candidates.push({
+          x: leftX,
+          y,
+          transform: 'translate(-100%, -50%)',
+          rect: {
+            left: leftX - badgeWidth,
+            right: leftX,
+            top: y - badgeHeight / 2,
+            bottom: y + badgeHeight / 2,
+          },
+        });
+      }
+    }
+
+    const freeCandidates = candidates.filter((candidate) =>
+      !beamObstacles.some((rectangle) => rectanglesOverlap(candidate.rect, rectangle)));
+
+    if (!freeCandidates.length) {
+      item.node.style.display = 'none';
+      continue;
+    }
+
+    let target = null;
+    for (const candidate of freeCandidates) {
+      if (!placed.some((rectangle) => rectanglesOverlap(candidate.rect, rectangle))) {
+        target = candidate;
         break;
       }
     }
 
+    if (!target) target = freeCandidates[0];
+
     item.node.style.display = '';
+    item.node.style.transform = target.transform;
     item.node.style.left = `${target.x}px`;
     item.node.style.top = `${target.y}px`;
-    placed.push(target);
+    placed.push(target.rect);
   }
 }
 
@@ -8781,7 +8936,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, selectElement, refreshSelectionUI, computeBeamMetrics, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, THREE };
 }
 
 function animate(now) {
