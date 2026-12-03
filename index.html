@@ -6044,12 +6044,17 @@ function alignSectionHull(hull, rectangle) {
   ]);
 }
 
-function sliceElementSection(element, metrics) {
-  const center = metrics.center;
-  const normal = new THREE.Vector3().fromArray(metrics.lengthAxis);
-  const axisA = metrics.sectionAxisA;
-  const axisB = metrics.sectionAxisB;
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
+function sliceElementSection(element, center, normal) {
+  const axisA = perpendicularVector(normal);
+  const axisB = normalizeVector([
+    normal[1] * axisA[2] - normal[2] * axisA[1],
+    normal[2] * axisA[0] - normal[0] * axisA[2],
+    normal[0] * axisA[1] - normal[1] * axisA[0],
+  ]) || [0, 0, 1];
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+    new THREE.Vector3(normal[0], normal[1], normal[2]),
+    center,
+  );
   const points = [];
   const maxTriangles = 120000;
   let triangleCount = 0;
@@ -6104,7 +6109,18 @@ function sliceElementSection(element, metrics) {
   const hull = projectSectionHull(points, axisA, axisB);
   if (hull.length < 3) return null;
 
-  return { hull };
+  return hull;
+}
+
+function measureAxis(points, axis) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of points) {
+    const value = point[0] * axis[0] + point[1] * axis[1] + point[2] * axis[2];
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { axis, min, max, extent: max - min, mid: (min + max) / 2 };
 }
 
 function computeBeamMetrics(element) {
@@ -6114,16 +6130,84 @@ function computeBeamMetrics(element) {
   const metrics = analyzeElementBox(points);
   if (!metrics) return null;
 
-  const section = sliceElementSection(element, metrics);
-  const hull = section?.hull || projectSectionHull(points, metrics.sectionAxisA, metrics.sectionAxisB);
-  const rectangle = minimumAreaRectangle(hull);
+  element.object.updateWorldMatrix(true, true);
+  const candidates = [];
+  const addCandidate = (axis) => {
+    const normal = normalizeVector(axis);
+    if (!normal) return;
+    if (candidates.some((candidate) => Math.abs(
+      candidate[0] * normal[0] + candidate[1] * normal[1] + candidate[2] * normal[2],
+    ) > 0.9999)) return;
+    candidates.push(normal);
+  };
 
-  if (rectangle && rectangle.width > 0 && rectangle.height > 0) {
-    metrics.hull = alignSectionHull(hull, rectangle);
-    metrics.width = Math.max(rectangle.width, rectangle.height);
-    metrics.depth = Math.min(rectangle.width, rectangle.height);
+  addCandidate(metrics.lengthAxis);
+  addCandidate(metrics.sectionAxisA);
+  addCandidate(metrics.sectionAxisB);
+
+  const matrix = element.object.matrixWorld.elements;
+  addCandidate([matrix[0], matrix[1], matrix[2]]);
+  addCandidate([matrix[4], matrix[5], matrix[6]]);
+  addCandidate([matrix[8], matrix[9], matrix[10]]);
+
+  let best = null;
+  for (const normal of candidates) {
+    const hull = sliceElementSection(element, metrics.center, normal);
+    if (!hull || hull.length < 3) continue;
+
+    const rectangle = minimumAreaRectangle(hull);
+    if (!rectangle || !(rectangle.width > 0) || !(rectangle.height > 0)) continue;
+
+    const length = measureAxis(points, normal).extent;
+    const area = rectangle.width * rectangle.height;
+    const better = !best
+      || area < best.area * 0.995
+      || (area <= best.area * 1.005 && length > best.length);
+
+    if (better) {
+      best = { normal, hull, rectangle, length, area };
+    }
+  }
+
+  if (best) {
+    const normal = best.normal;
+    const axisA = perpendicularVector(normal);
+    const axisB = normalizeVector([
+      normal[1] * axisA[2] - normal[2] * axisA[1],
+      normal[2] * axisA[0] - normal[0] * axisA[2],
+      normal[0] * axisA[1] - normal[1] * axisA[0],
+    ]) || [0, 0, 1];
+    const lengthInfo = measureAxis(points, normal);
+    const sectionInfoA = measureAxis(points, axisA);
+    const sectionInfoB = measureAxis(points, axisB);
+
+    metrics.length = lengthInfo.extent;
+    metrics.lengthAxis = normal;
+    metrics.sectionAxisA = axisA;
+    metrics.sectionAxisB = axisB;
+    metrics.sectionExtentA = sectionInfoA.extent;
+    metrics.sectionExtentB = sectionInfoB.extent;
+    metrics.center = new THREE.Vector3();
+    for (const info of [lengthInfo, sectionInfoA, sectionInfoB]) {
+      metrics.center.addScaledVector(
+        new THREE.Vector3(info.axis[0], info.axis[1], info.axis[2]),
+        info.mid,
+      );
+    }
+
+    metrics.hull = alignSectionHull(best.hull, best.rectangle);
+    metrics.width = Math.max(best.rectangle.width, best.rectangle.height);
+    metrics.depth = Math.min(best.rectangle.width, best.rectangle.height);
   } else {
-    metrics.hull = hull;
+    const hull = projectSectionHull(points, metrics.sectionAxisA, metrics.sectionAxisB);
+    const rectangle = minimumAreaRectangle(hull);
+    if (rectangle && rectangle.width > 0 && rectangle.height > 0) {
+      metrics.hull = alignSectionHull(hull, rectangle);
+      metrics.width = Math.max(rectangle.width, rectangle.height);
+      metrics.depth = Math.min(rectangle.width, rectangle.height);
+    } else {
+      metrics.hull = hull;
+    }
   }
 
   element.beamMetrics = metrics;
@@ -8936,7 +9020,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, THREE };
 }
 
 function animate(now) {
