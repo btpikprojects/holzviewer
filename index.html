@@ -6160,7 +6160,7 @@ function buildElementsPanel(root, panelMode = 'obj') {
   panelGroups = panelGroups.filter((group) => {
     const remaining = [];
     for (const element of group.elements) {
-      if (/board/i.test(element.name)) osbElements.push(element);
+      if (/^board(?:$|[^a-z])/i.test(element.name)) osbElements.push(element);
       else remaining.push(element);
     }
     group.elements = remaining;
@@ -6392,6 +6392,9 @@ function buildBatchedModel() {
     batch.perObjectFrustumCulled = true;
     batch.sortObjects = Boolean(group.material.transparent);
 
+    state.batches.push(batch);
+    modelHolder.add(batch);
+
     const elements = new Array(group.meshes.length);
     const sources = new Array(group.meshes.length);
 
@@ -6405,8 +6408,6 @@ function buildBatchedModel() {
 
     state.elementByBatch.set(batch, elements);
     state.batchSources.set(batch, sources);
-    state.batches.push(batch);
-    modelHolder.add(batch);
   }
 
   for (const element of batchedElements) {
@@ -6421,6 +6422,25 @@ function buildBatchedModel() {
     }
     batch.computeBoundingSphere();
   }
+}
+
+function resetBatchedModel() {
+  for (const batch of state.batches) {
+    batch.removeFromParent();
+    batch.dispose();
+  }
+
+  for (const element of state.elements) {
+    element.batchRefs = [];
+    if (element.object.parent === modelSources) {
+      modelHolder.attach(element.object);
+    }
+  }
+
+  state.batches = [];
+  state.unbatchedElements = state.elements.slice();
+  state.batchSources = null;
+  state.elementByBatch = null;
 }
 
 function disposeObject(root) {
@@ -6762,7 +6782,12 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   }
   syncToolbar();
   buildElementsPanel(object, panelMode);
-  buildBatchedModel();
+  try {
+    buildBatchedModel();
+  } catch (error) {
+    console.warn('Batching failed; using standard rendering.', error);
+    resetBatchedModel();
+  }
 }
 
 function createAssetManager(files, urls, blobUrls) {
