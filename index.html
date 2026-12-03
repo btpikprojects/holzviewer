@@ -1253,6 +1253,71 @@
 
   .selection-close svg { width: 14px; height: 14px; }
 
+  .beam-badges {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .beam-badge {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px 6px 7px;
+    border: 1px solid rgba(255, 138, 0, .38);
+    border-radius: 10px;
+    background: rgba(9, 13, 18, .91);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(12px);
+    transform: translate(-50%, -100%);
+    will-change: left, top;
+  }
+
+  .beam-badge svg {
+    width: 52px;
+    height: 38px;
+    flex: none;
+    overflow: visible;
+  }
+
+  .beam-badge-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .beam-badge-size {
+    color: #ffc28c;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .beam-badge-length {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+
+  body.walk-mode .beam-badges,
+  body.ruler-active .beam-badges { display: none; }
+
+  @media (max-width: 720px) {
+    .beam-badge { padding: 5px 7px 5px 5px; gap: 6px; }
+    .beam-badge svg { width: 42px; height: 31px; }
+    .beam-badge-size { font-size: 9px; }
+    .beam-badge-length { font-size: 8px; }
+  }
+
   body.has-selection .filebar {
     opacity: 0;
     visibility: hidden;
@@ -2567,6 +2632,8 @@
   </button>
 </div>
 
+<div class="beam-badges" id="beamBadges" aria-hidden="true"></div>
+
 <div class="walk-crosshair" id="walkCrosshair" aria-hidden="true"></div>
 
 <div class="walk-hud" id="walkHud" aria-hidden="true">
@@ -2747,6 +2814,7 @@ const dom = {
   btnShowAllElements: $('#btnShowAllElements'),
   selectionBar: $('#selectionBar'),
   selectionName: $('#selectionName'),
+  beamBadges: $('#beamBadges'),
   btnHideSelected: $('#btnHideSelected'),
   btnClearSelection: $('#btnClearSelection'),
   btnHideMode: $('#btnHideMode'),
@@ -4948,6 +5016,7 @@ function applyLanguage() {
   if (dom.elementsSearch.value.trim()) applyElementSearch();
   else updatePanelMeta();
   updateSelectionBar();
+  rebuildBeamBadges();
 }
 
 let toastTimer = null;
@@ -5299,6 +5368,7 @@ function setElementVisible(element, visible) {
     element.row.classList.remove('is-selected');
     updateSelectionBar();
     if (!state.selectedElements.length) clearSelectionOutline();
+    rebuildBeamBadges();
   }
 }
 
@@ -5724,6 +5794,474 @@ function dominantSelectionColor(elements) {
   return hex;
 }
 
+const beamBadgeNodes = [];
+const MAX_BEAM_BADGES = 40;
+
+function collectElementVertices(element) {
+  const points = [];
+  element.object.updateWorldMatrix(true, true);
+
+  element.object.traverse((mesh) => {
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+    const position = mesh.geometry.attributes.position;
+    const index = mesh.geometry.index;
+    const matrix = mesh.matrixWorld.elements;
+    const total = index ? index.count : position.count;
+    const stride = Math.max(1, Math.ceil(total / 24000));
+
+    for (let i = 0; i < total; i += stride) {
+      const vertex = index ? index.getX(i) : i;
+      const x = position.getX(vertex);
+      const y = position.getY(vertex);
+      const z = position.getZ(vertex);
+      points.push([
+        matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
+        matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
+        matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
+      ]);
+    }
+  });
+
+  return points;
+}
+
+function normalizeVector(vector) {
+  const length = Math.hypot(vector[0], vector[1], vector[2]);
+  if (length < 1e-9) return null;
+  return [vector[0] / length, vector[1] / length, vector[2] / length];
+}
+
+function perpendicularVector(axis) {
+  const candidate = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const projection = candidate[0] * axis[0] + candidate[1] * axis[1] + candidate[2] * axis[2];
+  return normalizeVector(candidate.map((value, index) => value - axis[index] * projection)) || [0, 0, 1];
+}
+
+function convexHull2D(points) {
+  const unique = [];
+  const seen = new Set();
+
+  for (const point of points) {
+    const key = `${point[0].toFixed(5)}:${point[1].toFixed(5)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(point);
+  }
+
+  if (unique.length <= 2) return unique;
+
+  unique.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (origin, a, b) =>
+    (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0]);
+
+  const lower = [];
+  for (const point of unique) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) {
+      lower.pop();
+    }
+    lower.push(point);
+  }
+
+  const upper = [];
+  for (let i = unique.length - 1; i >= 0; i--) {
+    const point = unique[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) {
+      upper.pop();
+    }
+    upper.push(point);
+  }
+
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function analyzeElementBox(points) {
+  const count = points.length;
+  if (count < 3) return null;
+
+  const mean = [0, 0, 0];
+  for (const point of points) {
+    mean[0] += point[0];
+    mean[1] += point[1];
+    mean[2] += point[2];
+  }
+  mean[0] /= count;
+  mean[1] /= count;
+  mean[2] /= count;
+
+  const covariance = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const point of points) {
+    const x = point[0] - mean[0];
+    const y = point[1] - mean[1];
+    const z = point[2] - mean[2];
+    covariance[0][0] += x * x;
+    covariance[0][1] += x * y;
+    covariance[0][2] += x * z;
+    covariance[1][1] += y * y;
+    covariance[1][2] += y * z;
+    covariance[2][2] += z * z;
+  }
+  covariance[1][0] = covariance[0][1];
+  covariance[2][0] = covariance[0][2];
+  covariance[2][1] = covariance[1][2];
+
+  const multiply = (matrix, vector) => [
+    matrix[0][0] * vector[0] + matrix[0][1] * vector[1] + matrix[0][2] * vector[2],
+    matrix[1][0] * vector[0] + matrix[1][1] * vector[1] + matrix[1][2] * vector[2],
+    matrix[2][0] * vector[0] + matrix[2][1] * vector[1] + matrix[2][2] * vector[2],
+  ];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  const axes = [];
+  const work = covariance.map((row) => row.slice());
+
+  for (let axisIndex = 0; axisIndex < 2; axisIndex++) {
+    let vector = axisIndex === 0 ? [1, 0, 0] : perpendicularVector(axes[0]);
+
+    for (let iteration = 0; iteration < 36; iteration++) {
+      let next = multiply(work, vector);
+      for (const axis of axes) {
+        const projection = dot(next, axis);
+        next = next.map((value, index) => value - axis[index] * projection);
+      }
+      const normalized = normalizeVector(next);
+      if (!normalized) break;
+      vector = normalized;
+    }
+
+    vector = normalizeVector(vector) || perpendicularVector(axes[0] || [0, 1, 0]);
+    axes.push(vector);
+
+    const lambda = dot(vector, multiply(covariance, vector));
+    for (let row = 0; row < 3; row++) {
+      for (let column = 0; column < 3; column++) {
+        work[row][column] -= lambda * vector[row] * vector[column];
+      }
+    }
+  }
+
+  const third = normalizeVector([
+    axes[0][1] * axes[1][2] - axes[0][2] * axes[1][1],
+    axes[0][2] * axes[1][0] - axes[0][0] * axes[1][2],
+    axes[0][0] * axes[1][1] - axes[0][1] * axes[1][0],
+  ]) || [0, 0, 1];
+  axes.push(third);
+
+  const boxes = axes.map((axis) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const point of points) {
+      const value = dot(point, axis);
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+    return { axis, min, max, extent: max - min, mid: (min + max) / 2 };
+  });
+
+  boxes.sort((a, b) => b.extent - a.extent);
+  if (!(boxes[0].extent > 0)) return null;
+
+  const center = new THREE.Vector3();
+  for (const box of boxes) {
+    center.addScaledVector(new THREE.Vector3(box.axis[0], box.axis[1], box.axis[2]), box.mid);
+  }
+
+  return {
+    length: boxes[0].extent,
+    width: boxes[1].extent,
+    depth: boxes[2].extent,
+    center,
+    lengthAxis: boxes[0].axis,
+    sectionAxisA: boxes[1].axis,
+    sectionAxisB: boxes[2].axis,
+  };
+}
+
+function projectSectionHull(points, axisA, axisB) {
+  const projected = points.map((point) => [
+    point[0] * axisA[0] + point[1] * axisA[1] + point[2] * axisA[2],
+    point[0] * axisB[0] + point[1] * axisB[1] + point[2] * axisB[2],
+  ]);
+
+  let hull = convexHull2D(projected);
+  if (hull.length >= 3) return hull;
+
+  const valuesA = projected.map((point) => point[0]);
+  const valuesB = projected.map((point) => point[1]);
+  const minA = Math.min(...valuesA);
+  const maxA = Math.max(...valuesA);
+  const minB = Math.min(...valuesB);
+  const maxB = Math.max(...valuesB);
+  return [[minA, minB], [maxA, minB], [maxA, maxB], [minA, maxB]];
+}
+
+function sliceElementSection(element, metrics) {
+  const center = metrics.center;
+  const normal = new THREE.Vector3().fromArray(metrics.lengthAxis);
+  const axisA = metrics.sectionAxisA;
+  const axisB = metrics.sectionAxisB;
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, center);
+  const points = [];
+  const maxTriangles = 120000;
+  let triangleCount = 0;
+
+  element.object.updateWorldMatrix(true, true);
+
+  element.object.traverse((mesh) => {
+    if (triangleCount >= maxTriangles) return;
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+
+    const position = mesh.geometry.attributes.position;
+    const index = mesh.geometry.index;
+    const total = index ? index.count : position.count;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const next = new THREE.Vector3();
+
+    const readVertex = (target, offset) => {
+      const vertex = index ? index.getX(offset) : offset;
+      return target.fromBufferAttribute(position, vertex).applyMatrix4(mesh.matrixWorld);
+    };
+
+    for (let i = 0; i + 2 < total; i += 3) {
+      readVertex(a, i);
+      readVertex(b, i + 1);
+      readVertex(c, i + 2);
+
+      const da = plane.distanceToPoint(a);
+      const db = plane.distanceToPoint(b);
+      const dc = plane.distanceToPoint(c);
+      const distances = [da, db, dc];
+      const vertices = [a, b, c];
+
+      for (let edge = 0; edge < 3; edge++) {
+        const d1 = distances[edge];
+        const d2 = distances[(edge + 1) % 3];
+        if ((d1 <= 0 && d2 > 0) || (d1 > 0 && d2 <= 0)) {
+          const t = d1 / (d1 - d2);
+          next.copy(vertices[edge]).lerp(vertices[(edge + 1) % 3], t);
+          points.push([next.x, next.y, next.z]);
+        }
+      }
+
+      triangleCount += 1;
+      if (triangleCount >= maxTriangles) break;
+    }
+  });
+
+  if (points.length < 3) return null;
+
+  const hull = projectSectionHull(points, axisA, axisB);
+  if (hull.length < 3) return null;
+
+  const valuesA = hull.map((point) => point[0]);
+  const valuesB = hull.map((point) => point[1]);
+  const width = Math.max(...valuesA) - Math.min(...valuesA);
+  const depth = Math.max(...valuesB) - Math.min(...valuesB);
+  if (!(width > 0) || !(depth > 0)) return null;
+
+  return {
+    hull,
+    width: Math.max(width, depth),
+    depth: Math.min(width, depth),
+  };
+}
+
+function computeBeamMetrics(element) {
+  if (element.beamMetrics) return element.beamMetrics;
+
+  const points = collectElementVertices(element);
+  const metrics = analyzeElementBox(points);
+  if (!metrics) return null;
+
+  const section = sliceElementSection(element, metrics);
+  if (section) {
+    metrics.hull = section.hull;
+    metrics.width = section.width;
+    metrics.depth = section.depth;
+  } else {
+    metrics.hull = projectSectionHull(points, metrics.sectionAxisA, metrics.sectionAxisB);
+  }
+
+  element.beamMetrics = metrics;
+  return metrics;
+}
+
+function formatBeamSize(metrics) {
+  const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+  const width = Math.max(1, Math.round(metrics.width * 1000));
+  const depth = Math.max(1, Math.round(metrics.depth * 1000));
+  return `${formatter.format(width)} × ${formatter.format(depth)} ${t('rulerUnitMm')}`;
+}
+
+function formatBeamLength(meters) {
+  if (meters >= 1) {
+    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(meters)} ${t('rulerUnitM')}`;
+  }
+  if (meters >= 0.01) {
+    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(meters * 100)} ${t('rulerUnitCm')}`;
+  }
+  return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(meters * 1000)} ${t('rulerUnitMm')}`;
+}
+
+function createSectionSvg(metrics) {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 64 44');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const hull = metrics.hull;
+  const xs = hull.map((point) => point[0]);
+  const ys = hull.map((point) => point[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const width = Math.max(maxX - minX, 1e-6);
+  const height = Math.max(maxY - minY, 1e-6);
+  const padding = 6;
+  const scale = Math.min((64 - padding * 2) / width, (44 - padding * 2) / height);
+  const offsetX = (64 - width * scale) / 2;
+  const offsetY = (44 - height * scale) / 2;
+
+  const polygon = document.createElementNS(SVG_NAMESPACE, 'polygon');
+  polygon.setAttribute('points', hull.map(([x, y]) =>
+    `${offsetX + (x - minX) * scale},${offsetY + (y - minY) * scale}`).join(' '));
+  polygon.setAttribute('fill', 'rgba(255, 138, 0, .16)');
+  polygon.setAttribute('stroke', '#ff9a3c');
+  polygon.setAttribute('stroke-width', '1.4');
+  polygon.setAttribute('stroke-linejoin', 'round');
+  svg.append(polygon);
+
+  return svg;
+}
+
+function clearBeamBadges() {
+  beamBadgeNodes.length = 0;
+  dom.beamBadges.replaceChildren();
+}
+
+function rebuildBeamBadges() {
+  if (state.walkMode || state.rulerMode) {
+    clearBeamBadges();
+    return;
+  }
+
+  const selected = state.selectedElements.filter((element) => element.object.visible);
+
+  if (!selected.length || selected.length > MAX_BEAM_BADGES) {
+    if (beamBadgeNodes.length) clearBeamBadges();
+    return;
+  }
+
+  clearBeamBadges();
+
+  for (const element of selected) {
+    const metrics = computeBeamMetrics(element);
+    if (!metrics) continue;
+
+    const badge = document.createElement('div');
+    badge.className = 'beam-badge';
+
+    const copy = document.createElement('div');
+    copy.className = 'beam-badge-copy';
+
+    const size = document.createElement('span');
+    size.className = 'beam-badge-size';
+    size.textContent = formatBeamSize(metrics);
+
+    const length = document.createElement('span');
+    length.className = 'beam-badge-length';
+    length.textContent = formatBeamLength(metrics.length);
+
+    copy.append(size, length);
+    badge.append(createSectionSvg(metrics), copy);
+    dom.beamBadges.append(badge);
+    beamBadgeNodes.push({ node: badge, position: metrics.center.clone() });
+  }
+
+  updateBeamBadges();
+}
+
+const beamScreenProjected = new THREE.Vector3();
+const beamScreenForward = new THREE.Vector3();
+const beamScreenToPoint = new THREE.Vector3();
+
+function updateBeamBadges() {
+  if (!beamBadgeNodes.length || state.walkMode || state.rulerMode) return;
+
+  camera.updateMatrixWorld();
+  camera.getWorldDirection(beamScreenForward);
+
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const placed = [];
+
+  for (const item of beamBadgeNodes) {
+    beamScreenToPoint.copy(item.position).sub(camera.position);
+    if (beamScreenToPoint.dot(beamScreenForward) <= 0) {
+      item.node.style.display = 'none';
+      continue;
+    }
+
+    beamScreenProjected.copy(item.position).project(camera);
+    if (beamScreenProjected.z < -1 || beamScreenProjected.z > 1) {
+      item.node.style.display = 'none';
+      continue;
+    }
+
+    let x = (beamScreenProjected.x * 0.5 + 0.5) * width;
+    let y = (-beamScreenProjected.y * 0.5 + 0.5) * height - 18;
+
+    if (x < -120 || x > width + 120 || y < -80 || y > height + 80) {
+      item.node.style.display = 'none';
+      continue;
+    }
+
+    x = THREE.MathUtils.clamp(x, 92, width - 92);
+    y = THREE.MathUtils.clamp(y, 68, height - 12);
+
+    const vertical = y < height * 0.35 ? 1 : -1;
+    const offsets = [
+      [0, 0],
+      [0, vertical * 54],
+      [0, -vertical * 54],
+      [180, 0],
+      [-180, 0],
+      [180, vertical * 54],
+      [-180, vertical * 54],
+      [180, -vertical * 54],
+      [-180, -vertical * 54],
+      [0, vertical * 108],
+      [0, -vertical * 108],
+      [180, vertical * 108],
+      [-180, vertical * 108],
+      [180, -vertical * 108],
+      [-180, -vertical * 108],
+      [0, vertical * 162],
+      [0, -vertical * 162],
+    ];
+
+    let target = { x, y };
+    for (const [offsetX, offsetY] of offsets) {
+      const candidateX = THREE.MathUtils.clamp(x + offsetX, 96, width - 96);
+      const candidateY = THREE.MathUtils.clamp(y + offsetY, 68, height - 12);
+      const overlaps = placed.some((other) =>
+        Math.abs(candidateX - other.x) < 150 && Math.abs(candidateY - other.y) < 54);
+      if (!overlaps) {
+        target = { x: candidateX, y: candidateY };
+        break;
+      }
+    }
+
+    item.node.style.display = '';
+    item.node.style.left = `${target.x}px`;
+    item.node.style.top = `${target.y}px`;
+    placed.push(target);
+  }
+}
+
 function clearSelectionOutline() {
   const geometries = new Set();
   for (const child of [...selectionOutline.children]) {
@@ -5823,6 +6361,7 @@ function refreshSelectionUI() {
 
   buildSelectionOutline(state.selectedElements);
   updateSelectionBar();
+  rebuildBeamBadges();
 }
 
 function revealElementInPanel(element) {
@@ -8203,7 +8742,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, selectElement, refreshSelectionUI, THREE };
 }
 
 function animate(now) {
@@ -8266,6 +8805,7 @@ function animate(now) {
   }
 
   updateRulerLabels();
+  updateBeamBadges();
 
   renderer.render(scene, camera);
 }
