@@ -1264,8 +1264,9 @@
   }
 
   .beam-leader {
-    stroke: rgba(255, 154, 60, .82);
-    stroke-width: 1.2;
+    stroke: #ffb066;
+    stroke-opacity: .92;
+    stroke-width: 1.6;
     stroke-linecap: round;
   }
 
@@ -6933,7 +6934,7 @@ function rebuildBeamBadges() {
     leader.classList.add('beam-leader');
     const dot = document.createElementNS(SVG_NAMESPACE, 'circle');
     dot.classList.add('beam-leader-dot');
-    dot.setAttribute('r', '4');
+    dot.setAttribute('r', '4.5');
     dom.beamLeaders.append(leader, dot);
 
     beamBadgeNodes.push({
@@ -7019,7 +7020,7 @@ function updateBeamBadges() {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const placed = [];
-  const gap = 10;
+  const gap = 22;
   const beamObstacles = beamBadgeNodes
     .map((item) => beamScreenBounds(item.metrics, width, height))
     .filter(Boolean)
