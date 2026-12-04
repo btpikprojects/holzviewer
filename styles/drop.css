@@ -1,0 +1,51 @@
+/* ---------- drop ---------- */
+
+  .drop-layer {
+    position: fixed;
+    inset: 14px;
+    z-index: 80;
+    display: grid;
+    place-items: center;
+    border: 1.5px dashed rgba(215, 255, 99, .55);
+    border-radius: 26px;
+    background: rgba(7, 9, 13, .74);
+    backdrop-filter: blur(18px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .18s, visibility .18s;
+  }
+
+  body.dragging .drop-layer { opacity: 1; visibility: visible; }
+
+  .drop-inner { text-align: center; }
+
+  .drop-icon {
+    width: 70px;
+    height: 70px;
+    margin: 0 auto 16px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(215, 255, 99, .22);
+    border-radius: 22px;
+    background: rgba(215, 255, 99, .07);
+    color: var(--accent);
+  }
+
+  .drop-icon svg { width: 29px; height: 29px; }
+
+  .drop-inner p {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: -.025em;
+  }
+
+  .drop-inner span {
+    display: block;
+    margin-top: 7px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .04em;
+  }

@@ -1,0 +1,16 @@
+/* ---------- fatal ---------- */
+
+  .fatal {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: #07090d;
+    text-align: center;
+  }
+
+  .fatal[hidden] { display: none; }
+  .fatal h1 { margin: 0 0 10px; font-size: 24px; }
+  .fatal p { margin: 0; max-width: 420px; color: var(--muted); font-size: 13px; line-height: 1.6; }
