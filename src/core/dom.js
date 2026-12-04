@@ -95,6 +95,7 @@ export const dom = {
   libraryEmptyTitle: $('#libraryEmptyTitle'),
   libraryEmptyText: $('#libraryEmptyText'),
   btnLibraryClose: $('#btnLibraryClose'),
+  btnLibraryLock: $('#btnLibraryLock'),
   btnFacade: $('#btnFacade'),
   btnFacadeLabel: $('#btnFacadeLabel'),
   facadeOverlay: $('#facadeOverlay'),

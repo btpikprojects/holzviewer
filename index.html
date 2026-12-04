@@ -177,9 +177,12 @@
         <h2 id="libraryTitle">Библиотека проектов</h2>
         <p class="library-subtitle" id="librarySubtitle">Выберите проект — модель загрузится в просмотрщик.</p>
       </div>
-      <button class="library-close" id="btnLibraryClose" type="button" aria-label="Закрыть библиотеку">
-        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
-      </button>
+      <div class="library-head-actions">
+        <button class="library-lock-action" id="btnLibraryLock" type="button" hidden>Lock</button>
+        <button class="library-close" id="btnLibraryClose" type="button" aria-label="Закрыть библиотеку">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
     </header>
     <div class="library-lock" id="libraryLock">
       <span class="library-lock-icon" aria-hidden="true">

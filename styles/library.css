@@ -92,6 +92,34 @@
     line-height: 1.5;
   }
 
+  .library-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .library-lock-action {
+    height: 32px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .03);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .library-lock-action:hover {
+    border-color: rgba(215, 255, 99, .35);
+    background: rgba(215, 255, 99, .08);
+  }
+
+  .library-lock-action[hidden] { display: none; }
+
   .library-close {
     flex: none;
     width: 32px;

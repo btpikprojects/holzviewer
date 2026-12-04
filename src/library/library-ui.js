@@ -1,0 +1,318 @@
+import { state } from '../core/state.js';
+import { dom } from '../core/dom.js';
+import { t } from '../ui/i18n.js';
+import { toast } from '../ui/toast.js';
+import { KEYS, idbDelete, idbGet, idbPut } from '../security/idb.js';
+import { verifyKey } from '../security/crypto.js';
+import {
+  decryptCatalogWithKey,
+  decryptThumbnail,
+  fetchManifest,
+  isEncryptedCatalog,
+  unlockCatalog,
+} from './catalog.js';
+import { pruneCache } from './cache.js';
+import { loadProjectFiles } from './project-loader.js';
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+function setLibraryLockError(message) {
+  dom.libraryLockError.textContent = message;
+  dom.libraryLockError.hidden = !message;
+}
+
+function setLibraryBusy(busy) {
+  state.libraryUnlocking = busy;
+  dom.libraryUnlockButton.disabled = busy;
+}
+
+function revokeThumbnails() {
+  for (const url of state.libraryThumbUrls) URL.revokeObjectURL(url);
+  state.libraryThumbUrls = [];
+}
+
+function showLibraryLock() {
+  revokeThumbnails();
+  dom.libraryGrid.replaceChildren();
+  dom.libraryLock.hidden = false;
+  dom.libraryGrid.hidden = true;
+  dom.libraryEmpty.hidden = true;
+  dom.librarySubtitle.textContent = t('libraryLockedSubtitle');
+  dom.btnLibraryLock.hidden = true;
+  setLibraryLockError('');
+}
+
+function showLibraryContent() {
+  dom.libraryLock.hidden = true;
+  dom.libraryGrid.hidden = false;
+  dom.librarySubtitle.textContent = t('librarySubtitle');
+  dom.btnLibraryLock.hidden = false;
+  if (!dom.libraryGrid.childElementCount) renderLibrary(state.libraryProjects);
+}
+
+function renderLibrary(projects) {
+  revokeThumbnails();
+  dom.libraryGrid.replaceChildren();
+  dom.libraryEmpty.hidden = projects.length > 0;
+
+  const libraryWindow = dom.libraryOverlay.querySelector('.library-window');
+  if (libraryWindow) {
+    libraryWindow.style.maxWidth = Math.min(1120, Math.max(560, 260 + projects.length * 290)) + 'px';
+  }
+
+  for (const project of projects) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'project-card';
+    card.dataset.project = project.id || project.name;
+    card.title = project.name;
+    card.setAttribute('aria-label', project.name);
+
+    const thumb = document.createElement('span');
+    thumb.className = 'project-thumb';
+
+    const image = document.createElement('img');
+    image.alt = project.name;
+    image.loading = 'lazy';
+    image.draggable = false;
+    image.addEventListener('error', () => { image.style.display = 'none'; });
+
+    if (typeof project.thumbnail === 'string') {
+      image.src = project.thumbnail;
+    } else if (project.thumbnail?.path && state.libraryKey) {
+      decryptThumbnail(state.libraryKey, project).then((blob) => {
+        if (!image.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        state.libraryThumbUrls.push(url);
+        image.src = url;
+      }).catch(() => { image.style.display = 'none'; });
+    } else {
+      image.style.display = 'none';
+    }
+
+    const badge = document.createElement('span');
+    badge.className = 'project-badge';
+    badge.textContent = '3D';
+
+    const status = document.createElement('span');
+    status.className = 'project-status';
+    const spinner = document.createElement('span');
+    spinner.className = 'project-spinner';
+    const statusLabel = document.createElement('span');
+    statusLabel.textContent = t('libraryLoading');
+    status.append(spinner, statusLabel);
+
+    thumb.append(image, badge, status);
+
+    const nameRow = document.createElement('span');
+    nameRow.className = 'project-name';
+    const name = document.createElement('span');
+    name.textContent = project.name;
+    const arrow = document.createElementNS(SVG_NAMESPACE, 'svg');
+    arrow.setAttribute('viewBox', '0 0 24 24');
+    arrow.setAttribute('fill', 'none');
+    arrow.setAttribute('stroke', 'currentColor');
+    arrow.setAttribute('stroke-width', '1.7');
+    arrow.setAttribute('stroke-linecap', 'round');
+    arrow.setAttribute('stroke-linejoin', 'round');
+    arrow.setAttribute('aria-hidden', 'true');
+    const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
+    arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
+    arrow.append(arrowPath);
+    nameRow.append(name, arrow);
+
+    card.append(thumb, nameRow);
+    card.addEventListener('click', () => loadLibraryProject(card, project));
+    dom.libraryGrid.append(card);
+  }
+}
+
+async function unlockLibrary(password, remember) {
+  if (state.libraryUnlocking || !password) return;
+
+  setLibraryBusy(true);
+  setLibraryLockError('');
+
+  try {
+    const result = await unlockCatalog(state.libraryManifest, password);
+    state.libraryKey = result.key;
+    state.libraryCatalog = result.catalog;
+    state.libraryProjects = result.projects;
+    state.libraryUnlocked = true;
+
+    try {
+      if (remember) await idbPut(KEYS, 'libraryKey', result.key);
+      else await idbDelete(KEYS, 'libraryKey');
+    } catch (error) {
+      console.warn('Could not persist the library key', error);
+    }
+
+    showLibraryContent();
+    renderLibrary(state.libraryProjects);
+    if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
+  } catch (error) {
+    console.warn('Library unlock failed', error);
+    setLibraryLockError(t('libraryWrongPassword'));
+    dom.libraryPassword.select();
+  } finally {
+    setLibraryBusy(false);
+  }
+}
+
+async function loadLibraryProject(card, project) {
+  if (state.libraryLoading) return;
+  if (!state.libraryUnlocked) {
+    showLibraryLock();
+    return;
+  }
+
+  state.libraryLoading = true;
+  card.classList.add('loading');
+  card.setAttribute('aria-busy', 'true');
+
+  const statusLabel = card.querySelector('.project-status span:last-child');
+
+  try {
+    const files = await loadProjectFiles(state.libraryKey, project, card, statusLabel);
+    setLibraryOpen(false);
+    await app.loadFiles(files);
+  } catch (error) {
+    console.error('Project load failed', error);
+    toast(t('libraryError'), 'warn', 5000);
+  } finally {
+    state.libraryLoading = false;
+    card.classList.remove('loading');
+    card.removeAttribute('aria-busy');
+  }
+}
+
+async function openLibrary() {
+  if (state.walkMode || state.libraryLoading) return;
+
+  try {
+    if (!state.libraryManifest) {
+      state.libraryManifest = await fetchManifest();
+      state.libraryProjects = Array.isArray(state.libraryManifest.projects)
+        ? state.libraryManifest.projects
+        : [];
+    }
+  } catch (error) {
+    console.error('Library load failed', error);
+    toast(t('libraryError'), 'warn', 5000);
+    return;
+  }
+
+  if (state.libraryUnlocked) showLibraryContent();
+  else showLibraryLock();
+
+  app.ruler?.exitRulerMode?.();
+  setLibraryOpen(true);
+}
+
+function setLibraryOpen(open) {
+  if (state.libraryOpen === open) return;
+  state.libraryOpen = open;
+
+  document.body.classList.toggle('library-open', open);
+  dom.libraryOverlay.setAttribute('aria-hidden', String(!open));
+
+  if (open) {
+    app.exitFacadeMode?.();
+    app.setFacadeOpen?.(false);
+    app.setLangMenuOpen?.(false);
+    requestAnimationFrame(() => {
+      if (state.libraryUnlocked) dom.btnLibraryClose.focus({ preventScroll: true });
+      else dom.libraryPassword.focus({ preventScroll: true });
+    });
+  } else if (dom.libraryOverlay.contains(document.activeElement)) {
+    dom.btnLibrary.focus({ preventScroll: true });
+  }
+}
+
+async function lockLibrary() {
+  state.libraryKey = null;
+  state.libraryCatalog = null;
+  state.libraryProjects = [];
+  state.libraryUnlocked = false;
+  revokeThumbnails();
+  try { await idbDelete(KEYS, 'libraryKey'); } catch {}
+  dom.libraryGrid.replaceChildren();
+  showLibraryLock();
+}
+
+let app;
+
+export function initLibrary(instance) {
+  app = instance;
+  app.library = {
+    openLibrary,
+    setLibraryOpen,
+    renderLibrary,
+    showLibraryLock,
+    showLibraryContent,
+    unlockLibrary,
+    lockLibrary,
+    fetchManifest,
+  };
+
+  dom.btnLibrary.addEventListener('click', openLibrary);
+  dom.btnLibraryClose.addEventListener('click', () => setLibraryOpen(false));
+  dom.libraryOverlay.addEventListener('click', (event) => {
+    if (event.target === dom.libraryOverlay) setLibraryOpen(false);
+  });
+  dom.libraryUnlockForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
+  });
+  dom.btnLibraryLock.addEventListener('click', lockLibrary);
+
+  bootstrap().catch((error) => {
+    console.warn('Library is unavailable', error);
+    showLibraryLock();
+    setLibraryLockError(t('libraryError'));
+    if (!state.hasModel) setLibraryOpen(true);
+  });
+}
+
+async function bootstrap() {
+  state.libraryManifest = await fetchManifest();
+  state.libraryProjects = Array.isArray(state.libraryManifest.projects)
+    ? state.libraryManifest.projects
+    : [];
+
+  if (state.libraryManifest.encryption) {
+    let remembered = null;
+    try {
+      remembered = await idbGet(KEYS, 'libraryKey');
+    } catch {
+      remembered = null;
+    }
+
+    if (remembered) {
+      try {
+        if (await verifyKey(remembered, state.libraryManifest.encryption)) {
+          if (isEncryptedCatalog(state.libraryManifest)) {
+            const catalog = await decryptCatalogWithKey(state.libraryManifest, remembered);
+            state.libraryCatalog = catalog;
+            state.libraryProjects = Array.isArray(catalog.projects) ? catalog.projects : [];
+          }
+          state.libraryKey = remembered;
+          state.libraryUnlocked = true;
+        } else {
+          await idbDelete(KEYS, 'libraryKey');
+        }
+      } catch {
+        try { await idbDelete(KEYS, 'libraryKey'); } catch {}
+      }
+    }
+  }
+
+  if (state.libraryUnlocked) {
+    if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
+    showLibraryContent();
+  } else {
+    showLibraryLock();
+  }
+
+  if (!state.hasModel) setLibraryOpen(true);
+}
