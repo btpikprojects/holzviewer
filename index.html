@@ -4020,6 +4020,16 @@ const hoverFaceMaterial = new THREE.MeshBasicMaterial({
   depthTest: false,
   depthWrite: false,
 });
+
+const hoverFaceOutlineMaterial = new THREE.LineBasicMaterial({
+  color: 0xffc17a,
+  transparent: true,
+  opacity: 0.9,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+});
+
 let hoverHighlightMesh = null;
 
 const selectionOutline = new THREE.Group();
@@ -7071,7 +7081,7 @@ function resolveBatchedHit(hit) {
 function clearHoverHighlight() {
   if (!hoverHighlightMesh) return;
   hoverHighlightGroup.remove(hoverHighlightMesh);
-  hoverHighlightMesh.geometry.dispose();
+  hoverHighlightMesh.traverse((child) => child.geometry?.dispose?.());
   hoverHighlightMesh = null;
 }
 
@@ -7186,10 +7196,44 @@ function buildCoplanarFaceGeometry(mesh, face) {
     }
   }
 
+  const edgeMap = new Map();
+  for (const triangleInfo of component) {
+    const [keyA, keyB, keyC] = triangleInfo.keys;
+    const edges = [
+      [keyA, keyB, triangleInfo.ia, triangleInfo.ib],
+      [keyB, keyC, triangleInfo.ib, triangleInfo.ic],
+      [keyC, keyA, triangleInfo.ic, triangleInfo.ia],
+    ];
+
+    for (const [key1, key2, start, end] of edges) {
+      const edgeKey = key1 < key2 ? `${key1}|${key2}` : `${key2}|${key1}`;
+      const edge = edgeMap.get(edgeKey);
+      if (edge) edge.count += 1;
+      else edgeMap.set(edgeKey, { count: 1, start, end });
+    }
+  }
+
+  const outlinePositions = [];
+  for (const edge of edgeMap.values()) {
+    if (edge.count !== 1) continue;
+    for (const vertexIndex of [edge.start, edge.end]) {
+      vertex.fromBufferAttribute(position, vertexIndex).applyMatrix4(mesh.matrixWorld);
+      outlinePositions.push(vertex.x, vertex.y, vertex.z);
+    }
+  }
+
   const result = new THREE.BufferGeometry();
   result.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   result.computeBoundingSphere();
-  return result;
+
+  let outline = null;
+  if (outlinePositions.length) {
+    outline = new THREE.BufferGeometry();
+    outline.setAttribute('position', new THREE.Float32BufferAttribute(outlinePositions, 3));
+    outline.computeBoundingSphere();
+  }
+
+  return { surface: result, outline };
 }
 
 function highlightHitFace(hit) {
@@ -7201,12 +7245,20 @@ function highlightHitFace(hit) {
   const face = resolved.face;
   if (!face) return;
 
-  const geometry = buildCoplanarFaceGeometry(mesh, face);
-  if (!geometry) return;
+  const highlight = buildCoplanarFaceGeometry(mesh, face);
+  if (!highlight) return;
 
-  hoverHighlightMesh = new THREE.Mesh(geometry, hoverFaceMaterial);
+  hoverHighlightMesh = new THREE.Mesh(highlight.surface, hoverFaceMaterial);
   hoverHighlightMesh.frustumCulled = false;
   hoverHighlightMesh.renderOrder = 1006;
+
+  if (highlight.outline) {
+    const outline = new THREE.LineSegments(highlight.outline, hoverFaceOutlineMaterial);
+    outline.frustumCulled = false;
+    outline.renderOrder = 1007;
+    hoverHighlightMesh.add(outline);
+  }
+
   hoverHighlightGroup.add(hoverHighlightMesh);
 }
 
