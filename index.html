@@ -11528,7 +11528,7 @@ function buildFacadePurlinPlane(origin, axisX, length, bottomY) {
   axis.normalize();
 
   const maxPerp = 8;
-  const margin = 2.5;
+  const margin = 0.5;
   const points = [];
   let meanX = 0;
   let meanY = 0;
@@ -11591,7 +11591,22 @@ function buildFacadePurlinPlane(origin, axisX, length, bottomY) {
   const midZ = origin.z + axisX.z * (length * 0.5);
   const flatY = slopeX * midX + slopeZ * midZ + intercept;
 
-  return { flatY };
+  let residualSum = 0;
+  for (const point of points) {
+    const predicted = slopeX * point.x + slopeZ * point.z + intercept;
+    const residual = point.y - predicted;
+    residualSum += residual * residual;
+  }
+  const rms = Math.sqrt(residualSum / points.length);
+
+  return {
+    slopeX,
+    slopeZ,
+    intercept,
+    flatY,
+    samples: points.length,
+    rms,
+  };
 }
 
 function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5) {
@@ -11861,16 +11876,28 @@ function facadePurlinProfileHeight(profile, t) {
   return profile[profile.length - 1].y;
 }
 
+function facadePurlinPlaneHeight(plane, x, z) {
+  if (!plane) return null;
+  if (Number.isFinite(plane.slopeX) && Number.isFinite(plane.slopeZ)) {
+    return plane.slopeX * x + plane.slopeZ * z + plane.intercept;
+  }
+  return plane.flatY;
+}
+
 function facadePurlinTopForT(context, t) {
   if (!context) return null;
-  if (context.plane) return context.plane.flatY;
+  if (context.plane) {
+    const x = context.origin.x + context.axisX.x * t;
+    const z = context.origin.z + context.axisX.z * t;
+    return facadePurlinPlaneHeight(context.plane, x, z);
+  }
   if (!context.profile?.length) return null;
   return facadePurlinProfileHeight(context.profile, t);
 }
 
 function facadePurlinTopAt(x, z, bounds, context = null) {
   if (!context) return state.facadePurlinTopY ?? null;
-  if (context.plane) return context.plane.flatY;
+  if (context.plane) return facadePurlinPlaneHeight(context.plane, x, z);
   if (!context.profile?.length) return null;
 
   const dx = x - context.origin.x;
@@ -12434,6 +12461,8 @@ function buildFacadeRow(params) {
 
   const purlinProfileRaw = buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY);
   const purlinProfile = sharpenFacadePurlinProfile(purlinProfileRaw);
+  const purlinIsGable = purlinProfile?.length === 3
+    && purlinProfile[1].y > Math.max(purlinProfile[0].y, purlinProfile[2].y) + 0.3;
 
   let cutProfile = null;
   let cutPlane = null;
@@ -12454,12 +12483,27 @@ function buildFacadeRow(params) {
     const widePeak = (widePurlin || []).reduce((max, point) => Math.max(max, point.y), -Infinity);
     const gablePurlin = localPeak > widePeak ? purlinProfile : widePurlin;
     cutProfile = combineFacadeGableProfiles(wideWall, gablePurlin);
-  } else if (wideWall?.length) {
-    cutProfile = wideWall;
-  } else if (wallProfile?.length) {
-    cutProfile = wallProfile;
-  } else if (purlinProfile?.length) {
+  } else if (purlinIsGable) {
     cutProfile = purlinProfile;
+  } else {
+    const purlinInRow = (purlinProfileRaw || []).filter((point) => point.t >= 0 && point.t <= rowLength);
+    const purlinLine = fitFacadeProfileLine(purlinInRow);
+
+    if (purlinLine && purlinInRow.length >= 2 && Math.abs(purlinLine.slope) * rowLength > 0.03) {
+      cutProfile = [
+        { t: 0, y: purlinLine.intercept },
+        { t: rowLength, y: purlinLine.slope * rowLength + purlinLine.intercept },
+      ];
+    } else if (purlinProfileRaw?.length) {
+      const values = purlinProfileRaw.map((point) => point.y).sort((a, b) => a - b);
+      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
+    } else if (wideWall?.length) {
+      cutProfile = wideWall;
+    } else if (wallProfile?.length) {
+      cutProfile = wallProfile;
+    } else if (purlinProfile?.length) {
+      cutProfile = purlinProfile;
+    }
   }
 
   if (!cutPlane && !cutProfile) {
@@ -13191,7 +13235,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, adjustFacadeProfilePeak, refreshFacadeSheets, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, trimFacadeGableProfile, adjustFacadeProfilePeak, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
 
 function animate(now) {
