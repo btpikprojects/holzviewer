@@ -3,14 +3,14 @@
   "encryption": {
     "kdf": "PBKDF2-SHA256",
     "iterations": 600000,
-    "salt": "E245GLU6IwD4W2H05phngQ==",
+    "salt": "VADsrgZ6ZLjWVPCIIKUVZw==",
     "check": {
-      "iv": "yaRoF6SJ4T+OOMGO",
-      "data": "M/f3ZB5h0NUGDn666ogPvEAI/fAcn0u1ooyqr0Gjmb7acsA="
+      "iv": "VKl+QEZZQLln0H5W",
+      "data": "Pn1yYosTBCiVbsd4QV03PzFdh+Y8mxT+RZadRU+zaMMv2DM="
     }
   },
   "catalog": {
     "path": "library/catalog.bin",
-    "iv": "U7ARko02jP1IVs4A"
+    "iv": "zvM3VxXV9SrjccuY"
   }
 }

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   decryptBytes,
@@ -19,6 +19,11 @@ const root = process.env.LIBRARY_ROOT || 'library';
 if (!oldPassword || !newPassword) {
   throw new Error('Set LIBRARY_OLD_PASSWORD and LIBRARY_NEW_PASSWORD');
 }
+
+const backupRoot = process.env.LIBRARY_BACKUP_DIR || '..';
+const backup = join(backupRoot, `library-rekey-backup-${Date.now()}`);
+await cp(root, backup, { recursive: true });
+console.log(`Backup written to ${backup}`);
 
 const manifestPath = join(root, 'projects.json');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));

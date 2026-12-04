@@ -22,7 +22,12 @@ export function openDb() {
       db.createObjectStore(FILES);
       db.createObjectStore(KEYS);
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => reject(new Error('IndexedDB upgrade is blocked. Close other tabs.'));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error || new Error('IndexedDB error'));
   }).catch((error) => {
     dbPromise = null;

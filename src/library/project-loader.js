@@ -41,15 +41,22 @@ export async function fetchProjectBlob(project, meta) {
   let blob = await getCachedBlob(project, meta);
   if (blob) return blob;
 
-  const response = await fetch(meta.path);
+  const response = await fetch(meta.path, { cache: 'no-store' });
   if (!response.ok) throw new Error('Failed to fetch ' + meta.path);
   blob = await response.blob();
   await putCachedBlob(project, meta, blob);
   return blob;
 }
 
+function normalizeFile(file) {
+  if (typeof file === 'string') {
+    return { name: file.split('/').pop(), path: file, iv: null, encoding: 'identity' };
+  }
+  return file;
+}
+
 export async function loadProjectFiles(key, project, card, statusLabel) {
-  const metas = Array.isArray(project.files) ? project.files : [];
+  const metas = Array.isArray(project.files) ? project.files.map(normalizeFile) : [];
   if (!metas.length) throw new Error('Project has no files');
 
   const files = [];

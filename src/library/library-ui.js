@@ -34,12 +34,15 @@ function revokeThumbnails() {
 function showLibraryLock() {
   revokeThumbnails();
   dom.libraryGrid.replaceChildren();
+  dom.libraryPassword.value = '';
+  dom.libraryRemember.checked = false;
   dom.libraryLock.hidden = false;
   dom.libraryGrid.hidden = true;
   dom.libraryEmpty.hidden = true;
   dom.librarySubtitle.textContent = t('libraryLockedSubtitle');
   dom.btnLibraryLock.hidden = true;
   setLibraryLockError('');
+  requestAnimationFrame(() => dom.libraryPassword.focus({ preventScroll: true }));
 }
 
 function showLibraryContent() {
@@ -147,13 +150,18 @@ async function unlockLibrary(password, remember) {
       console.warn('Could not persist the library key', error);
     }
 
+    dom.libraryPassword.value = '';
     showLibraryContent();
-    renderLibrary(state.libraryProjects);
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
   } catch (error) {
     console.warn('Library unlock failed', error);
-    setLibraryLockError(t('libraryWrongPassword'));
-    dom.libraryPassword.select();
+    if (error?.message === 'Wrong password') {
+      setLibraryLockError(t('libraryWrongPassword'));
+      dom.libraryPassword.select();
+    } else {
+      setLibraryLockError(t('libraryError'));
+      toast(t('libraryError'), 'warn', 5000);
+    }
   } finally {
     setLibraryBusy(false);
   }
@@ -235,10 +243,16 @@ async function lockLibrary() {
   state.libraryCatalog = null;
   state.libraryProjects = [];
   state.libraryUnlocked = false;
-  revokeThumbnails();
-  try { await idbDelete(KEYS, 'libraryKey'); } catch {}
+  dom.libraryPassword.value = '';
+  dom.libraryRemember.checked = false;
   dom.libraryGrid.replaceChildren();
   showLibraryLock();
+  try {
+    await idbDelete(KEYS, 'libraryKey');
+  } catch (error) {
+    console.warn('Could not remove the remembered library key', error);
+    toast(t('libraryError'), 'warn', 4000);
+  }
 }
 
 let app;
@@ -266,6 +280,14 @@ export function initLibrary(instance) {
     unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
   });
   dom.btnLibraryLock.addEventListener('click', lockLibrary);
+  dom.libraryRemember.addEventListener('change', async () => {
+    try {
+      if (dom.libraryRemember.checked && state.libraryKey) await idbPut(KEYS, 'libraryKey', state.libraryKey);
+      if (!dom.libraryRemember.checked) await idbDelete(KEYS, 'libraryKey');
+    } catch (error) {
+      console.warn('Could not update the remembered library key', error);
+    }
+  });
 
   bootstrap().catch((error) => {
     console.warn('Library is unavailable', error);
@@ -280,6 +302,10 @@ async function bootstrap() {
   state.libraryProjects = Array.isArray(state.libraryManifest.projects)
     ? state.libraryManifest.projects
     : [];
+
+  if (!state.libraryManifest.encryption) {
+    state.libraryUnlocked = true;
+  }
 
   if (state.libraryManifest.encryption) {
     let remembered = null;

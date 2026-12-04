@@ -4613,6 +4613,14 @@ function resetBatchedModel() {
   state.elementByBatch = null;
 }
 
+function collectMaterialTextures(material, textures) {
+  if (!material) return;
+  for (const key of Object.keys(material)) {
+    const value = material[key];
+    if (value && value.isTexture) textures.add(value);
+  }
+}
+
 function disposeObject(root) {
   const materials = new Set();
   const textures = new Set();
@@ -4625,10 +4633,7 @@ function disposeObject(root) {
   });
 
   for (const material of materials) {
-    for (const key of Object.keys(material)) {
-      const value = material[key];
-      if (value && value.isTexture) textures.add(value);
-    }
+    collectMaterialTextures(material, textures);
     material.dispose();
   }
   for (const texture of textures) texture.dispose();
@@ -4637,12 +4642,15 @@ function disposeObject(root) {
 }
 
 function clearModel() {
+  const batchTextures = new Set();
   for (const batch of state.batches) {
     const material = batch.material;
     batch.removeFromParent();
     batch.dispose();
+    collectMaterialTextures(material, batchTextures);
     material?.dispose?.();
   }
+  for (const texture of batchTextures) texture.dispose();
   state.batches = [];
 
   while (modelHolder.children.length) {
@@ -8040,6 +8048,8 @@ if (new URLSearchParams(location.search).has('debug')) {
   window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, trimFacadeGableProfile, adjustFacadeProfilePeak, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
 
+let lastViewKey = '';
+
 function animate(now) {
   requestAnimationFrame(animate);
   const currentTime = typeof now === 'number' ? now : performance.now();
@@ -8117,9 +8127,18 @@ function animate(now) {
     selectionEdgeMaterial.opacity = 0.78 + Math.sin(time * 4) * 0.2;
   }
 
-  updateFacadeMarkerScale();
-  updateRulerLabels();
-  updateBeamBadges();
+  const viewKey = [
+    camera.position.x, camera.position.y, camera.position.z,
+    camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w,
+    window.innerWidth, window.innerHeight,
+  ].map((value) => value.toFixed(5)).join('|');
+
+  if (viewKey !== lastViewKey) {
+    lastViewKey = viewKey;
+    updateFacadeMarkerScale();
+    updateRulerLabels();
+    updateBeamBadges();
+  }
 
   renderer.render(scene, camera);
 }

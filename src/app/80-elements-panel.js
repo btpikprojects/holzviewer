@@ -465,6 +465,14 @@ function resetBatchedModel() {
   state.elementByBatch = null;
 }
 
+function collectMaterialTextures(material, textures) {
+  if (!material) return;
+  for (const key of Object.keys(material)) {
+    const value = material[key];
+    if (value && value.isTexture) textures.add(value);
+  }
+}
+
 function disposeObject(root) {
   const materials = new Set();
   const textures = new Set();
@@ -477,10 +485,7 @@ function disposeObject(root) {
   });
 
   for (const material of materials) {
-    for (const key of Object.keys(material)) {
-      const value = material[key];
-      if (value && value.isTexture) textures.add(value);
-    }
+    collectMaterialTextures(material, textures);
     material.dispose();
   }
   for (const texture of textures) texture.dispose();
@@ -489,12 +494,15 @@ function disposeObject(root) {
 }
 
 function clearModel() {
+  const batchTextures = new Set();
   for (const batch of state.batches) {
     const material = batch.material;
     batch.removeFromParent();
     batch.dispose();
+    collectMaterialTextures(material, batchTextures);
     material?.dispose?.();
   }
+  for (const texture of batchTextures) texture.dispose();
   state.batches = [];
 
   while (modelHolder.children.length) {

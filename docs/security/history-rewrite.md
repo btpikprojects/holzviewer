@@ -20,8 +20,8 @@ Install `git-filter-repo`, then remove old paths:
 
 ```bash
 git filter-repo \
-  --path library/project-a --invert-paths \
-  --path library/project-b --invert-paths
+  --path library/<old-project-dir-a> --invert-paths \
+  --path library/<old-project-dir-b> --invert-paths
 ```
 
 Also remove old `library/projects.json` revisions if required. Inspect `git log --all -- library/` before and after.

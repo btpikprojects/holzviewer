@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   decryptBytes,
@@ -20,6 +19,11 @@ if (!oldPassword || !newPassword) {
   throw new Error('Set LIBRARY_OLD_PASSWORD and LIBRARY_NEW_PASSWORD');
 }
 
+const backupRoot = process.env.LIBRARY_BACKUP_DIR || '..';
+const backup = join(backupRoot, `library-backup-${Date.now()}`);
+await cp(root, backup, { recursive: true });
+console.log(`Backup written to ${backup}`);
+
 const manifestPath = join(root, 'projects.json');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 if (!manifest.projects?.length) throw new Error('Only v2 project libraries can be migrated');
@@ -38,8 +42,8 @@ const check = await encryptBytes(newKey, textBytes('holzviewer-check-v1'), 'libr
 const catalogProjects = [];
 
 for (const project of manifest.projects) {
-  const hash = createHash('sha256').update(project.id).digest('hex').slice(0, 10);
-  const projectDir = `p-${hash}`;
+  const randomName = Array.from(randomBytes(8), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const projectDir = `p-${randomName}`;
   const publicDir = join(root, projectDir);
   await mkdir(publicDir, { recursive: true });
 
@@ -107,12 +111,6 @@ for (const project of manifest.projects) {
   } catch {
     // Old directory may already be gone.
   }
-}
-
-// Remove stray old thumbnails and empty project directories from v2.
-for (const entry of await readdir(root, { withFileTypes: true })) {
-  if (!entry.isDirectory() || !/^(project-a|project-b)$/i.test(entry.name)) continue;
-  await rm(join(root, entry.name), { recursive: true, force: true });
 }
 
 console.log(`Migrated ${catalogProjects.length} projects to ${root}/catalog.bin`);
