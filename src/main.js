@@ -12,260 +12,28 @@ import {
   RoomEnvironment,
 } from './core/three.js';
 
-const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const SUPPORTED_FILE = /\.(dae|obj|mtl|png|jpe?g|webp|avif|bmp|gif|tga)$/i;
-const IMAGE_FILE = /\.(png|jpe?g|webp|avif|bmp|gif|tga)$/i;
-const INTEGER = new Intl.NumberFormat('ru-RU');
+import { state } from './core/state.js';
+import { $, $$, dom } from './core/dom.js';
+import {
+  REDUCED_MOTION,
+  SUPPORTED_FILE,
+  IMAGE_FILE,
+  INTEGER,
+  formatBytes,
+  formatDimension,
+  plural,
+  baseName,
+  formatTriangles,
+  groupColor,
+} from './core/utils.js';
 
-const $ = (selector, root = document) => root.querySelector(selector);
-const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-const dom = {
-  canvas: $('#scene'),
-  fileInput: $('#fileInput'),
-  folderInput: $('#folderInput'),
-  emptyState: $('#emptyState'),
-  loader: $('#loader'),
-  loaderFile: $('#loaderFile'),
-  loaderStatus: $('#loaderStatus'),
-  loaderNote: $('#loaderNote'),
-  loaderPct: $('#loaderPct'),
-  loaderRing: $('#loaderRing'),
-  fileName: $('#fileName'),
-  fileSub: $('#fileSub'),
-  filebar: $('.filebar'),
-  btnFileToggle: $('#btnFileToggle'),
-  statTris: $('#statTris'),
-  statVerts: $('#statVerts'),
-  statMeshes: $('#statMeshes'),
-  meshWord: $('#meshWord'),
-  dimensions: $('#dimensions'),
-  fileWarning: $('#fileWarning'),
-  fileWarningText: $('#fileWarningText'),
-  elementsPanel: $('#elementsPanel'),
-  elementsCount: $('#elementsCount'),
-  elementsMeta: $('#elementsMeta'),
-  elementsList: $('#elementsList'),
-  elementsEmpty: $('#elementsEmpty'),
-  elementsSearch: $('#elementsSearch'),
-  elementsGroupNote: $('#elementsGroupNote'),
-  btnElements: $('#btnElements'),
-  btnCloseElements: $('#btnCloseElements'),
-  btnShowAllElements: $('#btnShowAllElements'),
-  selectionBar: $('#selectionBar'),
-  selectionName: $('#selectionName'),
-  beamBadges: $('#beamBadges'),
-  beamLeaders: $('#beamLeaders'),
-  btnHideSelected: $('#btnHideSelected'),
-  btnClearSelection: $('#btnClearSelection'),
-  btnHideMode: $('#btnHideMode'),
-  btnReset: $('#btnReset'),
-  btnRotate: $('#btnRotate'),
-  btnWire: $('#btnWire'),
-  btnGrid: $('#btnGrid'),
-  btnRuler: $('#btnRuler'),
-  rulerHud: $('#rulerHud'),
-  rulerTitle: $('#rulerTitle'),
-  rulerValue: $('#rulerValue'),
-  rulerComponents: $('#rulerComponents'),
-  rulerHint: $('#rulerHint'),
-  rulerLabels: $('#rulerLabels'),
-  rulerModes: $('#rulerModes'),
-  rulerUnits: $('#rulerUnits'),
-  btnRulerClose: $('#btnRulerClose'),
-  btnRulerClear: $('#btnRulerClear'),
-  btnWalk: $('#btnWalk'),
-  walkHud: $('#walkHud'),
-  walkTitle: $('#walkTitle'),
-  walkHelp: $('#walkHelp'),
-  walkLockHint: $('#walkLockHint'),
-  btnWalkExit: $('#btnWalkExit'),
-  walkCrosshair: $('#walkCrosshair'),
-  btnShot: $('#btnShot'),
-  langSwitch: $('#langSwitch'),
-  langCurrent: $('#langCurrent'),
-  langMenu: $('#langMenu'),
-  langCurrentCode: $('#langCurrentCode'),
-  btnHelp: $('#btnHelp'),
-  btnHelpLabel: $('#btnHelpLabel'),
-  helpOverlay: $('#helpOverlay'),
-  helpEyebrow: $('#helpEyebrow'),
-  helpTitle: $('#helpTitle'),
-  helpSubtitle: $('#helpSubtitle'),
-  helpBody: $('#helpBody'),
-  btnHelpClose: $('#btnHelpClose'),
-  btnHelpDone: $('#btnHelpDone'),
-  btnLibrary: $('#btnLibrary'),
-  btnLibraryLabel: $('#btnLibraryLabel'),
-  libraryOverlay: $('#libraryOverlay'),
-  libraryGrid: $('#libraryGrid'),
-  libraryEmpty: $('#libraryEmpty'),
-  libraryLock: $('#libraryLock'),
-  libraryLockTitle: $('#libraryLockTitle'),
-  libraryLockText: $('#libraryLockText'),
-  libraryUnlockForm: $('#libraryUnlockForm'),
-  libraryPassword: $('#libraryPassword'),
-  libraryUnlockButton: $('#libraryUnlockButton'),
-  libraryRemember: $('#libraryRemember'),
-  libraryRememberLabel: $('#libraryRememberLabel'),
-  libraryLockError: $('#libraryLockError'),
-  libraryTitle: $('#libraryTitle'),
-  librarySubtitle: $('#librarySubtitle'),
-  libraryEmptyTitle: $('#libraryEmptyTitle'),
-  libraryEmptyText: $('#libraryEmptyText'),
-  btnLibraryClose: $('#btnLibraryClose'),
-  btnFacade: $('#btnFacade'),
-  btnFacadeLabel: $('#btnFacadeLabel'),
-  facadeOverlay: $('#facadeOverlay'),
-  facadeGrid: $('#facadeGrid'),
-  facadeTitle: $('#facadeTitle'),
-  facadeSubtitle: $('#facadeSubtitle'),
-  btnFacadeClose: $('#btnFacadeClose'),
-  facadeOffsetOverlay: $('#facadeOffsetOverlay'),
-  facadeOffsetForm: $('#facadeOffsetForm'),
-  facadeOffsetEyebrow: $('#facadeOffsetEyebrow'),
-  facadeOffsetTitle: $('#facadeOffsetTitle'),
-  facadeOffsetText: $('#facadeOffsetText'),
-  facadeOffsetInput: $('#facadeOffsetInput'),
-  facadeOffsetUnit: $('#facadeOffsetUnit'),
-  facadeOffsetCancel: $('#facadeOffsetCancel'),
-  facadeOffsetApply: $('#facadeOffsetApply'),
-  facadeHud: $('#facadeHud'),
-  facadeHudText: $('#facadeHudText'),
-  facadeHudMeta: $('#facadeHudMeta'),
-  btnFacadeSheets: $('#btnFacadeSheets'),
-  facadeElementsPanel: $('#facadeElementsPanel'),
-  facadeElementsEyebrow: $('#facadeElementsEyebrow'),
-  facadeElementsTitle: $('#facadeElementsTitle'),
-  facadeElementsCount: $('#facadeElementsCount'),
-  facadeElementsMeta: $('#facadeElementsMeta'),
-  btnCloseFacadeElements: $('#btnCloseFacadeElements'),
-  facadeGroups: $('#facadeGroups'),
-  facadeColorOverlay: $('#facadeColorOverlay'),
-  facadeColorGrid: $('#facadeColorGrid'),
-  facadeColorEyebrow: $('#facadeColorEyebrow'),
-  facadeColorTitle: $('#facadeColorTitle'),
-  facadeColorSubtitle: $('#facadeColorSubtitle'),
-  btnFacadeColorClose: $('#btnFacadeColorClose'),
-  facadeCustomLabel: $('#facadeCustomLabel'),
-  facadeCustomColor: $('#facadeCustomColor'),
-  btnFacadeCustomApply: $('#btnFacadeCustomApply'),
-  btnFacadePanelChip: $('#btnFacadePanelChip'),
-  facadeChipLabel: $('#facadeChipLabel'),
-  facadeChipCount: $('#facadeChipCount'),
-  openButtonLabel: $('#openButtonLabel'),
-  openFolderLabel: $('#openFolderLabel'),
-  chooseFilesLabel: $('#chooseFilesLabel'),
-  trisWord: $('#trisWord'),
-  vertsWord: $('#vertsWord'),
-  dimensionsLabel: $('#dimensionsLabel'),
-  hideSelectedLabel: $('#hideSelectedLabel'),
-  toast: $('#toast'),
-  toastText: $('#toastText'),
-  toastAction: $('#toastAction'),
-  fatal: $('#fatal'),
-};
 
-const state = {
-  hasModel: false,
-  loading: false,
-  autoRotate: !REDUCED_MOTION,
-  wireframe: false,
-  grid: true,
-  materials: new Set(),
-  objectUrls: [],
-  missingTextures: new Set(),
-  radius: 1,
-  height: 1,
-  size: new THREE.Vector3(1, 1, 1),
-  groundY: 0,
-  maxPixelRatio: 2,
-  tween: null,
-  userInteracted: false,
-  fileName: '',
-  fileSize: 0,
-  materialModeKey: 'studioMaterial',
-  meshCount: 0,
-  warningKind: '',
-  warningCount: 0,
-  currentModelFile: null,
-  currentFiles: null,
-  modelType: 'obj',
-  materialsIncomplete: false,
-  elements: [],
-  elementGroups: [],
-  elementByObject: null,
-  selectedElements: [],
-  historyUndo: [],
-  historyRedo: [],
-  historyLimit: 100,
-  hideMode: false,
-  rulerMode: false,
-  rulerTool: 'points',
-  rulerUnit: 'm',
-  rulerPoints: [],
-  rulerFirstEdge: null,
-  rulerResult: null,
-  walkMode: false,
-  walkWasLocked: false,
-  walkSaved: null,
-  walkYaw: 0,
-  walkPitch: 0,
-  walkKeys: new Set(),
-  walkRun: false,
-  walkBounds: 30,
-  walkGround: null,
-  zoomTargetDistance: null,
-  zoomAnchor: null,
-  zoomStartCameraOffset: null,
-  zoomStartTargetOffset: null,
-  zoomStartDistance: 0,
-  customOrbit: null,
-  pivotTween: null,
-  panelOpen: false,
-  panelTouched: false,
-  libraryOpen: false,
-  libraryManifest: null,
-  libraryProjects: [],
-  libraryKey: null,
-  libraryUnlocked: false,
-  libraryUnlocking: false,
-  libraryLoading: false,
-  libraryDbPromise: null,
-  facadeMode: false,
-  facadeOpen: false,
-  facadeStage: 'first',
-  facadeStart: null,
-  facadeOffset: 0.07,
-  facadeColor: '#c7d0da',
-  facadeColorTarget: null,
-  facadeColorOpen: false,
-  facadeRows: [],
-  facadeSheets: [],
-  facadeSelected: null,
-  facadePanelOpen: false,
-  facadeExpandedRows: new Set(),
-  helpOpen: false,
-  facadeGeometry: null,
-  facadeTopXs: [],
-  facadeMaterial: null,
-  facadeLoadPromise: null,
-  facadeTargets: null,
-  facadeWallTargets: null,
-  facadeConcreteTargets: null,
-  facadePurlinTargets: null,
-  facadePurlinTopY: null,
-  facadePurlinSamples: [],
-  facadePurlinAxis: null,
-  facadeWallSamples: [],
-  facadeMarker: null,
-  facadeElement: null,
-  facadeElements: [],
-  batches: [],
-  unbatchedElements: [],
-  batchSources: null,
-  elementByBatch: null,
-};
+
+
+;
+
+;
 
 let renderer;
 try {
@@ -2114,34 +1882,11 @@ const decoGroup = new THREE.Group();
 let lastFrameTime = performance.now();
 let elapsedTime = 0;
 
-function formatBytes(bytes) {
-  const units = ['Б', 'КБ', 'МБ', 'ГБ'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: unit === 0 ? 0 : 1 });
-  return `${formatter.format(value)} ${units[unit]}`;
-}
 
-function formatDimension(value) {
-  const absolute = Math.abs(value);
-  if (absolute > 0 && absolute < 0.01) {
-    return value.toExponential(1).replace('.', ',');
-  }
-  const digits = absolute >= 100 ? 0 : absolute >= 10 ? 1 : absolute >= 1 ? 2 : 3;
-  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: digits }).format(value);
-}
 
-function plural(count, forms) {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return forms[0];
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return forms[1];
-  return forms[2];
-}
+
+
+
 
 const I18N = {
   ru: {
@@ -2914,9 +2659,7 @@ function readTextFile(file, onProgress) {
   });
 }
 
-function baseName(path) {
-  return String(path).split(/[?#]/)[0].split(/[\\/]/).pop().toLowerCase();
-}
+
 
 function makeMissingTexture() {
   const canvas = document.createElement('canvas');
@@ -3121,23 +2864,9 @@ function elementTriangles(object) {
   return Math.round(triangles);
 }
 
-function formatTriangles(count) {
-  if (count >= 1000000) {
-    return `${(count / 1000000).toFixed(count >= 10000000 ? 1 : 2).replace('.', ',')}M`;
-  }
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1).replace('.', ',')}k`;
-  }
-  return String(count);
-}
 
-function groupColor(label) {
-  let hash = 0;
-  for (let i = 0; i < label.length; i++) {
-    hash = (hash * 31 + label.charCodeAt(i)) % 360;
-  }
-  return `hsl(${hash}, 38%, 64%)`;
-}
+
+
 
 function makeEyeControl() {
   const button = document.createElement('button');
