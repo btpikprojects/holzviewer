@@ -6,6 +6,7 @@ export default [
       'node_modules/**',
       'vendor/**',
       'library/**',
+      'src/app/**',
       'test-results/**',
       'playwright-report/**',
       'docs/**',

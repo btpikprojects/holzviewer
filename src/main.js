@@ -1,3 +1,6 @@
+/* Generated from src/app/*.js by scripts/build-app.mjs. Edit the source parts, not this file. */
+
+// ---- 00-core-scene.js ----
 
 import * as THREE from './core/three.js';
 import {
@@ -479,6 +482,8 @@ const rulerPointMaterial = new THREE.PointsMaterial({
   depthWrite: false,
   toneMapped: false,
 });
+
+// ---- 10-ruler.js ----
 
 function makeRulerSurfaceCursorTexture() {
   const size = 64;
@@ -1793,6 +1798,8 @@ try {
   if (/^#[0-9a-f]{6}$/i.test(savedFacadeColor || '')) state.facadeColor = savedFacadeColor;
 } catch {}
 
+// ---- 20-layout-help.js ----
+
 function makeRadialTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
@@ -2087,6 +2094,7 @@ function applyLanguage() {
   rebuildBeamBadges();
 }
 
+// ---- 30-model-materials.js ----
 function readTextFile(file, onProgress) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -2280,6 +2288,7 @@ function countStats(root) {
 const ELEMENT_COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
+// ---- 40-elements-history.js ----
 function elementMaterialNames(object) {
   const names = new Set();
   object.traverse((child) => {
@@ -2600,6 +2609,7 @@ function onElementsListClick(event) {
 const viewportRaycaster = new THREE.Raycaster();
 const viewportPointer = new THREE.Vector2();
 
+// ---- 50-picking-hover.js ----
 function isEffectivelyVisible(object) {
   let node = object;
   while (node && node !== modelHolder && node !== modelSources) {
@@ -2966,6 +2976,7 @@ const textureColorCache = new WeakMap();
 let colorSampleCanvas = null;
 let colorSampleContext = null;
 
+// ---- 60-beam.js ----
 function textureAverageColor(texture) {
   if (!texture || !texture.image) return null;
   if (textureColorCache.has(texture)) return textureColorCache.get(texture);
@@ -3880,6 +3891,7 @@ function updateBeamBadges() {
   }
 }
 
+// ---- 70-selection.js ----
 function clearSelectionOutline() {
   const geometries = new Set();
   for (const child of [...selectionOutline.children]) {
@@ -4134,6 +4146,7 @@ function toggleElementsPanel() {
   setPanelOpen(!state.panelOpen, true);
 }
 
+// ---- 80-elements-panel.js ----
 function makeElementDescriptor(object, fallbackName) {
   const name = String(object.name || '').trim() || fallbackName;
   return {
@@ -5444,6 +5457,7 @@ function onResize() {
   }
 }
 
+// ---- 85-ui-events.js ----
 /* ---------- UI events ---------- */
 
 for (const button of $$('[data-open]')) {
@@ -6039,6 +6053,7 @@ window.addEventListener('drop', async (event) => {
   if (files.length) handleFiles(files);
 });
 
+// ---- 90-facade-rows.js ----
 /* ---------- facade mode ---------- */
 
 const facadeRaycaster = new THREE.Raycaster();
@@ -6946,6 +6961,7 @@ function refreshFacadeSheets(openPanel = false) {
   renderFacadeSheetPanel(openPanel);
 }
 
+// ---- 91-facade-mode.js ----
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -8015,6 +8031,7 @@ function registerFacadeEvents() {
   dom.btnFacadeCustomApply.addEventListener('click', () => applyFacadeColor(dom.facadeCustomColor.value));
 }
 
+// ---- 99-render-loop.js ----
 /* ---------- render loop ---------- */
 
 decoGroup.visible = window.innerWidth > 1180;

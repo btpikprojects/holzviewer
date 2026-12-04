@@ -5,10 +5,13 @@
   "type": "module",
   "description": "DAE Studio - static 3D viewer and project library",
   "scripts": {
+    "build": "npm run build:vendor && npm run build:app",
+    "build:app": "node scripts/build-app.mjs",
     "build:vendor": "node scripts/build-vendor.mjs",
     "serve": "http-server . -p 8123 -c-1",
     "lint": "eslint src tests scripts",
     "test": "node --test tests/unit/*.test.mjs",
+    "pretest:e2e": "npm run build:app",
     "test:e2e": "playwright test"
   },
   "repository": {
