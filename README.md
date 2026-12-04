@@ -70,4 +70,4 @@ $env:PLAYWRIGHT_BROWSERS_PATH='D:\Tools\ms-playwright' # only if Chromium was mo
 npm run test:e2e
 ```
 
-CI runs lint, unit tests and the non-library E2E suite; the library E2E test is skipped without the secret.
+The library E2E test is skipped without the secret. A GitHub Actions workflow can be added once the push token has the `workflow` scope; the current repository token does not.
