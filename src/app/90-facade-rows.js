@@ -1,0 +1,907 @@
+/* ---------- facade mode ---------- */
+
+const facadeRaycaster = new THREE.Raycaster();
+const facadeDown = new THREE.Vector3(0, -1, 0);
+const facadeUp = new THREE.Vector3(0, 1, 0);
+const facadeDefaultElement = {
+  id: 'wandtrapezblech',
+  name: 'Wandtrapezblech',
+  obj: 'library/elements/wandtrapezblech.obj',
+  width: 1.0839,
+  height: 1.0,
+  effectiveWidth: 1.035,
+  overlap: 0.0489,
+  color: '#c7d0da',
+};
+
+function facadeModelBounds() {
+  return new THREE.Box3().setFromObject(modelHolder);
+}
+
+function prepareFacadeTargets() {
+  const concretePattern = /beton|concrete|platte|floor/i;
+  const topPattern = /dach|roof|wand|koppelpfett|pfett|rafter|sparren/i;
+  const wallPattern = /wand|wall/i;
+  const purlinPattern = /koppelpfett|pfett|purlin/i;
+
+  state.facadeConcreteTargets = state.elements.filter((element) =>
+    concretePattern.test(element.group?.label || '') || concretePattern.test(element.name));
+  state.facadePurlinTargets = state.elements.filter((element) =>
+    purlinPattern.test(element.group?.label || ''));
+  state.facadeTargets = state.elements.filter((element) =>
+    topPattern.test(element.group?.label || ''));
+  state.facadeWallTargets = state.elements.filter((element) =>
+    wallPattern.test(element.group?.label || ''));
+
+  if (!state.facadeTargets.length) {
+    state.facadeTargets = state.elements.filter((element) =>
+      !state.facadeConcreteTargets.includes(element));
+  }
+  if (!state.facadeWallTargets.length) state.facadeWallTargets = state.facadeTargets;
+
+  for (const element of [
+    ...state.facadeTargets,
+    ...state.facadeWallTargets,
+    ...state.facadeConcreteTargets,
+    ...state.facadePurlinTargets,
+  ]) {
+    element.object?.updateWorldMatrix(true, true);
+  }
+
+  state.facadePurlinTopY = null;
+  if (state.facadePurlinTargets.length) {
+    const box = new THREE.Box3();
+    for (const element of state.facadePurlinTargets) {
+      box.expandByObject(element.object);
+    }
+    if (!box.isEmpty()) state.facadePurlinTopY = box.max.y;
+  }
+
+  state.facadePurlinSamples = collectFacadeTopSamples(state.facadePurlinTargets);
+  state.facadeWallSamples = collectFacadeTopSamples(state.facadeWallTargets);
+  state.facadePurlinAxis = computeFacadePurlinAxis();
+}
+
+function computeFacadePurlinAxis() {
+  const targets = state.facadePurlinTargets || [];
+  if (!targets.length) return null;
+
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  let xWeight = 0;
+  let zWeight = 0;
+
+  for (const element of targets) {
+    if (!element.object) continue;
+    box.setFromObject(element.object);
+    if (box.isEmpty()) continue;
+    box.getSize(size);
+    if (size.x >= size.z * 1.2) xWeight += size.x;
+    else if (size.z >= size.x * 1.2) zWeight += size.z;
+  }
+
+  if (xWeight || zWeight) {
+    return xWeight >= zWeight ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+  }
+  return null;
+}
+
+function facadeRaycast(origin, direction, elements) {
+  if (!elements.length) return [];
+  facadeRaycaster.set(origin, direction);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  return facadeRaycaster.intersectObjects(elements.map((element) => element.object), true);
+}
+
+function facadeElementForHit(hit) {
+  if (hit.batchId !== undefined && state.elementByBatch) {
+    const element = state.elementByBatch.get(hit.object)?.[hit.batchId];
+    if (element) return element;
+  }
+
+  let node = hit.object;
+  while (node && node !== modelHolder && node !== modelSources) {
+    const element = state.elementByObject?.get(node);
+    if (element) return element;
+    node = node.parent;
+  }
+  return null;
+}
+
+function pickFacadePoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  const pointer = new THREE.Vector2(x, y);
+  facadeRaycaster.setFromCamera(pointer, camera);
+  const hits = facadeRaycaster.intersectObjects(elementPickTargets(), true);
+
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (element && state.facadeConcreteTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    return { point: snapped.point, normal, element, kind: snapped.kind, hit: resolved };
+  }
+
+  return null;
+}
+
+function findFacadeConcreteY(point) {
+  const targets = state.facadeConcreteTargets || [];
+  if (!targets.length) return state.groundY;
+
+  const offsets = [[0, 0]];
+  for (const radius of [0.05, 0.1, 0.2, 0.3]) {
+    for (const [x, z] of [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+      [1, 1], [1, -1], [-1, 1], [-1, -1],
+    ]) {
+      const length = Math.hypot(x, z);
+      offsets.push([x / length * radius, z / length * radius]);
+    }
+  }
+
+  const origin = new THREE.Vector3();
+  for (const [dx, dz] of offsets) {
+    origin.set(point.x + dx, point.y + 0.01, point.z + dz);
+    const hits = facadeRaycast(origin, facadeDown, targets);
+    if (hits.length) return hits[0].point.y;
+  }
+
+  const bounds = facadeModelBounds();
+  for (const [dx, dz] of offsets) {
+    origin.set(point.x + dx, bounds.max.y + 1, point.z + dz);
+    const fallback = facadeRaycast(origin, facadeDown, targets);
+    if (fallback.length) return fallback[0].point.y;
+  }
+
+  return state.groundY;
+}
+
+function collectFacadeTopSamples(targets = state.facadePurlinTargets) {
+  const list = targets || [];
+  const samples = [];
+  if (!list.length) return samples;
+
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const edgeA = new THREE.Vector3();
+  const edgeB = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const center = new THREE.Vector3();
+
+  for (const element of list) {
+    const object = element.object;
+    if (!object) continue;
+    object.updateWorldMatrix(true, true);
+
+    object.traverse((child) => {
+      if (!child.isMesh || !child.geometry?.attributes?.position) return;
+      const geometry = child.geometry;
+      const position = geometry.attributes.position;
+      const index = geometry.index;
+      const triangleCount = Math.floor((index ? index.count : position.count) / 3);
+
+      for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+        const ia = index ? index.getX(triangle * 3) : triangle * 3;
+        const ib = index ? index.getX(triangle * 3 + 1) : triangle * 3 + 1;
+        const ic = index ? index.getX(triangle * 3 + 2) : triangle * 3 + 2;
+
+        a.fromBufferAttribute(position, ia).applyMatrix4(child.matrixWorld);
+        b.fromBufferAttribute(position, ib).applyMatrix4(child.matrixWorld);
+        c.fromBufferAttribute(position, ic).applyMatrix4(child.matrixWorld);
+        edgeA.subVectors(b, a);
+        edgeB.subVectors(c, a);
+        normal.crossVectors(edgeA, edgeB);
+        if (normal.lengthSq() < 1e-12) continue;
+        normal.normalize();
+        if (normal.y < 0.55) continue;
+
+        center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+        samples.push({ x: center.x, y: center.y, z: center.z });
+      }
+    });
+  }
+
+  return samples;
+}
+
+function buildFacadePurlinPlane(origin, axisX, length, bottomY) {
+  const samples = state.facadePurlinSamples || [];
+  if (!samples.length) return null;
+
+  const axis = new THREE.Vector2(axisX.x, axisX.z);
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+
+  const maxPerp = 8;
+  const margin = 0.5;
+  const points = [];
+  let meanX = 0;
+  let meanY = 0;
+  let meanZ = 0;
+
+  for (const sample of samples) {
+    if (sample.y < bottomY + 0.5) continue;
+
+    const dx = sample.x - origin.x;
+    const dz = sample.z - origin.z;
+    const t = dx * axis.x + dz * axis.y;
+    if (t < -margin || t > length + margin) continue;
+
+    const perp = Math.abs(dx * axis.y - dz * axis.x);
+    if (perp > maxPerp) continue;
+
+    points.push(sample);
+    meanX += sample.x;
+    meanY += sample.y;
+    meanZ += sample.z;
+  }
+
+  if (points.length < 4) return null;
+  meanX /= points.length;
+  meanY /= points.length;
+  meanZ /= points.length;
+
+  let sumXX = 0;
+  let sumZZ = 0;
+  let sumXZ = 0;
+  let sumXY = 0;
+  let sumZY = 0;
+
+  for (const point of points) {
+    const dx = point.x - meanX;
+    const dy = point.y - meanY;
+    const dz = point.z - meanZ;
+    sumXX += dx * dx;
+    sumZZ += dz * dz;
+    sumXZ += dx * dz;
+    sumXY += dx * dy;
+    sumZY += dz * dy;
+  }
+
+  const determinant = sumXX * sumZZ - sumXZ * sumXZ;
+  let slopeX = 0;
+  let slopeZ = 0;
+
+  if (Math.abs(determinant) > Math.max(1e-8, sumXX * sumZZ * 1e-7)) {
+    slopeX = (sumXY * sumZZ - sumZY * sumXZ) / determinant;
+    slopeZ = (sumZY * sumXX - sumXY * sumXZ) / determinant;
+  } else if (sumZZ > 1e-8) {
+    slopeZ = sumZY / sumZZ;
+  } else if (sumXX > 1e-8) {
+    slopeX = sumXY / sumXX;
+  }
+
+  const intercept = meanY - slopeX * meanX - slopeZ * meanZ;
+  const midX = origin.x + axisX.x * (length * 0.5);
+  const midZ = origin.z + axisX.z * (length * 0.5);
+  const flatY = slopeX * midX + slopeZ * midZ + intercept;
+
+  let residualSum = 0;
+  for (const point of points) {
+    const predicted = slopeX * point.x + slopeZ * point.z + intercept;
+    const residual = point.y - predicted;
+    residualSum += residual * residual;
+  }
+  const rms = Math.sqrt(residualSum / points.length);
+
+  return {
+    slopeX,
+    slopeZ,
+    intercept,
+    flatY,
+    samples: points.length,
+    rms,
+  };
+}
+
+function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5) {
+  const samples = state.facadeWallSamples || [];
+  if (!samples.length) return null;
+
+  const axis = new THREE.Vector2(axisX.x, axisX.z);
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+
+  const binSize = 0.25;
+  const maxPerp = 8;
+  const bins = new Map();
+
+  for (const sample of samples) {
+    if (sample.y < bottomY + 0.5) continue;
+
+    const dx = sample.x - origin.x;
+    const dz = sample.z - origin.z;
+    const t = dx * axis.x + dz * axis.y;
+    if (t < -margin || t > length + margin) continue;
+
+    const perp = Math.abs(dx * axis.y - dz * axis.x);
+    if (perp > maxPerp) continue;
+
+    const bin = Math.floor(t / binSize);
+    const current = bins.get(bin);
+    if (!current || sample.y > current.y) bins.set(bin, { t, y: sample.y });
+  }
+
+  if (!bins.size) return null;
+
+  return [...bins.values()].sort((a, b) => a.t - b.t);
+}
+
+function buildFacadePurlinProfile(origin, axisX, length, bottomY, margin = 2.5, wallProfile = null) {
+  const samples = state.facadePurlinSamples || [];
+  if (!samples.length) return null;
+
+  const axis = new THREE.Vector2(axisX.x, axisX.z);
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+
+  const binSize = 0.25;
+  const maxPerp = 8;
+  const bins = new Map();
+
+  for (const sample of samples) {
+    if (sample.y < bottomY + 0.5) continue;
+
+    const dx = sample.x - origin.x;
+    const dz = sample.z - origin.z;
+    const t = dx * axis.x + dz * axis.y;
+    if (t < -margin || t > length + margin) continue;
+
+    const perp = Math.abs(dx * axis.y - dz * axis.x);
+    if (perp > maxPerp) continue;
+
+    const wallY = wallProfile?.length
+      ? facadePurlinProfileHeight(wallProfile, t)
+      : null;
+    if (wallY !== null && (sample.y < wallY - 0.05 || sample.y > wallY + 0.9)) continue;
+
+    const bin = Math.floor(t / binSize);
+    const current = bins.get(bin);
+    if (!current) {
+      bins.set(bin, { t, y: sample.y, perp });
+    } else if (wallY !== null) {
+      if (sample.y < current.y - 0.01
+        || (Math.abs(sample.y - current.y) <= 0.01 && perp < current.perp)) {
+        bins.set(bin, { t, y: sample.y, perp });
+      }
+    } else if (perp < current.perp - 0.01
+      || (Math.abs(perp - current.perp) <= 0.01 && sample.y > current.y)) {
+      bins.set(bin, { t, y: sample.y, perp });
+    }
+  }
+
+  if (!bins.size) return null;
+
+  const sorted = [...bins.values()].sort((a, b) => a.t - b.t);
+  const clusters = [];
+  for (const bin of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (last && bin.t - last.end <= binSize * 1.6) {
+      last.tSum += bin.t;
+      last.ySum += bin.y;
+      last.count += 1;
+      last.end = bin.t;
+    } else {
+      clusters.push({ tSum: bin.t, ySum: bin.y, count: 1, end: bin.t });
+    }
+  }
+
+  return clusters.map((cluster) => ({
+    t: cluster.tSum / cluster.count,
+    y: cluster.ySum / cluster.count,
+  }));
+}
+
+function facadeProfileEnvelope(profile, halfWindow = 1.5) {
+  if (!profile?.length) return null;
+
+  return profile.map((point) => {
+    let maxY = -Infinity;
+    for (const other of profile) {
+      if (Math.abs(other.t - point.t) <= halfWindow) maxY = Math.max(maxY, other.y);
+    }
+    return { t: point.t, y: maxY };
+  });
+}
+
+function fitFacadeProfileLine(points) {
+  if (points.length < 2) return null;
+  let sumT = 0;
+  let sumY = 0;
+  let sumTT = 0;
+  let sumTY = 0;
+
+  for (const point of points) {
+    sumT += point.t;
+    sumY += point.y;
+    sumTT += point.t * point.t;
+    sumTY += point.t * point.y;
+  }
+
+  const count = points.length;
+  const denominator = count * sumTT - sumT * sumT;
+  if (Math.abs(denominator) < 1e-9) return null;
+
+  const slope = (count * sumTY - sumT * sumY) / denominator;
+  const intercept = (sumY - slope * sumT) / count;
+  return { slope, intercept };
+}
+
+function sharpenFacadePurlinProfile(profile) {
+  if (!profile || profile.length < 4) return profile;
+
+  let maxY = -Infinity;
+  let minY = Infinity;
+  let maxIndex = 0;
+  profile.forEach((point, index) => {
+    minY = Math.min(minY, point.y);
+    if (point.y > maxY) {
+      maxY = point.y;
+      maxIndex = index;
+    }
+  });
+
+  const band = Math.max(0.03, (maxY - minY) * 0.08);
+  let plateauStart = maxIndex;
+  let plateauEnd = maxIndex;
+  while (plateauStart > 0 && profile[plateauStart - 1].y >= maxY - band) plateauStart -= 1;
+  while (plateauEnd < profile.length - 1 && profile[plateauEnd + 1].y >= maxY - band) plateauEnd += 1;
+
+  const leftPoints = profile.slice(0, plateauStart);
+  const rightPoints = profile.slice(plateauEnd + 1);
+  if (leftPoints.length < 2 || rightPoints.length < 2) return profile;
+
+  const leftLine = fitFacadeProfileLine(leftPoints);
+  const rightLine = fitFacadeProfileLine(rightPoints);
+  if (!leftLine || !rightLine) return profile;
+  if (leftLine.slope <= 0.01 || rightLine.slope >= -0.01) return profile;
+
+  const denominator = leftLine.slope - rightLine.slope;
+  if (Math.abs(denominator) < 1e-5) return profile;
+
+  const ridgeT = (rightLine.intercept - leftLine.intercept) / denominator;
+  const ridgeY = leftLine.slope * ridgeT + leftLine.intercept;
+  const first = profile[0];
+  const last = profile[profile.length - 1];
+
+  if (ridgeT <= first.t || ridgeT >= last.t) return profile;
+  if (ridgeY < maxY - 0.25 || ridgeY > maxY + 0.35) return profile;
+
+  return [
+    { t: first.t, y: leftLine.slope * first.t + leftLine.intercept },
+    { t: ridgeT, y: ridgeY },
+    { t: last.t, y: rightLine.slope * last.t + rightLine.intercept },
+  ];
+}
+
+function trimFacadeGableProfile(profile) {
+  if (!profile || profile.length < 3) return profile;
+
+  let peakIndex = 0;
+  for (let index = 1; index < profile.length; index += 1) {
+    if (profile[index].y > profile[peakIndex].y) peakIndex = index;
+  }
+
+  if (peakIndex === 0 || peakIndex === profile.length - 1) return profile;
+
+  const peak = profile[peakIndex];
+  const threshold = peak.y - 0.3;
+
+  let left = profile[0];
+  for (let index = peakIndex - 1; index >= 0; index -= 1) {
+    left = profile[index];
+    if (left.y <= threshold) break;
+  }
+
+  let right = profile[profile.length - 1];
+  for (let index = peakIndex + 1; index < profile.length; index += 1) {
+    right = profile[index];
+    if (right.y <= threshold) break;
+  }
+
+  if (peak.y <= Math.max(left.y, right.y) + 0.3) return profile;
+
+  return [left, peak, right];
+}
+
+function combineFacadeGableProfiles(wallProfile, purlinProfile) {
+  if (!wallProfile?.length) return purlinProfile;
+  if (!purlinProfile?.length) return wallProfile;
+
+  const wallPeak = wallProfile.reduce((best, point) => point.y > best.y ? point : best, wallProfile[0]);
+  const purlinPeak = purlinProfile.reduce((best, point) => point.y > best.y ? point : best, purlinProfile[0]);
+  const rise = purlinPeak.y - wallPeak.y;
+
+  if (rise <= 0.02 || rise > 0.5) return wallProfile;
+  if (wallPeak.t <= wallProfile[0].t || wallPeak.t >= wallProfile[wallProfile.length - 1].t) {
+    return wallProfile;
+  }
+
+  return [
+    wallProfile[0],
+    { t: wallPeak.t, y: purlinPeak.y },
+    wallProfile[wallProfile.length - 1],
+  ];
+}
+
+function adjustFacadeProfilePeak(profile, leftOffset, width) {
+  if (profile?.length !== 3) return profile;
+
+  const peak = profile[1];
+  if (peak.t <= leftOffset || peak.t >= leftOffset + width) return profile;
+
+  const topXs = state.facadeTopXs || [];
+  if (!topXs.length) return profile;
+
+  const localPeak = peak.t - leftOffset;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const x of topXs) {
+    if (x < 0 || x > width) continue;
+    const distance = Math.abs(x - localPeak);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = x;
+    }
+  }
+
+  if (nearest === null || nearestDistance > 0.12) return profile;
+
+  return [
+    profile[0],
+    { t: leftOffset + nearest, y: peak.y },
+    profile[2],
+  ];
+}
+
+function facadePurlinProfileHeight(profile, t) {
+  if (!profile?.length) return null;
+
+  if (t <= profile[0].t) {
+    if (profile.length < 2) return profile[0].y;
+    const next = profile[1];
+    const slope = (next.y - profile[0].y) / Math.max(next.t - profile[0].t, 1e-6);
+    return profile[0].y + slope * (t - profile[0].t);
+  }
+
+  if (t >= profile[profile.length - 1].t) {
+    if (profile.length < 2) return profile[profile.length - 1].y;
+    const previous = profile[profile.length - 2];
+    const last = profile[profile.length - 1];
+    const slope = (last.y - previous.y) / Math.max(last.t - previous.t, 1e-6);
+    return last.y + slope * (t - last.t);
+  }
+
+  for (let index = 1; index < profile.length; index += 1) {
+    const previous = profile[index - 1];
+    const next = profile[index];
+    if (t <= next.t) {
+      const factor = (t - previous.t) / Math.max(next.t - previous.t, 1e-6);
+      return previous.y + (next.y - previous.y) * factor;
+    }
+  }
+
+  return profile[profile.length - 1].y;
+}
+
+function facadePurlinPlaneHeight(plane, x, z) {
+  if (!plane) return null;
+  if (Number.isFinite(plane.slopeX) && Number.isFinite(plane.slopeZ)) {
+    return plane.slopeX * x + plane.slopeZ * z + plane.intercept;
+  }
+  return plane.flatY;
+}
+
+function facadePurlinTopForT(context, t) {
+  if (!context) return null;
+  if (context.plane) {
+    const x = context.origin.x + context.axisX.x * t;
+    const z = context.origin.z + context.axisX.z * t;
+    return facadePurlinPlaneHeight(context.plane, x, z);
+  }
+  if (!context.profile?.length) return null;
+  return facadePurlinProfileHeight(context.profile, t);
+}
+
+function facadePurlinTopAt(x, z, bounds, context = null) {
+  if (!context) return state.facadePurlinTopY ?? null;
+  if (context.plane) return facadePurlinPlaneHeight(context.plane, x, z);
+  if (!context.profile?.length) return null;
+
+  const dx = x - context.origin.x;
+  const dz = z - context.origin.z;
+  const t = dx * context.axisX.x + dz * context.axisX.z;
+  return facadePurlinProfileHeight(context.profile, t);
+}
+
+function facadeTopAt(x, z, bottomY, normal, bounds, purlinContext = null) {
+  const purlinTop = facadePurlinTopAt(x, z, bounds, purlinContext);
+  if (purlinTop !== null) return purlinTop;
+
+  const targets = state.facadeWallTargets || [];
+  if (!targets.length) return bounds.max.y;
+
+  const origin = new THREE.Vector3(x, bounds.max.y + 1, z);
+  let hits = facadeRaycast(origin, facadeDown, targets);
+  if (!hits.length) {
+    hits = facadeRaycast(origin, facadeDown, state.facadeTargets || []);
+  }
+
+  let top = hits.length ? hits[0].point.y : null;
+  if (top === null) top = bounds.max.y;
+  return top;
+}
+
+const FACADE_MARKER_PIXELS = 12;
+
+function updateFacadeMarkerScale() {
+  const marker = state.facadeMarker;
+  if (!marker) return;
+
+  const distance = camera.position.distanceTo(marker.position);
+  const worldPerPixel = (2 * Math.max(distance, 1e-6) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
+    / Math.max(window.innerHeight, 1);
+  marker.scale.setScalar(worldPerPixel * (FACADE_MARKER_PIXELS / 2));
+}
+
+function setFacadeMarker(point) {
+  clearFacadeMarker();
+  const geometry = new THREE.SphereGeometry(1, 16, 12);
+  const material = new THREE.MeshBasicMaterial({
+    color: 0xd7ff63,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.95,
+  });
+  const marker = new THREE.Mesh(geometry, material);
+  marker.position.copy(point);
+  marker.renderOrder = 1005;
+  marker.frustumCulled = false;
+  scene.add(marker);
+  state.facadeMarker = marker;
+  updateFacadeMarkerScale();
+}
+
+function clearFacadeMarker() {
+  if (!state.facadeMarker) return;
+  state.facadeMarker.removeFromParent();
+  state.facadeMarker.geometry.dispose();
+  state.facadeMarker.material.dispose();
+  state.facadeMarker = null;
+}
+
+function updateFacadeHud() {
+  if (!dom.facadeHudText || !dom.facadeHudMeta) return;
+  dom.facadeHudText.textContent = state.facadeStage === 'second'
+    ? t('facadeHintSecond')
+    : t('facadeHintFirst');
+  dom.facadeHudMeta.textContent = t('facadeHintMeta', {
+    offset: Math.round(state.facadeOffset * 1000),
+  });
+  dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+}
+
+const FACADE_GROUP_LABEL = 'wandtrapezblezh';
+
+function clearFacadeSheetOutline() {
+  for (const child of [...facadeSelectionGroup.children]) {
+    facadeSelectionGroup.remove(child);
+    child.geometry?.dispose?.();
+    if (child.userData?.ownsFacadeMaterial) child.material?.dispose?.();
+  }
+  facadeSelectionGroup.visible = false;
+}
+
+function setFacadePanelOpen(open) {
+  const count = state.facadeSheets.length;
+  const next = Boolean(open && count);
+  const showChip = !next && count > 0;
+
+  state.facadePanelOpen = next;
+  dom.facadeElementsPanel.classList.toggle('open', next);
+  dom.facadeElementsPanel.setAttribute('aria-hidden', String(!next));
+  dom.btnFacadeSheets.textContent = next ? t('facadeSheetsHide') : t('facadeSheets');
+  dom.btnFacadeSheets.disabled = count === 0;
+
+  dom.facadeChipCount.textContent = String(count);
+  dom.btnFacadePanelChip.classList.toggle('visible', showChip);
+  dom.btnFacadePanelChip.setAttribute('aria-hidden', String(!showChip));
+  dom.btnFacadePanelChip.setAttribute('aria-label', `${t('facadeElementsTitle')} · ${count}`);
+}
+
+function renderFacadeSheetPanel(openPanel = false) {
+  dom.facadeGroups.replaceChildren();
+  dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
+  dom.facadeElementsMeta.textContent = t('facadeElementsMeta', {
+    n: state.facadeSheets.length,
+    rows: state.facadeRows.length,
+  });
+
+  const sheetsByRow = new Map();
+  for (const sheet of state.facadeSheets) {
+    if (!sheetsByRow.has(sheet.row)) sheetsByRow.set(sheet.row, []);
+    sheetsByRow.get(sheet.row).push(sheet);
+  }
+
+  state.facadeRows.forEach((row, rowIndex) => {
+    const sheets = sheetsByRow.get(row) || [];
+    if (!sheets.length) return;
+
+    const group = document.createElement('div');
+    group.className = 'facade-elements-group';
+    const expanded = state.facadeExpandedRows.has(rowIndex);
+    group.classList.toggle('collapsed', !expanded);
+
+    const head = document.createElement('div');
+    head.className = 'facade-elements-group-head';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', String(expanded));
+
+    const caret = document.createElement('button');
+    caret.type = 'button';
+    caret.className = 'facade-group-caret';
+    caret.setAttribute('aria-label', expanded ? 'Свернуть группу' : 'Развернуть группу');
+    const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
+    caretSvg.setAttribute('viewBox', '0 0 24 24');
+    caretSvg.setAttribute('aria-hidden', 'true');
+    const caretUse = document.createElementNS(SVG_NAMESPACE, 'use');
+    caretUse.setAttribute('href', '#i-chevron');
+    caretSvg.append(caretUse);
+    caret.append(caretSvg);
+
+    const dot = document.createElement('span');
+    dot.className = 'facade-elements-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const name = document.createElement('span');
+    name.className = 'facade-elements-group-name';
+    name.textContent = `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+
+    const count = document.createElement('span');
+    count.className = 'facade-elements-group-count';
+    count.textContent = String(sheets.length);
+
+    head.append(caret, dot, name, count);
+
+    const toggle = () => {
+      if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
+      else state.facadeExpandedRows.add(rowIndex);
+      renderFacadeSheetPanel(false);
+    };
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    });
+
+    const rowParams = state.facadeRows[rowIndex]?.params || {};
+    const rowColor = (rowParams.color || state.facadeColor).toLowerCase();
+    const settings = document.createElement('div');
+    settings.className = 'facade-group-settings';
+    settings.addEventListener('click', (event) => event.stopPropagation());
+
+    const offsetRow = document.createElement('label');
+    offsetRow.className = 'facade-setting-row';
+    const offsetLabel = document.createElement('span');
+    offsetLabel.className = 'facade-setting-label';
+    offsetLabel.textContent = t('facadePanelOffsetLabel');
+    const offsetNumber = document.createElement('span');
+    offsetNumber.className = 'facade-number';
+    const offsetInput = document.createElement('input');
+    offsetInput.type = 'number';
+    offsetInput.min = '0';
+    offsetInput.max = '2000';
+    offsetInput.step = '5';
+    offsetInput.value = String(Math.round((rowParams.offset ?? state.facadeOffset) * 1000));
+    offsetInput.setAttribute('aria-label', `${t('facadePanelOffsetLabel')}, ${t('facadeOffsetUnit')}`);
+    const offsetUnit = document.createElement('span');
+    offsetUnit.textContent = t('facadeOffsetUnit');
+    offsetNumber.append(offsetInput, offsetUnit);
+    offsetRow.append(offsetLabel, offsetNumber);
+    offsetInput.addEventListener('change', () => applyFacadeRowOffset(rowIndex, offsetInput.value));
+    offsetInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      applyFacadeRowOffset(rowIndex, offsetInput.value);
+      offsetInput.blur();
+    });
+
+    const colorButton = document.createElement('button');
+    colorButton.type = 'button';
+    colorButton.className = 'facade-color-btn';
+    const colorDot = document.createElement('span');
+    colorDot.className = 'facade-color-dot';
+    colorDot.style.background = rowColor;
+    const colorLabel = document.createElement('span');
+    colorLabel.className = 'facade-setting-label';
+    colorLabel.textContent = t('facadeColorLabel');
+    const colorName = document.createElement('span');
+    colorName.className = 'facade-color-name';
+    colorName.textContent = facadeColorLabel(rowColor);
+    colorButton.append(colorDot, colorLabel, colorName);
+    colorButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setFacadeColorOpen(true, rowIndex);
+    });
+
+    settings.append(offsetRow, colorButton);
+    dot.style.background = rowColor;
+    dot.style.boxShadow = `0 0 8px ${rowColor}80`;
+
+    const list = document.createElement('div');
+    list.className = 'facade-sheet-list';
+
+    for (const sheet of sheets) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'facade-sheet-item';
+      item.classList.toggle('is-selected', state.facadeSelected === sheet);
+
+      const sheetName = document.createElement('span');
+      sheetName.className = 'facade-sheet-name';
+      sheetName.textContent = sheet.name;
+
+      const length = document.createElement('span');
+      length.className = 'facade-sheet-length';
+      length.textContent = formatFacadeSheetLength(sheet.length);
+
+      item.append(sheetName, length);
+      item.addEventListener('click', () => selectFacadeSheet(sheet));
+      list.append(item);
+    }
+
+    group.append(head, settings, list);
+    dom.facadeGroups.append(group);
+  });
+
+  if (openPanel && state.facadeSheets.length) setFacadePanelOpen(true);
+  else setFacadePanelOpen(state.facadePanelOpen);
+}
+
+function refreshFacadeSheets(openPanel = false) {
+  state.facadeSheets = [];
+
+  state.facadeRows.forEach((row, rowIndex) => {
+    let sheetIndex = 0;
+    for (const mesh of row.group.children) {
+      const sheet = mesh.userData.facadeSheet;
+      if (!sheet) continue;
+      sheet.row = row;
+      sheet.rowIndex = rowIndex;
+      sheet.name = `${t('facadeSheetName')} ${sheetIndex + 1}`;
+      sheetIndex += 1;
+      state.facadeSheets.push(sheet);
+    }
+  });
+
+  if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+    state.facadeSelected = null;
+    clearFacadeSheetOutline();
+  }
+
+  renderFacadeSheetPanel(openPanel);
+}
+

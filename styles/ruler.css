@@ -1,0 +1,193 @@
+/* ---------- ruler ---------- */
+
+  .ruler-labels {
+    position: fixed;
+    inset: 0;
+    z-index: 17;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .ruler-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 3px 7px;
+    border: 1px solid rgba(103, 232, 249, .3);
+    border-radius: 6px;
+    background: rgba(7, 16, 22, .84);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .32);
+    color: #b9f6ff;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    will-change: left, top;
+  }
+
+  .ruler-hud {
+    position: fixed;
+    left: 50%;
+    bottom: 12px;
+    z-index: 31;
+    width: min(540px, calc(100vw - 32px));
+    padding: 12px 13px 11px;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: rgba(12, 16, 22, .9);
+    box-shadow: 0 20px 55px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(22px);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 10px);
+    transition: opacity .3s, transform .35s, visibility .3s;
+    pointer-events: none;
+  }
+
+  body.ruler-active .ruler-hud {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+
+  body.ruler-active .filebar,
+  body.ruler-active .hint,
+  body.ruler-active .selection-bar {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .ruler-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ruler-title {
+    margin-right: 2px;
+    color: #8ff3ff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .01em;
+  }
+
+  .ruler-seg {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .035);
+  }
+
+  .ruler-tab {
+    height: 25px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .ruler-tab:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+  .ruler-tab.active { color: #b9f6ff; background: rgba(103, 232, 249, .14); }
+  .ruler-units .ruler-tab { padding: 0 7px; }
+
+  .ruler-close {
+    margin-left: auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .ruler-close svg { width: 14px; height: 14px; }
+  .ruler-close:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+
+  .ruler-bottom {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .ruler-readout {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .ruler-value {
+    color: #d9fbff;
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+  }
+
+  .ruler-components {
+    color: #8ff3ff;
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+
+  .ruler-components:empty { display: none; }
+  .ruler-hint:empty { display: none; }
+
+  .ruler-hint {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+
+  .ruler-units.is-muted {
+    opacity: .35;
+    pointer-events: none;
+  }
+
+  .ruler-tab:disabled { cursor: default; }
+
+  .ruler-clear {
+    flex: none;
+    height: 29px;
+    padding: 0 10px;
+    border: 1px solid rgba(103, 232, 249, .25);
+    border-radius: 8px;
+    background: rgba(103, 232, 249, .07);
+    color: #a5f3ff;
+    font-family: var(--font);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .ruler-clear:hover { border-color: rgba(103, 232, 249, .5); background: rgba(103, 232, 249, .14); }
+  #btnRuler.active { color: #b9f6ff; background: rgba(103, 232, 249, .13); }
+
+  @media (max-width: 720px) {
+    .ruler-hud { bottom: 14px; padding: 10px; }
+    .ruler-title { display: none; }
+    .ruler-seg { flex: 1; justify-content: center; }
+    .ruler-close { margin-left: 0; }
+    .ruler-hint { font-size: 8.5px; }
+  }

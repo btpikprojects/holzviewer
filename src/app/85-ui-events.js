@@ -1,0 +1,595 @@
+/* ---------- UI events ---------- */
+
+for (const button of $$('[data-open]')) {
+  button.addEventListener('click', () => dom.fileInput.click());
+}
+for (const button of $$('[data-open-folder]')) {
+  button.addEventListener('click', () => dom.folderInput.click());
+}
+
+dom.fileInput.addEventListener('change', (event) => {
+  const files = Array.from(event.target.files || []);
+  event.target.value = '';
+  event.target.blur();
+  if (files.length) handleFiles(files);
+});
+
+dom.folderInput.addEventListener('change', (event) => {
+  const files = Array.from(event.target.files || []);
+  event.target.value = '';
+  event.target.blur();
+  if (files.length) handleFiles(files);
+});
+
+dom.btnReset.addEventListener('click', () => resetView(true));
+
+dom.btnFileToggle.addEventListener('click', () => {
+  setFilebarCollapsed(!dom.filebar.classList.contains('collapsed'));
+});
+
+dom.btnHelp.addEventListener('click', () => setHelpOpen(true));
+dom.btnHelpClose.addEventListener('click', () => setHelpOpen(false));
+dom.btnHelpDone.addEventListener('click', () => setHelpOpen(false));
+dom.helpOverlay.addEventListener('click', (event) => {
+  if (event.target === dom.helpOverlay) setHelpOpen(false);
+});
+
+dom.btnRotate.addEventListener('click', () => {
+  recordHistoryAction(t('historyRotate'), () => {
+    state.autoRotate = !state.autoRotate;
+    syncToolbar();
+  });
+});
+
+dom.btnWire.addEventListener('click', () => {
+  recordHistoryAction(t('historyWireframe'), () => {
+    state.wireframe = !state.wireframe;
+    for (const material of state.materials) {
+      material.wireframe = state.wireframe;
+      material.needsUpdate = true;
+    }
+    syncToolbar();
+  });
+});
+
+dom.btnGrid.addEventListener('click', () => {
+  recordHistoryAction(t('historyGrid'), () => {
+    state.grid = !state.grid;
+    if (gridHelper) gridHelper.visible = state.grid;
+    syncToolbar();
+  });
+});
+
+dom.btnShot.addEventListener('click', downloadPreview);
+
+dom.btnWalk.addEventListener('click', () => {
+  if (!state.hasModel) return;
+  if (state.walkMode) exitWalkMode();
+  else enterWalkMode();
+});
+
+dom.btnWalkExit.addEventListener('click', exitWalkMode);
+
+dom.btnRuler.addEventListener('click', toggleRulerMode);
+dom.btnRulerClose.addEventListener('click', exitRulerMode);
+dom.btnRulerClear.addEventListener('click', resetRulerMeasurement);
+dom.rulerModes.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-ruler-mode]');
+  if (button) setRulerTool(button.dataset.rulerMode);
+});
+dom.rulerUnits.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-ruler-unit]');
+  if (button) setRulerUnit(button.dataset.rulerUnit);
+});
+
+dom.canvas.addEventListener('pointermove', (event) => {
+  if (state.facadeMode) {
+    if (event.buttons || canvasPress) {
+      hideRulerCursor();
+      return;
+    }
+    const now = performance.now();
+    if (now - rulerHoverLastAt < 45) return;
+    rulerHoverLastAt = now;
+    updateFacadeCursor(event.clientX, event.clientY);
+    return;
+  }
+
+  if (!state.rulerMode) {
+    hideRulerCursor();
+    hideRulerEdgePreview();
+    return;
+  }
+  if (event.buttons || canvasPress) {
+    hideRulerCursor();
+    hideRulerEdgePreview();
+    return;
+  }
+  const now = performance.now();
+  if (now - rulerHoverLastAt < 45) return;
+  rulerHoverLastAt = now;
+
+  if (state.rulerTool === 'points') {
+    hideRulerEdgePreview();
+    updateRulerCursor(event.clientX, event.clientY);
+  } else {
+    hideRulerCursor();
+    updateRulerEdgePreview(event.clientX, event.clientY);
+  }
+});
+
+dom.canvas.addEventListener('pointerleave', () => {
+  hideRulerCursor();
+  hideRulerEdgePreview();
+});
+
+let walkIgnoreLook = false;
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === dom.canvas;
+  state.walkWasLocked = locked;
+  if (!state.walkMode) return;
+  dom.walkLockHint.hidden = locked;
+  dom.canvas.style.cursor = locked ? 'none' : 'crosshair';
+  if (locked) walkIgnoreLook = true;
+});
+
+let walkDrag = null;
+
+dom.canvas.addEventListener('pointerdown', (event) => {
+  if (!state.walkMode || event.button !== 0) return;
+  walkDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  if (document.pointerLockElement !== dom.canvas) {
+    try {
+      const lock = dom.canvas.requestPointerLock?.();
+      if (lock && lock.catch) lock.catch(() => {});
+    } catch {}
+  }
+});
+
+window.addEventListener('pointermove', (event) => {
+  if (!state.walkMode) return;
+
+  if (document.pointerLockElement === dom.canvas) {
+    if (walkIgnoreLook) {
+      walkIgnoreLook = false;
+      return;
+    }
+    const dx = THREE.MathUtils.clamp(event.movementX || 0, -150, 150);
+    const dy = THREE.MathUtils.clamp(event.movementY || 0, -150, 150);
+    walkLook(dx, dy);
+    return;
+  }
+
+  if (!walkDrag || event.pointerId !== walkDrag.id) return;
+  walkLook(event.clientX - walkDrag.x, event.clientY - walkDrag.y);
+  walkDrag.x = event.clientX;
+  walkDrag.y = event.clientY;
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (walkDrag && event.pointerId === walkDrag.id) walkDrag = null;
+});
+
+window.addEventListener('blur', () => {
+  walkDrag = null;
+  state.walkKeys.clear();
+  state.walkRun = false;
+});
+
+dom.btnHideMode.addEventListener('click', () => {
+  if (!state.hasModel) return;
+  setHideMode(!state.hideMode, true);
+});
+
+dom.btnHideSelected.addEventListener('click', () => {
+  hideElementsInViewport(state.selectedElements);
+});
+
+dom.btnClearSelection.addEventListener('click', clearSelection);
+
+function setLibraryOpen(open) {
+  app.library?.setLibraryOpen(open);
+}
+
+function setLangMenuOpen(open) {
+  dom.langSwitch.classList.toggle('open', open);
+  dom.langCurrent.setAttribute('aria-expanded', String(open));
+  dom.langMenu.setAttribute('aria-hidden', String(!open));
+}
+
+dom.langCurrent.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setLangMenuOpen(!dom.langSwitch.classList.contains('open'));
+});
+
+document.querySelectorAll('.lang-option').forEach((option) => {
+  option.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setLanguage(option.dataset.lang);
+    try { localStorage.setItem('daeStudioLang', language); } catch {}
+    applyLanguage();
+    setLangMenuOpen(false);
+  });
+});
+
+document.addEventListener('click', (event) => {
+  if (!event.target.closest?.('#langSwitch')) setLangMenuOpen(false);
+});
+
+
+registerFacadeEvents();
+
+dom.btnElements.addEventListener('click', toggleElementsPanel);
+dom.btnCloseElements.addEventListener('click', () => setPanelOpen(false, true));
+dom.btnShowAllElements.addEventListener('click', showAllElements);
+dom.elementsSearch.addEventListener('input', applyElementSearch);
+dom.elementsSearch.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (dom.elementsSearch.value) {
+    dom.elementsSearch.value = '';
+    applyElementSearch();
+  } else {
+    setPanelOpen(false, true);
+  }
+});
+dom.elementsList.addEventListener('click', onElementsListClick);
+
+let canvasPress = null;
+const activePointers = new Set();
+dom.canvas.addEventListener('pointerdown', (event) => {
+  if (state.walkMode) return;
+  activePointers.add(event.pointerId);
+  if (state.customOrbit) {
+    state.customOrbit.pendingYaw = 0;
+    state.customOrbit.pendingPitch = 0;
+    finalizeCustomOrbit();
+  }
+  if (activePointers.size > 1) {
+    canvasPress = null;
+    return;
+  }
+  if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
+  canvasPress = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    time: performance.now(),
+    moved: false,
+  };
+});
+
+window.addEventListener('pointermove', (event) => {
+  if (!canvasPress || event.pointerId !== canvasPress.id) return;
+  const dx = event.clientX - canvasPress.x;
+  const dy = event.clientY - canvasPress.y;
+  if (!canvasPress.moved && Math.hypot(dx, dy) > 6) {
+    canvasPress.moved = true;
+    const pivot = pickScenePointAt(canvasPress.x, canvasPress.y) || controls.target.clone();
+    state.customOrbit = {
+      pivot,
+      pendingYaw: 0,
+      pendingPitch: 0,
+      active: true,
+      lastX: canvasPress.x,
+      lastY: canvasPress.y,
+      targetDistance: camera.position.distanceTo(controls.target),
+    };
+    clearZoomTracking();
+  }
+
+  if (canvasPress.moved && state.customOrbit) {
+    const stepX = event.clientX - state.customOrbit.lastX;
+    const stepY = event.clientY - state.customOrbit.lastY;
+    state.customOrbit.lastX = event.clientX;
+    state.customOrbit.lastY = event.clientY;
+    const scale = (Math.PI * 2 / Math.max(1, dom.canvas.clientHeight)) * 0.8;
+    state.customOrbit.pendingYaw -= stepX * scale;
+    state.customOrbit.pendingPitch -= stepY * scale;
+  }
+});
+
+window.addEventListener('pointerup', (event) => {
+  activePointers.delete(event.pointerId);
+  if (state.walkMode) return;
+  if (!canvasPress || event.pointerId !== canvasPress.id) return;
+  const press = canvasPress;
+  canvasPress = null;
+
+  if (state.customOrbit && press.moved) {
+    state.customOrbit.pendingYaw = 0;
+    state.customOrbit.pendingPitch = 0;
+    finalizeCustomOrbit();
+    return;
+  }
+
+  if (press.moved || performance.now() - press.time > 900) return;
+
+  if (state.facadeMode) {
+    handleFacadeClick(event.clientX, event.clientY, { altKey: event.altKey });
+    return;
+  }
+
+  if (state.rulerMode) {
+    handleRulerClick(event.clientX, event.clientY);
+    return;
+  }
+
+  if (!state.hideMode) {
+    const sheet = pickFacadeSheetAt(event.clientX, event.clientY);
+    if (sheet) {
+      selectFacadeSheet(sheet);
+      return;
+    }
+  }
+
+  const element = pickElementAt(event.clientX, event.clientY);
+  if (state.hideMode) {
+    if (element) hideElementInViewport(element);
+    return;
+  }
+
+  if (element) selectElement(element, event.shiftKey);
+  else if (!event.shiftKey) {
+    clearSelection();
+    clearFacadeSelection();
+  }
+});
+
+window.addEventListener('pointercancel', (event) => {
+  activePointers.delete(event.pointerId);
+  canvasPress = null;
+  if (state.customOrbit) {
+    state.customOrbit.pendingYaw = 0;
+    state.customOrbit.pendingPitch = 0;
+    finalizeCustomOrbit();
+  }
+});
+
+window.addEventListener('blur', () => {
+  hideRulerCursor();
+  hideRulerEdgePreview();
+  activePointers.clear();
+  canvasPress = null;
+  if (state.customOrbit) {
+    state.customOrbit.pendingYaw = 0;
+    state.customOrbit.pendingPitch = 0;
+    finalizeCustomOrbit();
+  }
+});
+
+dom.canvas.addEventListener('wheel', (event) => {
+  if (!state.hasModel || state.customOrbit || state.walkMode) return;
+  if (state.rulerMode) {
+    hideRulerCursor();
+    hideRulerEdgePreview();
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+
+  state.tween = null;
+
+  if (!state.zoomAnchor) {
+    const hit = pickScenePointAt(event.clientX, event.clientY);
+    const anchor = hit && camera.position.distanceTo(hit) > 1e-4
+      ? hit
+      : controls.target.clone();
+    state.zoomAnchor = anchor.clone();
+    state.zoomStartDistance = Math.max(camera.position.distanceTo(anchor), 1e-6);
+    state.zoomStartCameraOffset = camera.position.clone().sub(anchor);
+    state.zoomStartTargetOffset = controls.target.clone().sub(anchor);
+    state.zoomTargetDistance = state.zoomStartDistance;
+  }
+
+  const base = state.zoomTargetDistance ?? camera.position.distanceTo(state.zoomAnchor);
+  const delta = Math.max(-180, Math.min(180, event.deltaY));
+  const next = base * Math.exp(delta * 0.0007);
+  state.zoomTargetDistance = THREE.MathUtils.clamp(next, 1e-6, 1e9);
+}, { passive: false, capture: true });
+
+controls.addEventListener('start', () => {
+  state.userInteracted = true;
+  state.tween = null;
+  clearZoomTracking();
+  state.pivotTween = null;
+});
+
+window.addEventListener('resize', onResize);
+
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented) return;
+
+  const shortcutTarget = event.target;
+  const shortcutIsEditable = shortcutTarget && (
+    shortcutTarget.tagName === 'INPUT'
+    || shortcutTarget.tagName === 'TEXTAREA'
+    || shortcutTarget.tagName === 'SELECT'
+    || shortcutTarget.isContentEditable
+  );
+
+  if (state.helpOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setHelpOpen(false);
+    }
+    return;
+  }
+
+  if (state.facadeColorOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setFacadeColorOpen(false);
+    }
+    return;
+  }
+
+  if (state.hasModel
+    && !state.libraryOpen
+    && !state.facadeOpen
+    && dom.facadeOffsetOverlay.hidden
+    && !shortcutIsEditable
+    && (event.ctrlKey || event.metaKey)
+    && !event.altKey) {
+    if (event.code === 'KeyZ') {
+      event.preventDefault();
+      if (event.shiftKey) redoHistory();
+      else undoHistory();
+      return;
+    }
+    if (event.code === 'KeyY') {
+      event.preventDefault();
+      redoHistory();
+      return;
+    }
+  }
+
+  if (event.key === 'Escape') {
+    if (!dom.facadeOffsetOverlay.hidden) {
+      event.preventDefault();
+      closeFacadeOffset();
+      return;
+    }
+    if (state.facadeOpen) {
+      event.preventDefault();
+      setFacadeOpen(false);
+      return;
+    }
+    if (state.facadeMode) {
+      event.preventDefault();
+      exitFacadeMode();
+      return;
+    }
+  }
+
+  if (state.libraryOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setLibraryOpen(false);
+    }
+    return;
+  }
+
+  if (state.walkMode) {
+    const code = event.code;
+    if (event.key === 'Escape' || code === 'KeyF') {
+      event.preventDefault();
+      exitWalkMode();
+      return;
+    }
+    if (event.key === 'Shift' || code === 'ShiftLeft' || code === 'ShiftRight') {
+      state.walkRun = true;
+      return;
+    }
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+      event.preventDefault();
+      state.walkKeys.add(code);
+      state.walkRun = event.shiftKey;
+    }
+    return;
+  }
+
+  if (event.key === 'Escape' && dom.langSwitch.classList.contains('open')) {
+    event.preventDefault();
+    setLangMenuOpen(false);
+    return;
+  }
+
+  if (event.key === 'Escape' && state.rulerMode) {
+    event.preventDefault();
+    if (rulerHasSelection()) resetRulerMeasurement();
+    else exitRulerMode();
+    return;
+  }
+
+  if (event.key === 'Escape') {
+    if (state.panelOpen) {
+      event.preventDefault();
+      setPanelOpen(false, true);
+      return;
+    }
+    if (state.selectedElements.length) {
+      event.preventDefault();
+      clearSelection();
+      return;
+    }
+    if (state.hideMode) {
+      event.preventDefault();
+      setHideMode(false, true);
+      return;
+    }
+  }
+
+  if (!state.hasModel) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const target = event.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+
+  const code = event.code;
+  if (code === 'KeyH') {
+    setHideMode(!state.hideMode, true);
+  } else if (code === 'KeyE') {
+    toggleElementsPanel();
+  } else if (code === 'KeyR') {
+    resetView(true);
+  } else if (code === 'KeyW') {
+    dom.btnWire.click();
+  } else if (code === 'KeyG') {
+    dom.btnGrid.click();
+  } else if (code === 'KeyP') {
+    downloadPreview();
+  } else if (code === 'KeyM') {
+    toggleRulerMode();
+  } else if (code === 'KeyF') {
+    enterWalkMode();
+  } else if (code === 'Space') {
+    if (target && target.tagName === 'BUTTON') return;
+    event.preventDefault();
+    dom.btnRotate.click();
+  }
+});
+
+window.addEventListener('keyup', (event) => {
+  if (!state.walkMode) return;
+  if (event.code) state.walkKeys.delete(event.code);
+  if (event.key === 'Shift') state.walkRun = false;
+});
+
+let dragDepth = 0;
+function isFileDrag(event) {
+  return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
+
+window.addEventListener('dragenter', (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  dragDepth++;
+  document.body.classList.add('dragging');
+});
+
+window.addEventListener('dragover', (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+});
+
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) document.body.classList.remove('dragging');
+});
+
+window.addEventListener('blur', () => {
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+});
+
+window.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  if (!event.dataTransfer) return;
+  const files = await collectDroppedFiles(event.dataTransfer);
+  if (files.length) handleFiles(files);
+});
+
