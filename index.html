@@ -5498,6 +5498,10 @@ function setRulerUnit(unit) {
   updateRulerUI();
 }
 
+function rulerHasSelection() {
+  return Boolean(state.rulerResult || state.rulerPoints.length || state.rulerFirstEdge);
+}
+
 function resetRulerMeasurement() {
   hideRulerCursor();
   hideRulerEdgePreview();
@@ -5872,6 +5876,7 @@ const I18N = {
         items: [
           { keys: ['E'], text: 'список элементов' },
           { keys: ['M'], text: 'линейка' },
+          { keys: ['Esc'], text: 'сбросить измерение; второе нажатие закроет линейку' },
           { keys: ['W'], text: 'каркасный вид' },
           { keys: ['G'], text: 'сетка' },
           { keys: ['Space'], text: 'автоповорот' },
@@ -6008,6 +6013,7 @@ const I18N = {
         items: [
           { keys: ['E'], text: 'Elementliste' },
           { keys: ['M'], text: 'Lineal' },
+          { keys: ['Esc'], text: 'Messung zurücksetzen; zweites Drücken schließt das Lineal' },
           { keys: ['W'], text: 'Drahtgitter' },
           { keys: ['G'], text: 'Raster' },
           { keys: ['Leertaste'], text: 'Auto-Rotation' },
@@ -6144,6 +6150,7 @@ const I18N = {
         items: [
           { keys: ['E'], text: 'element list' },
           { keys: ['M'], text: 'ruler' },
+          { keys: ['Esc'], text: 'reset the measurement; press again to close the ruler' },
           { keys: ['W'], text: 'wireframe' },
           { keys: ['G'], text: 'grid' },
           { keys: ['Space'], text: 'auto-rotate' },
@@ -7068,6 +7075,123 @@ function clearHoverHighlight() {
   hoverHighlightMesh = null;
 }
 
+function buildCoplanarFaceGeometry(mesh, face) {
+  const geometry = mesh.geometry;
+  const position = geometry?.attributes?.position;
+  const index = geometry?.index;
+  if (!position) return null;
+
+  const triangleCount = Math.floor((index ? index.count : position.count) / 3);
+  if (!triangleCount) return null;
+
+  const seedIndices = [face.a, face.b, face.c];
+  if (seedIndices.some((i) => !Number.isInteger(i) || i < 0 || i >= position.count)) return null;
+
+  const pointA = new THREE.Vector3().fromBufferAttribute(position, seedIndices[0]);
+  const pointB = new THREE.Vector3().fromBufferAttribute(position, seedIndices[1]);
+  const pointC = new THREE.Vector3().fromBufferAttribute(position, seedIndices[2]);
+  const normal = pointB.clone().sub(pointA).cross(pointC.clone().sub(pointA));
+  if (normal.lengthSq() < 1e-20) return null;
+  normal.normalize();
+  const planeOffset = -normal.dot(pointA);
+
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const size = new THREE.Vector3();
+  geometry.boundingBox?.getSize(size);
+  const diagonal = size.length() || 1;
+  const tolerance = Math.max(1e-7, diagonal * 2e-6);
+  const grid = Math.max(tolerance * 8, 1e-7);
+  const vertexKey = (v) => `${Math.round(v.x / grid)},${Math.round(v.y / grid)},${Math.round(v.z / grid)}`;
+  const seedKey = [vertexKey(pointA), vertexKey(pointB), vertexKey(pointC)].sort().join('|');
+
+  const vertices = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const triangle = [0, 0, 0];
+  const candidates = [];
+  const keyMap = new Map();
+  let seedCandidate = -1;
+
+  for (let t = 0; t < triangleCount; t += 1) {
+    if (index) {
+      triangle[0] = index.getX(t * 3);
+      triangle[1] = index.getX(t * 3 + 1);
+      triangle[2] = index.getX(t * 3 + 2);
+    } else {
+      triangle[0] = t * 3;
+      triangle[1] = t * 3 + 1;
+      triangle[2] = t * 3 + 2;
+    }
+
+    if (triangle[0] === triangle[1] || triangle[1] === triangle[2] || triangle[0] === triangle[2]) continue;
+
+    for (let k = 0; k < 3; k += 1) vertices[k].fromBufferAttribute(position, triangle[k]);
+    const distanceA = normal.dot(vertices[0]) + planeOffset;
+    const distanceB = normal.dot(vertices[1]) + planeOffset;
+    const distanceC = normal.dot(vertices[2]) + planeOffset;
+    if (Math.abs(distanceA) > tolerance || Math.abs(distanceB) > tolerance || Math.abs(distanceC) > tolerance) continue;
+
+    const keys = [vertexKey(vertices[0]), vertexKey(vertices[1]), vertexKey(vertices[2])];
+    const candidate = {
+      ia: triangle[0],
+      ib: triangle[1],
+      ic: triangle[2],
+      keys,
+    };
+    const candidateIndex = candidates.length;
+    candidates.push(candidate);
+
+    for (const key of keys) {
+      let bucket = keyMap.get(key);
+      if (!bucket) {
+        bucket = [];
+        keyMap.set(key, bucket);
+      }
+      bucket.push(candidateIndex);
+    }
+
+    if (seedCandidate < 0 && [...keys].sort().join('|') === seedKey) seedCandidate = candidateIndex;
+  }
+
+  if (seedCandidate < 0 || !candidates.length) return null;
+
+  const visited = new Uint8Array(candidates.length);
+  const queue = [seedCandidate];
+  const component = [];
+  const maxTriangles = 3000;
+  visited[seedCandidate] = 1;
+
+  while (queue.length && component.length < maxTriangles) {
+    const candidateIndex = queue.pop();
+    const candidate = candidates[candidateIndex];
+    component.push(candidate);
+
+    for (const key of candidate.keys) {
+      for (const neighbor of keyMap.get(key) || []) {
+        if (visited[neighbor]) continue;
+        visited[neighbor] = 1;
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  const positions = new Float32Array(component.length * 9);
+  const vertex = new THREE.Vector3();
+  let cursor = 0;
+  for (const triangleInfo of component) {
+    for (const vertexIndex of [triangleInfo.ia, triangleInfo.ib, triangleInfo.ic]) {
+      vertex.fromBufferAttribute(position, vertexIndex).applyMatrix4(mesh.matrixWorld);
+      positions[cursor] = vertex.x;
+      positions[cursor + 1] = vertex.y;
+      positions[cursor + 2] = vertex.z;
+      cursor += 3;
+    }
+  }
+
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  result.computeBoundingSphere();
+  return result;
+}
+
 function highlightHitFace(hit) {
   clearHoverHighlight();
   if (!hit?.face || !hit.object?.isMesh || !hit.object.geometry?.attributes?.position) return;
@@ -7075,22 +7199,10 @@ function highlightHitFace(hit) {
   const resolved = resolveBatchedHit(hit);
   const mesh = resolved.object;
   const face = resolved.face;
-  const position = mesh.geometry?.attributes?.position;
-  if (!face || !position) return;
+  if (!face) return;
 
-  const indices = [face.a, face.b, face.c];
-  if (indices.some((index) => !Number.isInteger(index) || index < 0 || index >= position.count)) return;
-
-  const vertices = [];
-  const vertex = new THREE.Vector3();
-  for (const index of indices) {
-    vertex.fromBufferAttribute(position, index).applyMatrix4(mesh.matrixWorld);
-    vertices.push(vertex.x, vertex.y, vertex.z);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.computeBoundingSphere();
+  const geometry = buildCoplanarFaceGeometry(mesh, face);
+  if (!geometry) return;
 
   hoverHighlightMesh = new THREE.Mesh(geometry, hoverFaceMaterial);
   hoverHighlightMesh.frustumCulled = false;
@@ -10163,7 +10275,8 @@ window.addEventListener('keydown', (event) => {
 
   if (event.key === 'Escape' && state.rulerMode) {
     event.preventDefault();
-    exitRulerMode();
+    if (rulerHasSelection()) resetRulerMeasurement();
+    else exitRulerMode();
     return;
   }
 
