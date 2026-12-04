@@ -11790,13 +11790,13 @@ function combineFacadeGableProfiles(wallProfile, purlinProfile) {
   const rise = purlinPeak.y - wallPeak.y;
 
   if (rise <= 0.02 || rise > 0.5) return wallProfile;
-  if (purlinPeak.t <= wallProfile[0].t || purlinPeak.t >= wallProfile[wallProfile.length - 1].t) {
+  if (wallPeak.t <= wallProfile[0].t || wallPeak.t >= wallProfile[wallProfile.length - 1].t) {
     return wallProfile;
   }
 
   return [
     wallProfile[0],
-    { t: purlinPeak.t, y: purlinPeak.y },
+    { t: wallPeak.t, y: purlinPeak.y },
     wallProfile[wallProfile.length - 1],
   ];
 }
@@ -12439,14 +12439,12 @@ function buildFacadeRow(params) {
   let cutPlane = null;
 
   if (parallelToPurlins) {
-    const values = (wallProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
-    if (!values.length) {
-      const purlinValues = (purlinProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
-      if (purlinValues.length) {
-        cutPlane = { flatY: purlinValues[Math.floor(purlinValues.length * 0.85)] };
-      }
+    const purlinValues = (purlinProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
+    if (purlinValues.length) {
+      cutPlane = { flatY: purlinValues[Math.floor(purlinValues.length * 0.85)] };
     } else {
-      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
+      const values = (wallProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
+      if (values.length) cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
     }
   } else if (wideWallIsGable) {
     const widePurlin = sharpenFacadePurlinProfile(
