@@ -30,6 +30,7 @@ import {
 import { toast, hideToast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
+import { initLibrary } from './library/library-ui.js';
 
 let renderer;
 try {
@@ -2014,6 +2015,8 @@ function applyLanguage() {
   dom.libraryTitle.textContent = t('libraryTitle');
   dom.librarySubtitle.textContent = state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle');
   dom.btnLibraryClose.setAttribute('aria-label', t('libraryClose'));
+  dom.btnLibraryLock.textContent = t('libraryLockAction');
+  dom.btnLibraryLock.setAttribute('aria-label', t('libraryLockAction'));
   dom.libraryEmptyTitle.textContent = t('libraryEmptyTitle');
   dom.libraryEmptyText.textContent = t('libraryEmptyText');
   dom.btnFacadeLabel.textContent = t('facade');
@@ -5623,6 +5626,10 @@ dom.btnHideSelected.addEventListener('click', () => {
 
 dom.btnClearSelection.addEventListener('click', clearSelection);
 
+function setLibraryOpen(open) {
+  app.library?.setLibraryOpen(open);
+}
+
 function setLangMenuOpen(open) {
   dom.langSwitch.classList.toggle('open', open);
   dom.langCurrent.setAttribute('aria-expanded', String(open));
@@ -5648,15 +5655,6 @@ document.addEventListener('click', (event) => {
   if (!event.target.closest?.('#langSwitch')) setLangMenuOpen(false);
 });
 
-dom.btnLibrary.addEventListener('click', openLibrary);
-dom.btnLibraryClose.addEventListener('click', () => setLibraryOpen(false));
-dom.libraryOverlay.addEventListener('click', (event) => {
-  if (event.target === dom.libraryOverlay) setLibraryOpen(false);
-});
-dom.libraryUnlockForm.addEventListener('submit', (event) => {
-  event.preventDefault();
-  unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
-});
 
 registerFacadeEvents();
 
@@ -6032,455 +6030,6 @@ window.addEventListener('drop', async (event) => {
   const files = await collectDroppedFiles(event.dataTransfer);
   if (files.length) handleFiles(files);
 });
-
-/* ---------- project library ---------- */
-
-const LIBRARY_DB_NAME = 'holzviewer-library';
-const LIBRARY_DB_VERSION = 1;
-
-function openLibraryDb() {
-  if (state.libraryDbPromise) return state.libraryDbPromise;
-
-  state.libraryDbPromise = new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) {
-      reject(new Error('IndexedDB is unavailable'));
-      return;
-    }
-
-    const request = indexedDB.open(LIBRARY_DB_NAME, LIBRARY_DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files');
-      if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('IndexedDB error'));
-  });
-
-  return state.libraryDbPromise;
-}
-
-function idbRequest(storeName, mode, action) {
-  return openLibraryDb().then((db) => new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, mode);
-    const request = action(tx.objectStore(storeName));
-    request.onsuccess = () => resolve(request.result ?? null);
-    request.onerror = () => reject(request.error || new Error('IndexedDB request failed'));
-  }));
-}
-
-const idbGet = (storeName, key) => idbRequest(storeName, 'readonly', (store) => store.get(key));
-const idbPut = (storeName, key, value) => idbRequest(storeName, 'readwrite', (store) => store.put(value, key));
-const idbDelete = (storeName, key) => idbRequest(storeName, 'readwrite', (store) => store.delete(key));
-
-function base64ToBytes(value) {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-}
-
-function textBytes(value) {
-  return new TextEncoder().encode(value);
-}
-
-function libraryCrypto() {
-  return state.libraryManifest?.encryption || null;
-}
-
-async function deriveLibraryKey(password) {
-  const config = libraryCrypto();
-  if (!config) throw new Error('Library encryption is not configured');
-  if (!crypto?.subtle) throw new Error('Web Crypto is unavailable');
-
-  const baseKey = await crypto.subtle.importKey('raw', textBytes(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: base64ToBytes(config.salt),
-      iterations: config.iterations,
-      hash: 'SHA-256'
-    },
-    baseKey,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['decrypt']
-  );
-}
-
-async function verifyLibraryKey(key) {
-  const config = libraryCrypto();
-  if (!config?.check) return false;
-
-  const plain = await crypto.subtle.decrypt(
-    {
-      name: 'AES-GCM',
-      iv: base64ToBytes(config.check.iv),
-      additionalData: textBytes('library-check'),
-      tagLength: 128
-    },
-    key,
-    base64ToBytes(config.check.data)
-  );
-
-  return new TextDecoder().decode(plain) === 'holzviewer-check-v1';
-}
-
-function setLibraryLockError(message) {
-  dom.libraryLockError.textContent = message;
-  dom.libraryLockError.hidden = !message;
-}
-
-function setLibraryBusy(busy) {
-  state.libraryUnlocking = busy;
-  dom.libraryUnlockButton.disabled = busy;
-}
-
-function showLibraryLock() {
-  dom.libraryLock.hidden = false;
-  dom.libraryGrid.hidden = true;
-  dom.libraryEmpty.hidden = true;
-  dom.librarySubtitle.textContent = t('libraryLockedSubtitle');
-  setLibraryLockError('');
-  requestAnimationFrame(() => dom.libraryPassword.focus({ preventScroll: true }));
-}
-
-function showLibraryContent() {
-  dom.libraryLock.hidden = true;
-  dom.libraryGrid.hidden = false;
-  dom.librarySubtitle.textContent = t('librarySubtitle');
-  if (!dom.libraryGrid.childElementCount) renderLibrary(state.libraryProjects);
-}
-
-async function unlockLibrary(password, remember) {
-  if (state.libraryUnlocking || !password) return;
-
-  setLibraryBusy(true);
-  setLibraryLockError('');
-
-  try {
-    const key = await deriveLibraryKey(password);
-    if (!(await verifyLibraryKey(key))) throw new Error('Wrong password');
-
-    state.libraryKey = key;
-    state.libraryUnlocked = true;
-
-    try {
-      if (remember) await idbPut('keys', 'libraryKey', key);
-      else await idbDelete('keys', 'libraryKey');
-    } catch (error) {
-      console.warn('Could not persist the library key', error);
-    }
-
-    showLibraryContent();
-  } catch (error) {
-    console.warn('Library unlock failed', error);
-    setLibraryLockError(t('libraryWrongPassword'));
-    dom.libraryPassword.select();
-  } finally {
-    setLibraryBusy(false);
-  }
-}
-
-function setLibraryOpen(open) {
-  if (state.libraryOpen === open) return;
-  state.libraryOpen = open;
-
-  document.body.classList.toggle('library-open', open);
-  dom.libraryOverlay.setAttribute('aria-hidden', String(!open));
-
-  if (open) {
-    if (state.facadeMode) exitFacadeMode();
-    setFacadeOpen(false);
-    setLangMenuOpen(false);
-    requestAnimationFrame(() => {
-      if (state.libraryUnlocked) dom.btnLibraryClose.focus({ preventScroll: true });
-      else dom.libraryPassword.focus({ preventScroll: true });
-    });
-  } else if (dom.libraryOverlay.contains(document.activeElement)) {
-    dom.btnLibrary.focus({ preventScroll: true });
-  }
-}
-
-async function fetchLibraryManifest() {
-  if (state.libraryManifest) return state.libraryManifest;
-
-  const response = await fetch('library/projects.json', { cache: 'no-store' });
-  if (!response.ok) throw new Error('Library manifest is unavailable');
-
-  const data = await response.json();
-  state.libraryManifest = data;
-  state.libraryProjects = Array.isArray(data.projects) ? data.projects : [];
-
-  if (!data.encryption) {
-    state.libraryUnlocked = true;
-    state.libraryKey = null;
-  }
-
-  return data;
-}
-
-function renderLibrary(projects) {
-  dom.libraryGrid.replaceChildren();
-  dom.libraryEmpty.hidden = projects.length > 0;
-
-  const libraryWindow = dom.libraryOverlay.querySelector('.library-window');
-  if (libraryWindow) {
-    libraryWindow.style.maxWidth = Math.min(1120, Math.max(560, 260 + projects.length * 290)) + 'px';
-  }
-
-  for (const project of projects) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'project-card';
-    card.dataset.project = project.id || project.name;
-    card.title = project.name;
-    card.setAttribute('aria-label', project.name);
-
-    const thumb = document.createElement('span');
-    thumb.className = 'project-thumb';
-
-    const image = document.createElement('img');
-    image.src = project.thumbnail;
-    image.alt = project.name;
-    image.loading = 'lazy';
-    image.draggable = false;
-    image.addEventListener('error', () => {
-      image.style.display = 'none';
-    });
-
-    const badge = document.createElement('span');
-    badge.className = 'project-badge';
-    badge.textContent = '3D';
-
-    const status = document.createElement('span');
-    status.className = 'project-status';
-    const spinner = document.createElement('span');
-    spinner.className = 'project-spinner';
-    const statusLabel = document.createElement('span');
-    statusLabel.textContent = t('libraryLoading');
-    status.append(spinner, statusLabel);
-
-    thumb.append(image, badge, status);
-
-    const nameRow = document.createElement('span');
-    nameRow.className = 'project-name';
-    const name = document.createElement('span');
-    name.textContent = project.name;
-    const arrow = document.createElementNS(SVG_NAMESPACE, 'svg');
-    arrow.setAttribute('viewBox', '0 0 24 24');
-    arrow.setAttribute('fill', 'none');
-    arrow.setAttribute('stroke', 'currentColor');
-    arrow.setAttribute('stroke-width', '1.7');
-    arrow.setAttribute('stroke-linecap', 'round');
-    arrow.setAttribute('stroke-linejoin', 'round');
-    arrow.setAttribute('aria-hidden', 'true');
-    const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
-    arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
-    arrow.append(arrowPath);
-    nameRow.append(name, arrow);
-
-    card.append(thumb, nameRow);
-    card.addEventListener('click', () => loadLibraryProject(project, card));
-    dom.libraryGrid.append(card);
-  }
-}
-
-function libraryCacheKey(project, file) {
-  return `${project.id}|${project.version || 'v1'}|${file.path}`;
-}
-
-async function getCachedLibraryBlob(project, file) {
-  try {
-    return await idbGet('files', libraryCacheKey(project, file));
-  } catch (error) {
-    return null;
-  }
-}
-
-async function putCachedLibraryBlob(project, file, blob) {
-  try {
-    await idbPut('files', libraryCacheKey(project, file), blob);
-  } catch (error) {
-    console.warn('Could not cache a project file', error);
-  }
-}
-
-async function pruneLibraryCache(projects) {
-  try {
-    const db = await openLibraryDb();
-    const valid = new Set();
-    for (const project of projects) {
-      for (const file of project.files || []) {
-        if (file && typeof file === 'object') valid.add(libraryCacheKey(project, file));
-      }
-    }
-
-    await new Promise((resolve) => {
-      const tx = db.transaction('files', 'readwrite');
-      const store = tx.objectStore('files');
-      const request = store.openKeyCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        if (!valid.has(cursor.key)) store.delete(cursor.key);
-        cursor.continue();
-      };
-      tx.oncomplete = resolve;
-      tx.onerror = resolve;
-    });
-  } catch (error) {
-    console.warn('Could not prune the library cache', error);
-  }
-}
-
-function libraryFileMeta(file) {
-  if (typeof file === 'string') {
-    return { name: file.split('/').pop(), path: file, iv: null, encoding: 'identity' };
-  }
-  return file;
-}
-
-function libraryMimeType(name) {
-  const extension = name.split('.').pop().toLowerCase();
-  return {
-    dae: 'model/vnd.collada+xml',
-    obj: 'text/plain',
-    mtl: 'text/plain',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    png: 'image/png',
-    webp: 'image/webp',
-    tga: 'image/x-tga',
-    bmp: 'image/bmp',
-    gif: 'image/gif',
-    avif: 'image/avif'
-  }[extension] || 'application/octet-stream';
-}
-
-async function decryptLibraryFile(project, meta, blob) {
-  if (!meta.iv) {
-    return new File([blob], meta.name, { type: libraryMimeType(meta.name) });
-  }
-
-  const plain = await crypto.subtle.decrypt(
-    {
-      name: 'AES-GCM',
-      iv: base64ToBytes(meta.iv),
-      additionalData: textBytes(`${project.id}/${meta.name}`),
-      tagLength: 128
-    },
-    state.libraryKey,
-    await blob.arrayBuffer()
-  );
-
-  let result = new Blob([plain]);
-  if (meta.encoding === 'gzip') {
-    result = await new Response(result.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
-  }
-
-  return new File([result], meta.name, { type: libraryMimeType(meta.name) });
-}
-
-async function loadLibraryProject(project, card) {
-  if (state.libraryLoading) return;
-  if (!state.libraryUnlocked) {
-    showLibraryLock();
-    return;
-  }
-
-  state.libraryLoading = true;
-  card.classList.add('loading');
-  card.setAttribute('aria-busy', 'true');
-
-  const statusLabel = card.querySelector('.project-status span:last-child');
-  const metas = (Array.isArray(project.files) ? project.files : []).map(libraryFileMeta);
-
-  try {
-    if (!metas.length) throw new Error('Project has no files');
-
-    const files = [];
-    for (let i = 0; i < metas.length; i += 1) {
-      const meta = metas[i];
-      let blob = await getCachedLibraryBlob(project, meta);
-
-      if (!blob) {
-        const response = await fetch(meta.path);
-        if (!response.ok) throw new Error('Failed to fetch ' + meta.path);
-        blob = await response.blob();
-        await putCachedLibraryBlob(project, meta, blob);
-      }
-
-      statusLabel.textContent = `${t('libraryDecrypting')} ${i + 1}/${metas.length}`;
-      files.push(await decryptLibraryFile(project, meta, blob));
-    }
-
-    setLibraryOpen(false);
-    await handleFiles(files);
-  } catch (error) {
-    console.error('Project load failed', error);
-    toast(t('libraryError'), 'warn', 5000);
-  } finally {
-    state.libraryLoading = false;
-    card.classList.remove('loading');
-    card.removeAttribute('aria-busy');
-  }
-}
-
-async function openLibrary() {
-  if (state.walkMode || state.libraryLoading) return;
-
-  try {
-    if (!state.libraryManifest) await fetchLibraryManifest();
-  } catch (error) {
-    console.error('Library load failed', error);
-    toast(t('libraryError'), 'warn', 5000);
-    return;
-  }
-
-  if (state.libraryUnlocked) showLibraryContent();
-  else showLibraryLock();
-
-  if (state.rulerMode) exitRulerMode();
-  setLibraryOpen(true);
-}
-
-async function initLibrary() {
-  try {
-    const data = await fetchLibraryManifest();
-
-    if (data.encryption) {
-      let remembered = null;
-      try {
-        remembered = await idbGet('keys', 'libraryKey');
-      } catch (error) {
-        remembered = null;
-      }
-
-      if (remembered) {
-        try {
-          if (await verifyLibraryKey(remembered)) {
-            state.libraryKey = remembered;
-            state.libraryUnlocked = true;
-          } else {
-            await idbDelete('keys', 'libraryKey');
-          }
-        } catch (error) {
-          try { await idbDelete('keys', 'libraryKey'); } catch {}
-        }
-      }
-    }
-
-    pruneLibraryCache(state.libraryProjects);
-
-    if (state.libraryUnlocked) showLibraryContent();
-    else showLibraryLock();
-
-    if (!state.hasModel) setLibraryOpen(true);
-  } catch (error) {
-    console.warn('Library is unavailable', error);
-    showLibraryLock();
-    setLibraryLockError(t('libraryError'));
-    if (!state.hasModel) setLibraryOpen(true);
-  }
-}
 
 /* ---------- facade mode ---------- */
 
@@ -8463,8 +8012,6 @@ function registerFacadeEvents() {
 decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
-initLibrary();
-
 if (new URLSearchParams(location.search).has('debug')) {
   window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, trimFacadeGableProfile, adjustFacadeProfilePeak, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
@@ -8552,5 +8099,15 @@ function animate(now) {
 
   renderer.render(scene, camera);
 }
+
+const app = {
+  loadFiles: handleFiles,
+  setFacadeOpen,
+  setLangMenuOpen,
+  exitFacadeMode,
+  ruler: { exitRulerMode },
+};
+
+initLibrary(app);
 
 requestAnimationFrame(animate);
