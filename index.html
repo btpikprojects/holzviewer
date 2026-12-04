@@ -12104,7 +12104,9 @@ function applyFacadeColor(color) {
     };
     state.facadeColor = value;
     try { localStorage.setItem('daeFacadeColor', value); } catch {}
+    const panelScroll = dom.facadeGroups.scrollTop;
     rebuildFacadeRows(state.facadeRows.map((row) => row.params));
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
   } else {
     state.facadeColor = value;
     try { localStorage.setItem('daeFacadeColor', value); } catch {}
@@ -12141,7 +12143,9 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
   if (Array.isArray(nextParams.origin)) nextParams.origin[1] += delta;
 
   state.facadeRows[rowIndex] = { ...row, params: nextParams };
+  const panelScroll = dom.facadeGroups.scrollTop;
   rebuildFacadeRows(state.facadeRows.map((item) => item.params));
+  requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
   updateFacadeHud();
 }
 
