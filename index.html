@@ -5894,7 +5894,7 @@ const I18N = {
     facadeOffsetApply: 'Начать',
     facadeHintFirst: 'Кликните первую точку ряда',
     facadeHintSecond: 'Кликните вторую точку',
-    facadeHintMeta: 'Отступ {offset} мм · Esc — выйти',
+    facadeHintMeta: 'Отступ {offset} мм · Alt — выбрать лист · Esc — выйти',
     facadeNoModel: 'Сначала откройте модель',
     facadeNoHit: 'Кликните по стене',
     facadeBadRow: 'Ряд слишком короткий — кликните дальше',
@@ -5948,6 +5948,7 @@ const I18N = {
         title: 'Фасад',
         items: [
           { keys: ['Фасад'], text: 'выбрать лист и указать две точки ряда' },
+          { keys: ['Alt', 'Клик'], text: 'выбрать установленный лист в 3D' },
           { keys: ['1,035 м'], text: 'шаг листов по ряду' },
           { keys: ['Esc'], text: 'выйти из установки' },
         ],
@@ -6031,7 +6032,7 @@ const I18N = {
     facadeOffsetApply: 'Starten',
     facadeHintFirst: 'Ersten Punkt der Reihe klicken',
     facadeHintSecond: 'Zweiten Punkt klicken',
-    facadeHintMeta: 'Abstand {offset} mm · Esc — beenden',
+    facadeHintMeta: 'Abstand {offset} mm · Alt — Blech wählen · Esc — beenden',
     facadeNoModel: 'Zuerst ein Modell öffnen',
     facadeNoHit: 'Auf die Wand klicken',
     facadeBadRow: 'Reihe zu kurz — weiter klicken',
@@ -6085,6 +6086,7 @@ const I18N = {
         title: 'Fassade',
         items: [
           { keys: ['Fassade'], text: 'Blech wählen und zwei Punkte der Reihe setzen' },
+          { keys: ['Alt', 'Klick'], text: 'montiertes Blech in 3D auswählen' },
           { keys: ['1,035 m'], text: 'Abstand der Bleche' },
           { keys: ['Esc'], text: 'Montage beenden' },
         ],
@@ -6168,7 +6170,7 @@ const I18N = {
     facadeOffsetApply: 'Start',
     facadeHintFirst: 'Click the first point of the row',
     facadeHintSecond: 'Click the second point',
-    facadeHintMeta: 'Offset {offset} mm · Esc — exit',
+    facadeHintMeta: 'Offset {offset} mm · Alt — select sheet · Esc — exit',
     facadeNoModel: 'Open a model first',
     facadeNoHit: 'Click on a wall',
     facadeBadRow: 'Row is too short — click farther',
@@ -6222,6 +6224,7 @@ const I18N = {
         title: 'Facade',
         items: [
           { keys: ['Facade'], text: 'pick a sheet and set two row points' },
+          { keys: ['Alt', 'Click'], text: 'select a placed sheet in 3D' },
           { keys: ['1.035 m'], text: 'sheet step along the row' },
           { keys: ['Esc'], text: 'exit placement' },
         ],
@@ -10221,7 +10224,7 @@ window.addEventListener('pointerup', (event) => {
   if (press.moved || performance.now() - press.time > 900) return;
 
   if (state.facadeMode) {
-    handleFacadeClick(event.clientX, event.clientY);
+    handleFacadeClick(event.clientX, event.clientY, { altKey: event.altKey });
     return;
   }
 
@@ -11593,6 +11596,12 @@ function selectFacadeSheet(sheet) {
   buildFacadeSheetOutline(sheet);
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(true);
+
+  requestAnimationFrame(() => {
+    dom.facadeGroups
+      .querySelector('.facade-sheet-item.is-selected')
+      ?.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 function clearFacadeSelection() {
@@ -11873,15 +11882,24 @@ function exitFacadeMode() {
   updateFacadeHud();
 }
 
-function handleFacadeClick(clientX, clientY) {
-  const existingSheet = pickFacadeSheetAt(clientX, clientY);
-  if (existingSheet) {
-    selectFacadeSheet(existingSheet);
-    return;
+function handleFacadeClick(clientX, clientY, options = {}) {
+  const preferSheet = Boolean(options.altKey);
+
+  if (preferSheet) {
+    const existingSheet = pickFacadeSheetAt(clientX, clientY);
+    if (existingSheet) {
+      selectFacadeSheet(existingSheet);
+      return;
+    }
   }
 
   const hit = pickFacadePoint(clientX, clientY);
   if (!hit) {
+    const existingSheet = pickFacadeSheetAt(clientX, clientY);
+    if (existingSheet) {
+      selectFacadeSheet(existingSheet);
+      return;
+    }
     toast(t('facadeNoHit'), 'info', 2200);
     return;
   }
