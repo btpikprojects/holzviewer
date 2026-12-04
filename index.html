@@ -11681,6 +11681,18 @@ function buildFacadePurlinProfile(origin, axisX, length, bottomY, margin = 2.5) 
   }));
 }
 
+function facadeProfileEnvelope(profile, halfWindow = 1.5) {
+  if (!profile?.length) return null;
+
+  return profile.map((point) => {
+    let maxY = -Infinity;
+    for (const other of profile) {
+      if (Math.abs(other.t - point.t) <= halfWindow) maxY = Math.max(maxY, other.y);
+    }
+    return { t: point.t, y: maxY };
+  });
+}
+
 function fitFacadeProfileLine(points) {
   if (points.length < 2) return null;
   let sumT = 0;
@@ -11801,34 +11813,36 @@ function combineFacadeGableProfiles(wallProfile, purlinProfile) {
   ];
 }
 
-function adjustFacadeProfilePeak(profile, leftOffset, width) {
-  if (profile?.length !== 3) return profile;
+function computeFacadePeakWarp(profile, leftOffset, width, baseWidth) {
+  if (profile?.length !== 3) return null;
 
   const peak = profile[1];
-  if (peak.t <= leftOffset || peak.t >= leftOffset + width) return profile;
+  const localPeak = peak.t - leftOffset;
+  if (localPeak <= 0 || localPeak >= width) return null;
 
   const topXs = state.facadeTopXs || [];
-  if (!topXs.length) return profile;
+  if (!topXs.length) return null;
 
-  const localPeak = peak.t - leftOffset;
+  const targetX = (localPeak / Math.max(width, 1e-6)) * baseWidth;
   let nearest = null;
   let nearestDistance = Infinity;
   for (const x of topXs) {
-    if (x < 0 || x > width) continue;
-    const distance = Math.abs(x - localPeak);
+    if (x < 0 || x > baseWidth) continue;
+    const distance = Math.abs(x - targetX);
     if (distance < nearestDistance) {
       nearestDistance = distance;
       nearest = x;
     }
   }
 
-  if (nearest === null || nearestDistance > 0.12) return profile;
+  if (nearest === null || nearestDistance > 0.12) return null;
+  if (nearestDistance < 1e-5) return null;
 
-  return [
-    profile[0],
-    { t: leftOffset + nearest, y: peak.y },
-    profile[2],
-  ];
+  return {
+    x: nearest,
+    delta: targetX - nearest,
+    radius: 0.16,
+  };
 }
 
 function facadePurlinProfileHeight(profile, t) {
@@ -12422,44 +12436,70 @@ function buildFacadeRow(params) {
     ? params.length
     : (params.count - 1) * params.effectiveWidth + params.width;
 
-  const purlinAxis = state.facadePurlinAxis;
-  const parallelToPurlins = Boolean(purlinAxis) && Math.abs(axisX.dot(purlinAxis)) > 0.8;
-
   const wallProfileRaw = buildFacadeWallTopProfile(origin, axisX, rowLength, params.bottomY);
-  const wallProfile = sharpenFacadePurlinProfile(wallProfileRaw);
   const wideWallRaw = buildFacadeWallTopProfile(origin, axisX, rowLength, params.bottomY, 12);
-  const wideWall = trimFacadeGableProfile(sharpenFacadePurlinProfile(wideWallRaw));
-  const wideWallIsGable = wideWall?.length === 3
-    && wideWall[1].y > Math.max(wideWall[0].y, wideWall[2].y) + 0.3;
+  const wideWallEnvelope = facadeProfileEnvelope(wideWallRaw);
+  const wideWallGable = trimFacadeGableProfile(wideWallEnvelope);
+  const wideWallIsGable = wideWallGable?.length === 3
+    && wideWallGable[1].y > Math.max(wideWallGable[0].y, wideWallGable[2].y) + 0.3;
 
   const purlinProfileRaw = buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY);
   const purlinProfile = sharpenFacadePurlinProfile(purlinProfileRaw);
+  const widePurlinRaw = buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY, 12);
+  const widePurlinEnvelope = facadeProfileEnvelope(widePurlinRaw);
+  const widePurlinGable = trimFacadeGableProfile(widePurlinEnvelope);
+  const widePurlinIsGable = widePurlinGable?.length === 3
+    && widePurlinGable[1].y > Math.max(widePurlinGable[0].y, widePurlinGable[2].y) + 0.3;
+  const widePurlin = sharpenFacadePurlinProfile(widePurlinRaw);
 
   let cutProfile = null;
   let cutPlane = null;
 
-  if (parallelToPurlins) {
-    const purlinValues = (purlinProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
-    if (purlinValues.length) {
-      cutPlane = { flatY: purlinValues[Math.floor(purlinValues.length * 0.85)] };
-    } else {
-      const values = (wallProfileRaw || []).map((point) => point.y).sort((a, b) => a - b);
-      if (values.length) cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
-    }
-  } else if (wideWallIsGable) {
-    const widePurlin = sharpenFacadePurlinProfile(
-      buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY, 12),
-    );
+  if (wideWallIsGable) {
     const localPeak = (purlinProfile || []).reduce((max, point) => Math.max(max, point.y), -Infinity);
     const widePeak = (widePurlin || []).reduce((max, point) => Math.max(max, point.y), -Infinity);
     const gablePurlin = localPeak > widePeak ? purlinProfile : widePurlin;
-    cutProfile = combineFacadeGableProfiles(wideWall, gablePurlin);
-  } else if (wideWall?.length) {
-    cutProfile = wideWall;
-  } else if (wallProfile?.length) {
-    cutProfile = wallProfile;
-  } else if (purlinProfile?.length) {
-    cutProfile = purlinProfile;
+    cutProfile = combineFacadeGableProfiles(wideWallGable, gablePurlin);
+  } else if (widePurlinIsGable) {
+    cutProfile = widePurlin?.length === 3 ? widePurlin : widePurlinGable;
+  } else {
+    const inRow = (profile) => (profile || []).filter((point) => point.t >= -0.25 && point.t <= rowLength + 0.25);
+    const envelopeRange = (profile) => {
+      if (!profile?.length) return 0;
+      let min = Infinity;
+      let max = -Infinity;
+      for (const point of profile) {
+        min = Math.min(min, point.y);
+        max = Math.max(max, point.y);
+      }
+      return max - min;
+    };
+
+    const purlinInRow = inRow(widePurlinRaw);
+    const wallInRow = inRow(wideWallRaw);
+    const purlinEnvelope = facadeProfileEnvelope(purlinInRow.length ? purlinInRow : widePurlinRaw);
+    const wallEnvelope = facadeProfileEnvelope(wallInRow.length ? wallInRow : wideWallRaw);
+    const purlinVariation = envelopeRange(purlinEnvelope);
+    const wallVariation = envelopeRange(wallEnvelope);
+
+    if (purlinVariation > 0.08) {
+      cutProfile = purlinEnvelope;
+    } else if (wallVariation > 0.08) {
+      cutProfile = wallEnvelope;
+    } else {
+      const purlinValues = (purlinEnvelope || widePurlinRaw || purlinProfileRaw || [])
+        .map((point) => point.y)
+        .sort((a, b) => a - b);
+      const wallValues = (wallEnvelope || wideWallRaw || wallProfileRaw || [])
+        .map((point) => point.y)
+        .sort((a, b) => a - b);
+
+      if (purlinValues.length) {
+        cutPlane = { flatY: purlinValues[Math.floor(purlinValues.length * 0.85)] };
+      } else if (wallValues.length) {
+        cutPlane = { flatY: wallValues[Math.floor(wallValues.length * 0.85)] };
+      }
+    }
   }
 
   if (!cutPlane && !cutProfile) {
@@ -12503,22 +12543,30 @@ function buildFacadeRow(params) {
       origin.z + axisX.z * rightOffset,
     );
 
-    const sheetProfile = adjustFacadeProfilePeak(purlinContext.profile, leftOffset, params.width);
-    const sheetContext = sheetProfile === purlinContext.profile
-      ? purlinContext
-      : { ...purlinContext, profile: sheetProfile };
-    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, params.bottomY, axisZ, bounds, sheetContext);
-    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds, sheetContext);
+    const peakWarp = computeFacadePeakWarp(purlinContext.profile, leftOffset, params.width, baseWidth);
+    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, params.bottomY, axisZ, bounds, purlinContext);
+    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds, purlinContext);
     if (topLeft === null || topRight === null) continue;
 
     const geometry = base.clone();
     const position = geometry.attributes.position;
 
     for (let vertex = 0; vertex < position.count; vertex++) {
-      const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
+      let localX = position.getX(vertex);
       const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
+
+      if (peakWarp) {
+        const distance = Math.abs(localX - peakWarp.x);
+        if (distance < peakWarp.radius) {
+          const weight = Math.cos((distance / peakWarp.radius) * Math.PI / 2) ** 2;
+          localX += peakWarp.delta * weight * y;
+          position.setX(vertex, localX);
+        }
+      }
+
+      const x = THREE.MathUtils.clamp(localX / baseWidth, 0, 1);
       const t = leftOffset + x * params.width;
-      const purlinTop = facadePurlinTopForT(sheetContext, t);
+      const purlinTop = facadePurlinTopForT(purlinContext, t);
       const topY = purlinTop !== null
         ? purlinTop
         : topLeft + (topRight - topLeft) * x;
@@ -12541,7 +12589,7 @@ function buildFacadeRow(params) {
     let highLocalX = 0;
 
     const considerTopAt = (localX) => {
-      const purlinTop = facadePurlinTopForT(sheetContext, leftOffset + localX);
+      const purlinTop = facadePurlinTopForT(purlinContext, leftOffset + localX);
       const top = purlinTop !== null
         ? purlinTop
         : topLeft + (topRight - topLeft) * (localX / Math.max(params.width, 1e-6));
@@ -12553,8 +12601,8 @@ function buildFacadeRow(params) {
 
     considerTopAt(0);
     considerTopAt(visibleWidth);
-    if (sheetContext?.profile?.length) {
-      for (const point of sheetContext.profile) {
+    if (purlinContext?.profile?.length) {
+      for (const point of purlinContext.profile) {
         if (point.t > visibleStartT && point.t < visibleEndT) {
           considerTopAt(point.t - leftOffset);
         }
@@ -13191,7 +13239,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, adjustFacadeProfilePeak, refreshFacadeSheets, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, sharpenFacadePurlinProfile, facadeProfileEnvelope, fitFacadeProfileLine, computeFacadePeakWarp, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
 
 function animate(now) {
