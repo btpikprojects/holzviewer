@@ -7370,7 +7370,11 @@ function finalizeCustomOrbit() {
   state.customOrbit = null;
 
   const forward = ORBIT_FORWARD.clone().applyQuaternion(camera.quaternion).normalize();
-  const distance = Math.max(targetDistance || state.radius * 0.8, state.radius * 0.2);
+  const fallbackDistance = camera.position.distanceTo(controls.target);
+  const distance = Math.max(
+    Number.isFinite(targetDistance) && targetDistance > 0 ? targetDistance : fallbackDistance,
+    0.001,
+  );
   controls.target.copy(camera.position).addScaledVector(forward, distance);
   state.zoomTargetDistance = null;
 }
@@ -11159,8 +11163,21 @@ function buildFacadePurlinProfile(origin, axisX, length, bottomY) {
 
 function facadePurlinProfileHeight(profile, t) {
   if (!profile?.length) return null;
-  if (t <= profile[0].t) return profile[0].y;
-  if (t >= profile[profile.length - 1].t) return profile[profile.length - 1].y;
+
+  if (t <= profile[0].t) {
+    if (profile.length < 2) return profile[0].y;
+    const next = profile[1];
+    const slope = (next.y - profile[0].y) / Math.max(next.t - profile[0].t, 1e-6);
+    return profile[0].y + slope * (t - profile[0].t);
+  }
+
+  if (t >= profile[profile.length - 1].t) {
+    if (profile.length < 2) return profile[profile.length - 1].y;
+    const previous = profile[profile.length - 2];
+    const last = profile[profile.length - 1];
+    const slope = (last.y - previous.y) / Math.max(last.t - previous.t, 1e-6);
+    return last.y + slope * (t - last.t);
+  }
 
   for (let index = 1; index < profile.length; index += 1) {
     const previous = profile[index - 1];
