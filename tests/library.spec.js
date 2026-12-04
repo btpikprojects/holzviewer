@@ -20,6 +20,10 @@ test('v3 library hides metadata until unlock and decrypts thumbnails', async ({ 
   await page.locator('#btnLibraryLock').click();
   await expect(page.locator('#libraryLock')).toBeVisible();
   await expect(page.locator('.project-card')).toHaveCount(0);
+  await expect(page.locator('#libraryPassword')).toHaveValue('');
+  await expect(page.locator('#libraryRemember')).not.toBeChecked();
+  await page.locator('#libraryUnlockButton').click();
+  await expect(page.locator('#libraryGrid')).toBeHidden();
 });
 
 test('v3 library project loads the model', async ({ page }) => {
@@ -30,5 +34,5 @@ test('v3 library project loads the model', async ({ page }) => {
   await expect(page.locator('.project-card')).toHaveCount(2, { timeout: 30000 });
   await page.locator('.project-card').first().click();
   await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 150000 });
-  await expect(page.locator('#fileName')).toHaveText('SEMA3D000.dae');
+  await expect(page.locator('#fileName')).toContainText('.dae');
 });

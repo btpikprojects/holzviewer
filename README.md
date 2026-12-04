@@ -44,7 +44,7 @@ The library uses:
 - encrypted thumbnails (`thumb.bin`)
 - opaque public paths (`library/p-<hash>/NNN.bin`)
 - IndexedDB cache keyed by `version|path|iv`; stale cache entries are retried from the network
-- a `Lock` button that clears the in-memory key, decrypted object URLs and remembered key
+- a `Lock` button that clears the in-memory key, decrypted thumbnail object URLs, password field and remembered key
 
 `library/projects.json` contains only KDF parameters and the catalog pointer. Before unlock the UI shows only the lock form.
 

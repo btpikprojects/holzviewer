@@ -30,7 +30,7 @@ export async function decryptCatalogWithKey(manifest, key) {
 }
 
 export async function decryptThumbnail(key, project) {
-  const response = await fetch(project.thumbnail.path, { cache: 'force-cache' });
+  const response = await fetch(project.thumbnail.path, { cache: 'no-store' });
   if (!response.ok) throw new Error('Thumbnail is unavailable');
   const data = await response.arrayBuffer();
   const plain = await decryptBytes(key, project.thumbnail.iv, data, `${project.id}/thumbnail`);

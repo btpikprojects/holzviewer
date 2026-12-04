@@ -1,7 +1,8 @@
 import { FILES, idbClear, idbDelete, idbGet, idbPut, openDb } from '../security/idb.js';
 
 export function cacheKey(project, file) {
-  return `${project.version || 'v1'}|${file.path}|${file.iv || 'none'}`;
+  const meta = typeof file === 'string' ? { path: file, iv: null } : file;
+  return `${project.version || 'v1'}|${meta.path}|${meta.iv || 'none'}`;
 }
 
 export async function getCachedBlob(project, file) {

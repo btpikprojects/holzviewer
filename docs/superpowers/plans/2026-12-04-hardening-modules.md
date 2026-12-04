@@ -546,7 +546,7 @@ git commit -m "refactor: extract walk mode"
 **Files:**
 - Create: `src/viewer/facade/profiles.js`, `src/viewer/facade/rows.js`, `src/viewer/facade/panel.js`, `src/viewer/facade/colors.js`, `src/viewer/facade/library.js`, `src/viewer/facade/mode.js`
 - Modify: `src/main.js`
-- Test: `tests/smoke.spec.js` plus a manual facade smoke on Obertraubling.
+- Test: `tests/smoke.spec.js` plus a manual facade smoke on project-a.
 
 **Interfaces:**
 - `profiles.js` → `initFacadeProfiles(app)` → `app.facadeProfiles = { prepareFacadeTargets, computeFacadePurlinAxis, facadeRaycast, facadeElementForHit, pickFacadePoint, findFacadeConcreteY, collectFacadeTopSamples, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadePurlinProfile, facadeProfileEnvelope, fitFacadeProfileLine, sharpenFacadePurlinProfile, trimFacadeGableProfile, combineFacadeGableProfiles, adjustFacadeProfilePeak, facadePurlinProfileHeight, facadePurlinPlaneHeight, facadePurlinTopForT, facadePurlinTopAt, facadeTopAt }`.
@@ -572,7 +572,7 @@ Keep the 3D preview renderer, offset dialog and Alt-click behavior.
 
 Run: `npm run test:e2e -- tests/smoke.spec.js`
 
-Then load Obertraubling, place a row, change offset/color, undo. Expected: behavior matches current app.
+Then load project-a, place a row, change offset/color, undo. Expected: behavior matches current app.
 
 - [ ] **Step 5: Commit**
 
@@ -742,7 +742,7 @@ import { deriveKey, encryptJson, decryptJson } from '../../src/security/crypto.j
 test('catalog round-trips', async () => {
   const config = { salt: 'AAAA', iterations: 1000 };
   const key = await deriveKey('pw', config);
-  const payload = { projects: [{ name: 'Buseck' }] };
+  const payload = { projects: [{ name: 'project-b' }] };
   const { iv, data } = await encryptJson(key, payload, 'library-catalog-v3');
   assert.deepEqual(await decryptJson(key, iv, data, 'library-catalog-v3'), payload);
 });
@@ -842,7 +842,7 @@ git commit -m "feat: encrypt library catalog and thumbnails, add lock flow"
 - Modify: `.gitignore`
 
 **Interfaces:**
-- `migrate-library.mjs` reads `LIBRARY_OLD_PASSWORD`, `LIBRARY_NEW_PASSWORD`, `LIBRARY_ROOT` (default `library`), logs no secrets, writes v3 files atomically.
+- `migrate-library.mjs` reads `LIBRARY_OLD_PASSWORD`, `LIBRARY_NEW_PASSWORD`, `LIBRARY_ROOT` (default `library`), logs no secrets, writes a backup first and replaces the manifest last.
 - `rekey-library.mjs` reads the v3 catalog, decrypts with old key, re-encrypts all files/catalog with new key.
 - Both scripts use the same `crypto` primitives as the browser, but Node `webcrypto`.
 
@@ -856,7 +856,7 @@ Create a tiny v2 fixture with one project, one text file, one thumbnail. Run the
 
 - [ ] **Step 2: Implement the migration**
 
-Re-encrypt every `.bin` with new IVs and the same/new key, re-encrypt thumbnails, build catalog, write atomically, remove old `thumb.jpg` and old directories. Path mapping:
+Re-encrypt every `.bin` with new IVs and the same/new key, re-encrypt thumbnails, build catalog, write the manifest last after a backup, remove old `thumb.jpg` and old directories. Path mapping:
 - project dir: `p-` + first 8 hex of SHA-256(project.id)
 - file basename: `NNN.bin` in file order
 - thumbnail: `thumb.jpg.bin`
@@ -882,8 +882,8 @@ Expected: v3 `library/projects.json`, `library/catalog.bin`, opaque dirs; no `th
 Run:
 
 ```powershell
-Select-String -Path library\projects.json -Pattern 'obertraubling|buseck|name|thumbnail|files'
-Get-ChildItem library -Recurse | Where-Object { $_.Name -match 'obertraubling|buseck|thumb\.jpg$' }
+Select-String -Path library\projects.json -Pattern 'project-a|project-b|name|thumbnail|files'
+Get-ChildItem library -Recurse | Where-Object { $_.Name -match 'project-a|project-b|thumb\.jpg$' }
 ```
 
 Expected: no matches. Keep `library/elements/*` as-is (generic).
@@ -958,7 +958,7 @@ git commit -m "docs: add setup, security notes and CI"
 Document:
 - create a backup bundle: `git bundle create ../holzviewer-backup.bundle --all`
 - install `git-filter-repo`
-- remove `library/*/thumb.jpg`, old `projects.json` history and any old `obertraubling`/`buseck` paths
+- remove `library/*/thumb.jpg`, old `projects.json` history and any old `project-a`/`project-b` paths
 - force-push only after the owner confirms
 - invalidate all clones/forks; rotate the password anyway.
 
