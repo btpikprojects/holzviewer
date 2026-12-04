@@ -4017,8 +4017,11 @@ const hoverFaceMaterial = new THREE.MeshBasicMaterial({
   transparent: true,
   opacity: 0.3,
   side: THREE.DoubleSide,
-  depthTest: false,
+  depthTest: true,
   depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1,
 });
 
 const hoverFaceOutlineMaterial = new THREE.LineBasicMaterial({
