@@ -12219,16 +12219,27 @@ function buildFacadeRow(params) {
 
   const purlinAxis = state.facadePurlinAxis;
   const parallelToPurlins = Boolean(purlinAxis) && Math.abs(axisX.dot(purlinAxis)) > 0.8;
+  const purlinProfile = buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY);
   const parallelPlane = parallelToPurlins
     ? buildFacadePurlinPlane(origin, axisX, rowLength, params.bottomY)
     : null;
+
+  let profileMin = Infinity;
+  let profileMax = -Infinity;
+  for (const point of purlinProfile || []) {
+    profileMin = Math.min(profileMin, point.y);
+    profileMax = Math.max(profileMax, point.y);
+  }
+  const profileVariation = Number.isFinite(profileMin) && Number.isFinite(profileMax)
+    ? profileMax - profileMin
+    : 0;
+  const useFlatPlane = Boolean(parallelPlane) && profileVariation < 0.03;
+
   const purlinContext = {
     origin: origin.clone(),
     axisX: axisX.clone(),
-    plane: parallelPlane,
-    profile: parallelPlane
-      ? null
-      : buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY),
+    plane: useFlatPlane ? parallelPlane : null,
+    profile: useFlatPlane ? null : purlinProfile,
   };
 
   const rowMaterial = state.facadeMaterial
