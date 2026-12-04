@@ -4625,6 +4625,14 @@ function disposeObject(root) {
 }
 
 function clearModel() {
+  for (const batch of state.batches) {
+    const material = batch.material;
+    batch.removeFromParent();
+    batch.dispose();
+    material?.dispose?.();
+  }
+  state.batches = [];
+
   while (modelHolder.children.length) {
     disposeObject(modelHolder.children[0]);
   }
