@@ -4799,28 +4799,23 @@ function makeRulerHeightResult(edge, mesh) {
   if (mesh.userData?.facadeSheet) {
     const sheet = mesh.userData.facadeSheet;
     const box = new THREE.Box3().setFromObject(mesh);
-    const x = (edge.a.x + edge.b.x) / 2;
-    const z = (edge.a.z + edge.b.z) / 2;
-    let topY = box.max.y;
-    let bottomY = box.min.y;
-
-    if (Number.isFinite(sheet.topLeft) && Number.isFinite(sheet.topRight)) {
-      const along = (x - sheet.origin.x) * sheet.axisX.x
-        + (z - sheet.origin.z) * sheet.axisX.z;
-      const localX = THREE.MathUtils.clamp(along - sheet.leftOffset, 0, sheet.width);
-      const factor = localX / Math.max(sheet.width, 1e-6);
-      topY = sheet.topLeft + (sheet.topRight - sheet.topLeft) * factor;
-    }
-    if (Number.isFinite(sheet.bottomY)) bottomY = sheet.bottomY;
+    const localX = Number.isFinite(sheet.highLocalX)
+      ? sheet.highLocalX
+      : (sheet.topRight >= sheet.topLeft ? sheet.width : 0);
+    const x = sheet.origin.x + sheet.axisX.x * (sheet.leftOffset + localX);
+    const z = sheet.origin.z + sheet.axisX.z * (sheet.leftOffset + localX);
+    const topY = Number.isFinite(sheet.visibleTop)
+      ? sheet.visibleTop
+      : Math.max(sheet.topLeft, sheet.topRight);
+    const bottomY = Number.isFinite(sheet.bottomY) ? sheet.bottomY : box.min.y;
+    const top = new THREE.Vector3(x, topY, z);
+    const bottom = new THREE.Vector3(x, bottomY, z);
 
     return {
       type: 'height',
-      a: edge.a.clone(),
-      b: edge.b.clone(),
-      dims: [{
-        top: new THREE.Vector3(x, topY, z),
-        bottom: new THREE.Vector3(x, bottomY, z),
-      }],
+      a: bottom.clone(),
+      b: top.clone(),
+      dims: [{ top, bottom }],
     };
   }
 
@@ -7998,6 +7993,16 @@ function formatBeamSize(metrics) {
 function formatBeamLength(meters) {
   if (meters >= 1) {
     return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(meters)} ${t('rulerUnitM')}`;
+  }
+  if (meters >= 0.01) {
+    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(meters * 100)} ${t('rulerUnitCm')}`;
+  }
+  return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(meters * 1000)} ${t('rulerUnitMm')}`;
+}
+
+function formatFacadeSheetLength(meters) {
+  if (meters >= 1) {
+    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(meters)} ${t('rulerUnitM')}`;
   }
   if (meters >= 0.01) {
     return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(meters * 100)} ${t('rulerUnitCm')}`;
@@ -11392,7 +11397,7 @@ function renderFacadeSheetPanel(openPanel = false) {
 
       const length = document.createElement('span');
       length.className = 'facade-sheet-length';
-      length.textContent = formatBeamLength(sheet.length);
+      length.textContent = formatFacadeSheetLength(sheet.length);
 
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
@@ -11589,10 +11594,18 @@ function buildFacadeRow(params) {
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
+    const clipped = remaining < params.width - 0.001 && index === params.count - 1;
+    const visibleWidth = clipped
+      ? Math.max(0, Math.min(params.width, remaining))
+      : params.width;
+    const visibleRightTop = topLeft + (topRight - topLeft) * (visibleWidth / Math.max(params.width, 1e-6));
+    const visibleTop = Math.max(topLeft, visibleRightTop);
+    const highLocalX = visibleRightTop >= topLeft ? visibleWidth : 0;
+
     let material = state.facadeMaterial;
     let ownsMaterial = false;
 
-    if (remaining < params.width - 0.001 && index === params.count - 1) {
+    if (clipped) {
       material = state.facadeMaterial.clone();
       material.clippingPlanes = [
         new THREE.Plane().setFromNormalAndCoplanarPoint(
@@ -11610,10 +11623,13 @@ function buildFacadeRow(params) {
     mesh.userData.ownsFacadeMaterial = ownsMaterial;
     mesh.userData.facadeSheet = {
       mesh,
-      length: (heightLeft + heightRight) / 2,
+      length: Math.max(0, visibleTop - params.bottomY),
       bottomY: params.bottomY,
       topLeft,
       topRight,
+      visibleTop,
+      highLocalX,
+      visibleWidth,
       origin: origin.clone(),
       axisX: axisX.clone(),
       leftOffset,
@@ -12187,7 +12203,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
 
 function animate(now) {
