@@ -2,7 +2,14 @@ import { test, expect } from '@playwright/test';
 
 test('baseline app boots and opens a local OBJ', async ({ page }) => {
   const errors = [];
+  const external = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (!['http://127.0.0.1:8123', 'http://localhost:8123'].includes(url.origin)) {
+      external.push(request.url());
+    }
+  });
 
   await page.goto('/');
   await expect(page.locator('#libraryOverlay')).toBeVisible();
@@ -13,4 +20,5 @@ test('baseline app boots and opens a local OBJ', async ({ page }) => {
   await expect(page.locator('#elementsCount')).toHaveText('1');
 
   expect(errors).toEqual([]);
+  expect(external).toEqual([]);
 });
