@@ -4797,16 +4797,29 @@ function findRulerBeamTop(mesh, point, radius) {
 
 function makeRulerHeightResult(edge, mesh) {
   if (mesh.userData?.facadeSheet) {
+    const sheet = mesh.userData.facadeSheet;
     const box = new THREE.Box3().setFromObject(mesh);
     const x = (edge.a.x + edge.b.x) / 2;
     const z = (edge.a.z + edge.b.z) / 2;
+    let topY = box.max.y;
+    let bottomY = box.min.y;
+
+    if (Number.isFinite(sheet.topLeft) && Number.isFinite(sheet.topRight)) {
+      const along = (x - sheet.origin.x) * sheet.axisX.x
+        + (z - sheet.origin.z) * sheet.axisX.z;
+      const localX = THREE.MathUtils.clamp(along - sheet.leftOffset, 0, sheet.width);
+      const factor = localX / Math.max(sheet.width, 1e-6);
+      topY = sheet.topLeft + (sheet.topRight - sheet.topLeft) * factor;
+    }
+    if (Number.isFinite(sheet.bottomY)) bottomY = sheet.bottomY;
+
     return {
       type: 'height',
       a: edge.a.clone(),
       b: edge.b.clone(),
       dims: [{
-        top: new THREE.Vector3(x, box.max.y, z),
-        bottom: new THREE.Vector3(x, box.min.y, z),
+        top: new THREE.Vector3(x, topY, z),
+        bottom: new THREE.Vector3(x, bottomY, z),
       }],
     };
   }
@@ -11598,6 +11611,13 @@ function buildFacadeRow(params) {
     mesh.userData.facadeSheet = {
       mesh,
       length: (heightLeft + heightRight) / 2,
+      bottomY: params.bottomY,
+      topLeft,
+      topRight,
+      origin: origin.clone(),
+      axisX: axisX.clone(),
+      leftOffset,
+      width: params.width,
     };
     group.add(mesh);
   }
@@ -12167,7 +12187,7 @@ applyLanguage();
 initLibrary();
 
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, buildFacadeRow, makeRulerHeightResult, THREE };
 }
 
 function animate(now) {
