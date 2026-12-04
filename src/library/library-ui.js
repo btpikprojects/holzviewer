@@ -230,6 +230,7 @@ function setLibraryOpen(open) {
 }
 
 async function lockLibrary() {
+  if (state.libraryLoading) return;
   state.libraryKey = null;
   state.libraryCatalog = null;
   state.libraryProjects = [];
