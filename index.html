@@ -2105,15 +2105,52 @@
     place-items: center;
     aspect-ratio: 16 / 9;
     background:
+      radial-gradient(52% 64% at 50% 47%, rgba(122, 163, 216, .12), transparent 72%),
+      repeating-linear-gradient(0deg, rgba(255, 255, 255, .026) 0 1px, transparent 1px 19px),
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, .026) 0 1px, transparent 1px 19px),
       radial-gradient(120% 110% at 50% 15%, rgba(94, 113, 145, .26), transparent 62%),
       linear-gradient(135deg, #111820, #0a0f14);
     overflow: hidden;
+  }
+
+  .facade-card-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .045), transparent 32%, rgba(4, 7, 11, .16));
+  }
+
+  .facade-card-preview img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 
   .facade-card-preview svg {
     width: 72%;
     height: 72%;
     overflow: visible;
+  }
+
+  .facade-preview-loading {
+    width: 24px;
+    height: 24px;
+    border: 2px solid rgba(255, 255, 255, .12);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    opacity: .7;
+    animation: spin .8s linear infinite;
+  }
+
+  .facade-preview-fallback {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
   }
 
   .facade-card-name {
@@ -11675,6 +11712,190 @@ async function loadFacadeElements() {
   renderFacadeElements();
 }
 
+const facadePreviewCache = new Map();
+const facadePreviewPending = new Map();
+let facadePreviewQueue = Promise.resolve();
+
+function showFacadePreviewImage(host, url) {
+  host.replaceChildren();
+  const image = new Image();
+  image.alt = '';
+  image.decoding = 'async';
+  image.src = url;
+  host.append(image);
+}
+
+function facadePreviewFallbackSvg() {
+  return `
+    <svg viewBox="0 0 120 70" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="facadePreviewMetal" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#dfe9f4"/>
+          <stop offset="1" stop-color="#8498ab"/>
+        </linearGradient>
+      </defs>
+      <path d="M8 45 14 36h10l6 9h8l6-9h10l6 9h8l6-9h10l6 9h12v7H8Z" fill="url(#facadePreviewMetal)" opacity=".86"/>
+      <path d="M8 45 14 36h10l6 9h8l6-9h10l6 9h8l6-9h10l6 9h12" stroke="#d3e7ff" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M8 52h96" stroke="#52677b" stroke-width="1" opacity=".55"/>
+    </svg>`;
+}
+
+function showFacadePreviewFallback(host) {
+  host.innerHTML = `<span class="facade-preview-fallback">${facadePreviewFallbackSvg()}</span>`;
+}
+
+async function renderFacadePreview(element) {
+  if (!element?.obj) throw new Error('Facade element has no preview source');
+
+  const response = await fetch(element.obj, { cache: 'force-cache' });
+  if (!response.ok) throw new Error(`Facade preview is unavailable: ${response.status}`);
+
+  const object = new OBJLoader().parse(await response.text());
+  let source = null;
+  object.traverse((child) => {
+    if (!source && child.isMesh && child.geometry) source = child;
+  });
+  if (!source) throw new Error('Facade element has no mesh');
+
+  source.updateMatrixWorld(true);
+  const geometry = source.geometry.clone();
+  geometry.applyMatrix4(source.matrixWorld);
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
+
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  geometry.translate(-center.x, -center.y, -center.z);
+
+  const stripHeight = 0.2;
+  const heightScale = stripHeight / Math.max(size.y, 1e-5);
+  const depthScale = THREE.MathUtils.clamp(0.1 / Math.max(size.z, 1e-5), 1.2, 3.6);
+  geometry.scale(1, heightScale, depthScale);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  let edges = null;
+  let edgeMaterial = null;
+  let material = null;
+  let envMap = null;
+  let pmrem = null;
+  let room = null;
+  let url = null;
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'low-power',
+  });
+
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(720, 405, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.setClearColor(0x000000, 0);
+
+    const previewScene = new THREE.Scene();
+    room = new RoomEnvironment();
+    pmrem = new THREE.PMREMGenerator(renderer);
+    envMap = pmrem.fromScene(room, 0.04).texture;
+    previewScene.environment = envMap;
+    previewScene.environmentIntensity = 0.55;
+
+    const camera = new THREE.OrthographicCamera(-0.33, 0.33, 0.185625, -0.185625, 0.01, 20);
+    camera.position.set(0.08, 2.4, 0.42);
+    camera.lookAt(0, 0, 0);
+
+    previewScene.add(new THREE.HemisphereLight(0xdcecff, 0x10151b, 0.35));
+
+    const keyLight = new THREE.DirectionalLight(0xfff2df, 3.4);
+    keyLight.position.set(-1.8, 4.2, 2.6);
+    previewScene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x76b6ff, 1.6);
+    rimLight.position.set(2.6, 1.4, -2.2);
+    previewScene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.2);
+    fillLight.position.set(0, 3, 2);
+    previewScene.add(fillLight);
+
+    material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#8195a8'),
+      metalness: 0.52,
+      roughness: 0.3,
+      envMapIntensity: 0.7,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    });
+    previewScene.add(new THREE.Mesh(geometry, material));
+
+    edges = new THREE.EdgesGeometry(geometry, 30);
+    edgeMaterial = new THREE.LineBasicMaterial({
+      color: 0x9fe8ff,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    previewScene.add(new THREE.LineSegments(edges, edgeMaterial));
+
+    renderer.render(previewScene, camera);
+    url = renderer.domElement.toDataURL('image/png');
+  } finally {
+    edges?.dispose();
+    edgeMaterial?.dispose();
+    material?.dispose();
+    envMap?.dispose();
+    pmrem?.dispose();
+    room?.dispose?.();
+    geometry.dispose();
+    renderer.dispose();
+    try { renderer.forceContextLoss?.(); } catch {}
+  }
+
+  if (!url) throw new Error('Facade preview render failed');
+  return url;
+}
+
+function requestFacadePreview(element, host) {
+  const key = element?.obj || element?.id || element?.name;
+  if (!key) {
+    showFacadePreviewFallback(host);
+    return;
+  }
+
+  const cached = facadePreviewCache.get(key);
+  if (cached) {
+    showFacadePreviewImage(host, cached);
+    return;
+  }
+
+  let promise = facadePreviewPending.get(key);
+  if (!promise) {
+    promise = facadePreviewQueue.then(() => renderFacadePreview(element));
+    facadePreviewQueue = promise.catch(() => {});
+    facadePreviewPending.set(key, promise);
+  }
+
+  promise
+    .then((url) => {
+      facadePreviewCache.set(key, url);
+      facadePreviewPending.delete(key);
+      if (host.isConnected) showFacadePreviewImage(host, url);
+    })
+    .catch((error) => {
+      console.warn('Facade preview failed', error);
+      facadePreviewPending.delete(key);
+      if (host.isConnected) showFacadePreviewFallback(host);
+    });
+}
+
 function renderFacadeElements() {
   dom.facadeGrid.replaceChildren();
 
@@ -11686,12 +11907,10 @@ function renderFacadeElements() {
 
     const preview = document.createElement('span');
     preview.className = 'facade-card-preview';
-    preview.innerHTML = `
-      <svg viewBox="0 0 120 70" fill="none" stroke="#b9c7d6" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8 57 22 18 36 57 50 18 64 57 78 18 92 57 106 18" opacity=".9"/>
-        <path d="M8 57h98M8 18h98" opacity=".25"/>
-        <path d="M8 18 106 18" stroke="#d7ff63" opacity=".35"/>
-      </svg>`;
+    preview.setAttribute('aria-hidden', 'true');
+    const previewLoading = document.createElement('span');
+    previewLoading.className = 'facade-preview-loading';
+    preview.append(previewLoading);
 
     const name = document.createElement('span');
     name.className = 'facade-card-name';
@@ -11708,6 +11927,7 @@ function renderFacadeElements() {
     card.append(preview, name, meta);
     card.addEventListener('click', () => selectFacadeElement(element));
     dom.facadeGrid.append(card);
+    requestFacadePreview(element, preview);
   }
 }
 
