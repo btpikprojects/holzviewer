@@ -113,7 +113,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 20px;
-    padding: 22px 24px;
+    padding: 12px;
     pointer-events: none;
   }
 
@@ -472,9 +472,9 @@
 
   .rail {
     position: fixed;
-    right: 24px;
+    right: 12px;
     top: 50%;
-    z-index: 18;
+    z-index: 25;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -572,8 +572,8 @@
 
   .filebar {
     position: fixed;
-    left: 24px;
-    bottom: 22px;
+    left: 12px;
+    bottom: 12px;
     z-index: 16;
     pointer-events: none;
     opacity: 0;
@@ -588,7 +588,7 @@
 
   .file-card {
     pointer-events: auto;
-    width: min(370px, calc(100vw - 92px));
+    width: min(370px, calc(100vw - 24px));
     padding: 13px 15px 12px;
     border: 1px solid var(--line);
     border-radius: 16px;
@@ -618,11 +618,52 @@
   .file-icon svg { width: 16px; height: 16px; }
 
   .file-title {
+    flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 3px;
   }
+
+  .file-toggle {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, .035);
+    color: var(--muted);
+    cursor: pointer;
+    transition: color .16s, background .16s, border-color .16s;
+  }
+
+  .file-toggle:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+    background: rgba(255, 255, 255, .07);
+  }
+
+  .file-toggle svg {
+    width: 14px;
+    height: 14px;
+    transition: transform .2s;
+  }
+
+  .filebar.collapsed .file-toggle svg { transform: rotate(180deg); }
+  .filebar.collapsed .file-stats,
+  .filebar.collapsed .file-dims,
+  .filebar.collapsed .file-warning { display: none; }
+  .filebar.collapsed .file-card {
+    width: auto;
+    min-width: 230px;
+    max-width: min(320px, calc(100vw - 24px));
+    padding: 9px 11px;
+  }
+  .filebar.collapsed .file-icon { width: 28px; height: 28px; border-radius: 8px; }
+  .filebar.collapsed .file-title strong { font-size: 11.5px; }
 
   .file-title strong {
     overflow: hidden;
@@ -734,9 +775,9 @@
 
   .hint {
     position: fixed;
-    right: 25px;
-    bottom: 23px;
-    z-index: 15;
+    right: 12px;
+    bottom: 12px;
+    z-index: 26;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -776,9 +817,9 @@
 
   .elements-panel {
     position: fixed;
-    top: 92px;
-    right: 84px;
-    bottom: 104px;
+    top: 78px;
+    right: 72px;
+    bottom: 88px;
     z-index: 19;
     display: flex;
     flex-direction: column;
@@ -1159,7 +1200,7 @@
   .selection-bar {
     position: fixed;
     left: 50%;
-    bottom: 24px;
+    bottom: 12px;
     z-index: 21;
     display: flex;
     align-items: center;
@@ -1376,7 +1417,7 @@
   .walk-hud {
     position: fixed;
     left: 50%;
-    bottom: 22px;
+    bottom: 12px;
     z-index: 30;
     display: flex;
     align-items: center;
@@ -1493,7 +1534,7 @@
   .ruler-hud {
     position: fixed;
     left: 50%;
-    bottom: 22px;
+    bottom: 12px;
     z-index: 31;
     width: min(540px, calc(100vw - 32px));
     padding: 12px 13px 11px;
@@ -1683,7 +1724,7 @@
     z-index: 60;
     display: grid;
     place-items: center;
-    padding: 24px;
+    padding: 12px;
     background: rgba(4, 7, 11, .74);
     backdrop-filter: blur(18px);
     opacity: 0;
@@ -2024,7 +2065,7 @@
     z-index: 60;
     display: grid;
     place-items: center;
-    padding: 24px;
+    padding: 12px;
     background: rgba(4, 7, 11, .74);
     backdrop-filter: blur(18px);
     opacity: 0;
@@ -2123,7 +2164,7 @@
     z-index: 70;
     display: grid;
     place-items: center;
-    padding: 24px;
+    padding: 12px;
     background: rgba(4, 7, 11, .68);
     backdrop-filter: blur(20px);
   }
@@ -2237,7 +2278,7 @@
   .facade-hud {
     position: fixed;
     left: 50%;
-    bottom: 24px;
+    bottom: 12px;
     z-index: 31;
     display: flex;
     align-items: center;
@@ -2307,13 +2348,14 @@
 
   .facade-elements-panel {
     position: fixed;
-    top: 92px;
-    left: 24px;
+    top: 78px;
+    left: 12px;
+    bottom: 150px;
     z-index: 19;
     display: flex;
     flex-direction: column;
     width: 286px;
-    max-height: calc(100vh - 210px);
+    max-height: none;
     border: 1px solid var(--line);
     border-radius: 18px;
     background: rgba(12, 15, 21, .84);
@@ -2397,6 +2439,7 @@
 
   .facade-elements-group { margin-bottom: 8px; }
   .facade-elements-group:last-child { margin-bottom: 0; }
+  .facade-elements-group.collapsed .facade-sheet-list { display: none; }
 
   .facade-elements-group-head {
     display: flex;
@@ -2406,7 +2449,30 @@
     padding: 5px 9px;
     border-radius: 8px;
     background: rgba(255, 255, 255, .035);
+    cursor: pointer;
+    user-select: none;
   }
+
+  .facade-group-caret {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+  }
+
+  .facade-group-caret svg {
+    width: 12px;
+    height: 12px;
+    transition: transform .18s;
+  }
+
+  .facade-elements-group.collapsed .facade-group-caret svg { transform: rotate(-90deg); }
 
   .facade-elements-dot {
     width: 7px;
@@ -2508,8 +2574,9 @@
       left: 10px;
       right: 10px;
       top: 70px;
+      bottom: 90px;
       width: auto;
-      max-height: calc(100vh - 180px);
+      max-height: none;
     }
   }
 
@@ -2664,7 +2731,7 @@
 
   .toast {
     position: fixed;
-    top: 86px;
+    top: 64px;
     left: 50%;
     z-index: 100;
     display: flex;
@@ -2762,7 +2829,7 @@
   }
 
   @media (max-width: 720px) {
-    .topbar { padding: 15px 16px; }
+    .topbar { padding: 10px 12px; }
     .brand-mark { width: 37px; height: 37px; border-radius: 11px; }
     .brand-mark svg { width: 19px; height: 19px; }
     .brand-text strong { font-size: 10.5px; letter-spacing: .18em; }
@@ -3247,7 +3314,7 @@
   </div>
 </div>
 
-<aside class="filebar" aria-live="polite">
+<aside class="filebar collapsed" aria-live="polite">
   <div class="file-card">
     <div class="file-head">
       <span class="file-icon" aria-hidden="true">
@@ -3260,6 +3327,9 @@
         <strong id="fileName">model.dae</strong>
         <span id="fileSub">—</span>
       </span>
+      <button class="file-toggle" id="btnFileToggle" type="button" aria-expanded="false" aria-label="Показать информацию о модели" title="Показать информацию о модели">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
     </div>
     <div class="file-stats">
       <span><b id="statTris">0</b> <span id="trisWord">треуг.</span></span>
@@ -3369,6 +3439,8 @@ const dom = {
   loaderRing: $('#loaderRing'),
   fileName: $('#fileName'),
   fileSub: $('#fileSub'),
+  filebar: $('.filebar'),
+  btnFileToggle: $('#btnFileToggle'),
   statTris: $('#statTris'),
   statVerts: $('#statVerts'),
   statMeshes: $('#statMeshes'),
@@ -3550,6 +3622,7 @@ const state = {
   facadeSheets: [],
   facadeSelected: null,
   facadePanelOpen: false,
+  facadeExpandedRows: new Set(),
   facadeGeometry: null,
   facadeMaterial: null,
   facadeLoadPromise: null,
@@ -3656,6 +3729,20 @@ scene.add(facadeGroup);
 const facadeSelectionGroup = new THREE.Group();
 facadeSelectionGroup.name = 'Facade selection';
 scene.add(facadeSelectionGroup);
+
+const hoverHighlightGroup = new THREE.Group();
+hoverHighlightGroup.name = 'Hover highlight';
+scene.add(hoverHighlightGroup);
+
+const hoverFaceMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffb066,
+  transparent: true,
+  opacity: 0.3,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false,
+});
+let hoverHighlightMesh = null;
 
 const selectionOutline = new THREE.Group();
 selectionOutline.visible = false;
@@ -4646,6 +4733,7 @@ let rulerHoverLastAt = 0;
 
 function hideRulerCursor() {
   rulerCursor.visible = false;
+  clearHoverHighlight();
   hideRulerPointGuide();
 
   if (state.rulerMode && state.rulerTool === 'points' && dom.rulerHint) {
@@ -4738,6 +4826,7 @@ function updateRulerCursor(clientX, clientY) {
   }
 
   const snapped = snapRulerPointDetailed(hit, clientX, clientY);
+  highlightHitFace(hit);
   positionRulerCursor(snapped.point);
 
   if (snapped.kind === 'edge') {
@@ -4772,6 +4861,7 @@ function clearRulerEdgePreviewGraphics() {
 function hideRulerEdgePreview() {
   rulerPreviewGroup.visible = false;
   rulerCursor.visible = false;
+  clearHoverHighlight();
 }
 
 function updateRulerEdgePreview(clientX, clientY) {
@@ -4792,6 +4882,7 @@ function updateRulerEdgePreview(clientX, clientY) {
     return;
   }
 
+  highlightHitFace(hit);
   showRulerEdgeLine(edge.a, edge.b);
 
   const closest = new THREE.Vector3();
@@ -5448,6 +5539,8 @@ const I18N = {
     historyRedo: 'Повторено',
     historyEmpty: 'Нечего отменять',
     historyFacade: 'установка листов',
+    fileInfoShow: 'Показать информацию о модели',
+    fileInfoHide: 'Свернуть информацию о модели',
     facade: 'Фасад',
     facadeTitle: 'Библиотека фасада',
     facadeSubtitle: 'Выберите элемент, затем укажите ряд на стене.',
@@ -5530,6 +5623,8 @@ const I18N = {
     historyRedo: 'Wiederholt',
     historyEmpty: 'Nichts rückgängig zu machen',
     historyFacade: 'Blechmontage',
+    fileInfoShow: 'Modellinformationen anzeigen',
+    fileInfoHide: 'Modellinformationen ausblenden',
     facade: 'Fassade',
     facadeTitle: 'Fassadenbibliothek',
     facadeSubtitle: 'Element wählen, dann eine Reihe an der Wand markieren.',
@@ -5612,6 +5707,8 @@ const I18N = {
     historyRedo: 'Redone',
     historyEmpty: 'Nothing to undo',
     historyFacade: 'sheet placement',
+    fileInfoShow: 'Show model information',
+    fileInfoHide: 'Collapse model information',
     facade: 'Facade',
     facadeTitle: 'Facade library',
     facadeSubtitle: 'Choose an element, then mark a row on the wall.',
@@ -5678,6 +5775,14 @@ function countWord(count, kind) {
 function updateFileSub() {
   if (!state.fileSize) return;
   dom.fileSub.textContent = `${formatBytes(state.fileSize)} · ${t(state.materialModeKey)}`;
+}
+
+function setFilebarCollapsed(collapsed) {
+  dom.filebar.classList.toggle('collapsed', collapsed);
+  dom.btnFileToggle.setAttribute('aria-expanded', String(!collapsed));
+  const label = collapsed ? t('fileInfoShow') : t('fileInfoHide');
+  dom.btnFileToggle.setAttribute('aria-label', label);
+  dom.btnFileToggle.title = label;
 }
 
 function applyLanguage() {
@@ -5753,6 +5858,7 @@ function applyLanguage() {
   dom.facadeOffsetUnit.textContent = t('facadeOffsetUnit');
   dom.facadeOffsetCancel.textContent = t('facadeOffsetCancel');
   dom.facadeOffsetApply.textContent = t('facadeOffsetApply');
+  setFilebarCollapsed(dom.filebar.classList.contains('collapsed'));
   dom.facadeElementsEyebrow.textContent = t('facadeElementsEyebrow');
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
   dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
@@ -6451,6 +6557,43 @@ function resolveBatchedHit(hit) {
   }
 
   return { ...hit, object: source.mesh, face, batchedObject: batch };
+}
+
+function clearHoverHighlight() {
+  if (!hoverHighlightMesh) return;
+  hoverHighlightGroup.remove(hoverHighlightMesh);
+  hoverHighlightMesh.geometry.dispose();
+  hoverHighlightMesh = null;
+}
+
+function highlightHitFace(hit) {
+  clearHoverHighlight();
+  if (!hit?.face || !hit.object?.isMesh || !hit.object.geometry?.attributes?.position) return;
+
+  const resolved = resolveBatchedHit(hit);
+  const mesh = resolved.object;
+  const face = resolved.face;
+  const position = mesh.geometry?.attributes?.position;
+  if (!face || !position) return;
+
+  const indices = [face.a, face.b, face.c];
+  if (indices.some((index) => !Number.isInteger(index) || index < 0 || index >= position.count)) return;
+
+  const vertices = [];
+  const vertex = new THREE.Vector3();
+  for (const index of indices) {
+    vertex.fromBufferAttribute(position, index).applyMatrix4(mesh.matrixWorld);
+    vertices.push(vertex.x, vertex.y, vertex.z);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.computeBoundingSphere();
+
+  hoverHighlightMesh = new THREE.Mesh(geometry, hoverFaceMaterial);
+  hoverHighlightMesh.frustumCulled = false;
+  hoverHighlightMesh.renderOrder = 1006;
+  hoverHighlightGroup.add(hoverHighlightMesh);
 }
 
 function pickScenePointAt(clientX, clientY) {
@@ -9058,6 +9201,10 @@ dom.folderInput.addEventListener('change', (event) => {
 
 dom.btnReset.addEventListener('click', () => resetView(true));
 
+dom.btnFileToggle.addEventListener('click', () => {
+  setFilebarCollapsed(!dom.filebar.classList.contains('collapsed'));
+});
+
 dom.btnRotate.addEventListener('click', () => {
   recordHistoryAction(t('historyRotate'), () => {
     state.autoRotate = !state.autoRotate;
@@ -10153,7 +10300,7 @@ function pickFacadePoint(clientX, clientY) {
     if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
     const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
-    return { point: snapped.point, normal, element, kind: snapped.kind };
+    return { point: snapped.point, normal, element, kind: snapped.kind, hit: resolved };
   }
 
   return null;
@@ -10282,9 +10429,26 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     const group = document.createElement('div');
     group.className = 'facade-elements-group';
+    const expanded = state.facadeExpandedRows.has(rowIndex);
+    group.classList.toggle('collapsed', !expanded);
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', String(expanded));
+
+    const caret = document.createElement('button');
+    caret.type = 'button';
+    caret.className = 'facade-group-caret';
+    caret.setAttribute('aria-label', expanded ? 'Свернуть группу' : 'Развернуть группу');
+    const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
+    caretSvg.setAttribute('viewBox', '0 0 24 24');
+    caretSvg.setAttribute('aria-hidden', 'true');
+    const caretUse = document.createElementNS(SVG_NAMESPACE, 'use');
+    caretUse.setAttribute('href', '#i-chevron');
+    caretSvg.append(caretUse);
+    caret.append(caretSvg);
 
     const dot = document.createElement('span');
     dot.className = 'facade-elements-dot';
@@ -10298,7 +10462,20 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
-    head.append(dot, name, count);
+    head.append(caret, dot, name, count);
+
+    const toggle = () => {
+      if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
+      else state.facadeExpandedRows.add(rowIndex);
+      renderFacadeSheetPanel(false);
+    };
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    });
 
     const list = document.createElement('div');
     list.className = 'facade-sheet-list';
@@ -10394,6 +10571,7 @@ function selectFacadeSheet(sheet) {
   }
 
   state.facadeSelected = sheet;
+  if (Number.isInteger(sheet.rowIndex)) state.facadeExpandedRows.add(sheet.rowIndex);
   clearSelection();
   buildFacadeSheetOutline(sheet);
   renderFacadeSheetPanel(false);
@@ -10442,6 +10620,7 @@ function clearFacadeRows() {
   state.facadeRows = [];
   state.facadeSelected = null;
   state.facadeSheets = [];
+  state.facadeExpandedRows = new Set();
   clearFacadeSheetOutline();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
@@ -10638,6 +10817,7 @@ function exitFacadeMode() {
   state.facadeStage = 'first';
   state.facadeStart = null;
   clearFacadeMarker();
+  clearHoverHighlight();
   rulerCursor.visible = false;
   if (!state.rulerMode) rulerGroup.visible = false;
   document.body.classList.remove('facade-mode');
@@ -10748,6 +10928,7 @@ function updateFacadeCursor(clientX, clientY) {
     return;
   }
 
+  highlightHitFace(hit.hit || hit);
   positionRulerCursor(hit.point);
   rulerCursor.material = hit.kind === 'vertex'
     ? rulerVertexCursorMaterial
