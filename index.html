@@ -2666,12 +2666,257 @@
   }
 
   .facade-elements-body {
+    flex: 1;
     min-height: 0;
     padding: 7px 6px 12px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, .14) transparent;
   }
+
+  .facade-group-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 4px 7px;
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: rgba(0, 0, 0, .14);
+  }
+
+  .facade-elements-group.collapsed .facade-group-settings { display: none; }
+
+  .facade-group-settings .facade-setting-row { min-height: 23px; }
+  .facade-group-settings .facade-number input { width: 58px; height: 23px; font-size: 9.5px; }
+  .facade-group-settings .facade-color-btn { min-height: 23px; }
+  .facade-group-settings .facade-color-name { max-width: 92px; }
+
+  .facade-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 27px;
+  }
+
+  .facade-setting-label {
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .015em;
+  }
+
+  .facade-number {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .facade-number input {
+    width: 64px;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: rgba(0, 0, 0, .25);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10px;
+    text-align: right;
+    outline: none;
+    transition: border-color .16s, box-shadow .16s;
+  }
+
+  .facade-number input:focus {
+    border-color: rgba(215, 255, 99, .42);
+    box-shadow: 0 0 0 3px rgba(215, 255, 99, .07);
+  }
+
+  .facade-number span {
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .facade-color-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 27px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .facade-color-btn:hover .facade-setting-label { color: var(--text); }
+
+  .facade-color-dot {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border: 1px solid rgba(255, 255, 255, .24);
+    border-radius: 50%;
+    background: #c7d0da;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 0 0 2px rgba(0, 0, 0, .18);
+  }
+
+  .facade-color-name {
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facade-color-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 75;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    background: rgba(4, 7, 11, .72);
+    backdrop-filter: blur(20px);
+  }
+
+  .facade-color-overlay[hidden] { display: none; }
+
+  .facade-color-window {
+    width: min(540px, 100%);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
+    background: linear-gradient(180deg, rgba(18, 23, 31, .985), rgba(9, 12, 17, .985));
+    box-shadow: 0 36px 90px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .14) transparent;
+  }
+
+  .facade-color-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 20px 22px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .facade-color-head h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+
+  .facade-color-subtitle {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+
+  .facade-color-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 16px 22px 12px;
+  }
+
+  .facade-color-swatch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, .03);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 10px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .18s, background .18s, transform .18s;
+  }
+
+  .facade-color-swatch:hover {
+    border-color: var(--line-strong);
+    background: rgba(255, 255, 255, .06);
+    transform: translateY(-1px);
+  }
+
+  .facade-color-swatch.is-selected {
+    border-color: rgba(215, 255, 99, .42);
+    background: rgba(215, 255, 99, .08);
+    box-shadow: inset 0 0 0 1px rgba(215, 255, 99, .08);
+  }
+
+  .facade-color-swatch-dot {
+    width: 23px;
+    height: 23px;
+    flex: none;
+    border: 1px solid rgba(255, 255, 255, .22);
+    border-radius: 7px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 0 0 1px rgba(0, 0, 0, .22);
+  }
+
+  .facade-color-swatch span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facade-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 22px 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .facade-custom-label {
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .facade-custom-input {
+    width: 42px;
+    height: 31px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, .25);
+    cursor: pointer;
+  }
+
+  .facade-custom-apply {
+    margin-left: auto;
+    height: 33px;
+    padding: 0 13px;
+    border: 1px solid rgba(215, 255, 99, .4);
+    border-radius: 8px;
+    background: var(--accent);
+    color: #0a0d12;
+    font-family: var(--font);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .facade-custom-apply:hover { filter: brightness(1.05); }
 
   .facade-elements-group { margin-bottom: 8px; }
   .facade-elements-group:last-child { margin-bottom: 0; }
@@ -3567,6 +3812,27 @@
   <b id="facadeChipCount">0</b>
 </button>
 
+<section class="facade-color-overlay" id="facadeColorOverlay" hidden aria-hidden="true">
+  <div class="facade-color-window" role="dialog" aria-modal="true" aria-labelledby="facadeColorTitle">
+    <header class="facade-color-head">
+      <div>
+        <p class="library-eyebrow" id="facadeColorEyebrow">DAE Studio · Metal</p>
+        <h3 id="facadeColorTitle">Цвет металла</h3>
+        <p class="facade-color-subtitle" id="facadeColorSubtitle">Стандартные цвета RAL или свой оттенок.</p>
+      </div>
+      <button class="library-close" id="btnFacadeColorClose" type="button" aria-label="Закрыть выбор цвета">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="facade-color-grid" id="facadeColorGrid"></div>
+    <div class="facade-custom-row">
+      <span class="facade-custom-label" id="facadeCustomLabel">Свой цвет</span>
+      <input class="facade-custom-input" id="facadeCustomColor" type="color" value="#c7d0da" aria-label="Свой цвет металла">
+      <button class="facade-custom-apply" id="btnFacadeCustomApply" type="button">Применить</button>
+    </div>
+  </div>
+</section>
+
 <div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
   <span class="selection-dot" aria-hidden="true"></span>
   <span class="selection-label" id="selectionName">—</span>
@@ -3849,6 +4115,15 @@ const dom = {
   facadeElementsMeta: $('#facadeElementsMeta'),
   btnCloseFacadeElements: $('#btnCloseFacadeElements'),
   facadeGroups: $('#facadeGroups'),
+  facadeColorOverlay: $('#facadeColorOverlay'),
+  facadeColorGrid: $('#facadeColorGrid'),
+  facadeColorEyebrow: $('#facadeColorEyebrow'),
+  facadeColorTitle: $('#facadeColorTitle'),
+  facadeColorSubtitle: $('#facadeColorSubtitle'),
+  btnFacadeColorClose: $('#btnFacadeColorClose'),
+  facadeCustomLabel: $('#facadeCustomLabel'),
+  facadeCustomColor: $('#facadeCustomColor'),
+  btnFacadeCustomApply: $('#btnFacadeCustomApply'),
   btnFacadePanelChip: $('#btnFacadePanelChip'),
   facadeChipLabel: $('#facadeChipLabel'),
   facadeChipCount: $('#facadeChipCount'),
@@ -3915,6 +4190,10 @@ const state = {
   walkBounds: 30,
   walkGround: null,
   zoomTargetDistance: null,
+  zoomAnchor: null,
+  zoomStartCameraOffset: null,
+  zoomStartTargetOffset: null,
+  zoomStartDistance: 0,
   customOrbit: null,
   pivotTween: null,
   panelOpen: false,
@@ -3932,6 +4211,9 @@ const state = {
   facadeStage: 'first',
   facadeStart: null,
   facadeOffset: 0.07,
+  facadeColor: '#c7d0da',
+  facadeColorTarget: null,
+  facadeColorOpen: false,
   facadeRows: [],
   facadeSheets: [],
   facadeSelected: null,
@@ -4258,7 +4540,7 @@ function enterWalkMode() {
   state.walkRun = false;
   state.tween = null;
   state.customOrbit = null;
-  state.zoomTargetDistance = null;
+  clearZoomTracking();
   state.pivotTween = null;
 
   resetOrbitMomentum();
@@ -5707,6 +5989,15 @@ function handleRulerClick(clientX, clientY) {
 try {
   const savedRulerUnit = localStorage.getItem('daeRulerUnit');
   if (['mm', 'cm', 'm'].includes(savedRulerUnit)) state.rulerUnit = savedRulerUnit;
+
+  const savedFacadeOffset = localStorage.getItem('daeFacadeOffset');
+  if (savedFacadeOffset !== null && savedFacadeOffset !== '') {
+    const value = Number(savedFacadeOffset);
+    if (Number.isFinite(value) && value >= 0 && value <= 2000) state.facadeOffset = value / 1000;
+  }
+
+  const savedFacadeColor = localStorage.getItem('daeFacadeColor');
+  if (/^#[0-9a-f]{6}$/i.test(savedFacadeColor || '')) state.facadeColor = savedFacadeColor;
 } catch {}
 
 function makeRadialTexture() {
@@ -5907,6 +6198,15 @@ const I18N = {
     facadeSheets: 'Листы',
     facadeSheetsHide: 'Скрыть',
     facadeCloseElements: 'Закрыть элементы фасада',
+    facadePanelOffsetLabel: 'Отступ от бетона',
+    facadeColorLabel: 'Цвет металла',
+    facadeColorTitle: 'Цвет металла',
+    facadeColorSubtitle: 'Стандартные цвета RAL или свой оттенок.',
+    facadeColorClose: 'Закрыть выбор цвета',
+    facadeColorEpoxy: 'Эпоксидный',
+    facadeColorWhite: 'Белый',
+    facadeColorCustom: 'Свой цвет',
+    facadeCustomApply: 'Применить',
     help: 'Помощь',
     helpTitle: 'Управление',
     helpSubtitle: 'Жесты, клавиши и режимы просмотрщика.',
@@ -6045,6 +6345,15 @@ const I18N = {
     facadeSheets: 'Bleche',
     facadeSheetsHide: 'Ausblenden',
     facadeCloseElements: 'Fassadenelemente schließen',
+    facadePanelOffsetLabel: 'Abstand zum Beton',
+    facadeColorLabel: 'Blechfarbe',
+    facadeColorTitle: 'Blechfarbe',
+    facadeColorSubtitle: 'RAL-Standardfarben oder ein eigener Farbton.',
+    facadeColorClose: 'Farbauswahl schließen',
+    facadeColorEpoxy: 'Epoxid',
+    facadeColorWhite: 'Weiß',
+    facadeColorCustom: 'Eigene Farbe',
+    facadeCustomApply: 'Anwenden',
     help: 'Hilfe',
     helpTitle: 'Steuerung',
     helpSubtitle: 'Gesten, Tasten und Modi des Viewers.',
@@ -6183,6 +6492,15 @@ const I18N = {
     facadeSheets: 'Sheets',
     facadeSheetsHide: 'Hide',
     facadeCloseElements: 'Close facade elements',
+    facadePanelOffsetLabel: 'Offset from concrete',
+    facadeColorLabel: 'Metal color',
+    facadeColorTitle: 'Metal color',
+    facadeColorSubtitle: 'Standard RAL colors or a custom shade.',
+    facadeColorClose: 'Close color picker',
+    facadeColorEpoxy: 'Epoxy',
+    facadeColorWhite: 'White',
+    facadeColorCustom: 'Custom color',
+    facadeCustomApply: 'Apply',
     help: 'Help',
     helpTitle: 'Controls',
     helpSubtitle: 'Gestures, shortcuts and viewer modes.',
@@ -6430,6 +6748,13 @@ function applyLanguage() {
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
   dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');
+  dom.facadeColorTitle.textContent = t('facadeColorTitle');
+  dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
+  dom.btnFacadeColorClose.setAttribute('aria-label', t('facadeColorClose'));
+  dom.facadeCustomLabel.textContent = t('facadeColorCustom');
+  dom.btnFacadeCustomApply.textContent = t('facadeCustomApply');
+  dom.facadeCustomColor.setAttribute('aria-label', t('facadeColorCustom'));
+  renderFacadeColorOptions();
   if (state.facadeElements.length) renderFacadeElements();
   if (state.facadeSheets.length) renderFacadeSheetPanel(false);
   setFacadePanelOpen(state.facadePanelOpen);
@@ -7388,7 +7713,7 @@ function finalizeCustomOrbit() {
     0.001,
   );
   controls.target.copy(camera.position).addScaledVector(forward, distance);
-  state.zoomTargetDistance = null;
+  clearZoomTracking();
 }
 
 function updateCustomOrbit(delta) {
@@ -9232,6 +9557,14 @@ function applyCameraLimits() {
   controls.maxTargetRadius = 1e9;
 }
 
+function clearZoomTracking() {
+  state.zoomTargetDistance = null;
+  state.zoomAnchor = null;
+  state.zoomStartCameraOffset = null;
+  state.zoomStartTargetOffset = null;
+  state.zoomStartDistance = 0;
+}
+
 function updateCameraClipPlanes() {
   if (!state.hasModel) return;
 
@@ -9249,7 +9582,7 @@ function updateCameraClipPlanes() {
 }
 
 function flyTo(position, target, duration = 950) {
-  state.zoomTargetDistance = null;
+  clearZoomTracking();
   state.pivotTween = null;
   state.customOrbit = null;
   if (REDUCED_MOTION || duration <= 0) {
@@ -10193,7 +10526,7 @@ window.addEventListener('pointermove', (event) => {
       lastY: canvasPress.y,
       targetDistance: camera.position.distanceTo(controls.target),
     };
-    state.zoomTargetDistance = null;
+    clearZoomTracking();
   }
 
   if (canvasPress.moved && state.customOrbit) {
@@ -10286,8 +10619,20 @@ dom.canvas.addEventListener('wheel', (event) => {
   event.stopImmediatePropagation();
 
   state.tween = null;
-  const current = camera.position.distanceTo(controls.target);
-  const base = state.zoomTargetDistance ?? current;
+
+  if (!state.zoomAnchor) {
+    const hit = pickScenePointAt(event.clientX, event.clientY);
+    const anchor = hit && camera.position.distanceTo(hit) > 1e-4
+      ? hit
+      : controls.target.clone();
+    state.zoomAnchor = anchor.clone();
+    state.zoomStartDistance = Math.max(camera.position.distanceTo(anchor), 1e-6);
+    state.zoomStartCameraOffset = camera.position.clone().sub(anchor);
+    state.zoomStartTargetOffset = controls.target.clone().sub(anchor);
+    state.zoomTargetDistance = state.zoomStartDistance;
+  }
+
+  const base = state.zoomTargetDistance ?? camera.position.distanceTo(state.zoomAnchor);
   const delta = Math.max(-180, Math.min(180, event.deltaY));
   const next = base * Math.exp(delta * 0.0007);
   state.zoomTargetDistance = THREE.MathUtils.clamp(next, 1e-6, 1e9);
@@ -10296,7 +10641,7 @@ dom.canvas.addEventListener('wheel', (event) => {
 controls.addEventListener('start', () => {
   state.userInteracted = true;
   state.tween = null;
-  state.zoomTargetDistance = null;
+  clearZoomTracking();
   state.pivotTween = null;
 });
 
@@ -10317,6 +10662,14 @@ window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       setHelpOpen(false);
+    }
+    return;
+  }
+
+  if (state.facadeColorOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setFacadeColorOpen(false);
     }
     return;
   }
@@ -11323,6 +11676,13 @@ function facadePurlinProfileHeight(profile, t) {
   return profile[profile.length - 1].y;
 }
 
+function facadePurlinTopForT(context, t) {
+  if (!context) return null;
+  if (context.plane) return context.plane.flatY;
+  if (!context.profile?.length) return null;
+  return facadePurlinProfileHeight(context.profile, t);
+}
+
 function facadePurlinTopAt(x, z, bounds, context = null) {
   if (!context) return state.facadePurlinTopY ?? null;
   if (context.plane) return context.plane.flatY;
@@ -11497,6 +11857,60 @@ function renderFacadeSheetPanel(openPanel = false) {
       }
     });
 
+    const rowParams = state.facadeRows[rowIndex]?.params || {};
+    const rowColor = (rowParams.color || state.facadeColor).toLowerCase();
+    const settings = document.createElement('div');
+    settings.className = 'facade-group-settings';
+    settings.addEventListener('click', (event) => event.stopPropagation());
+
+    const offsetRow = document.createElement('label');
+    offsetRow.className = 'facade-setting-row';
+    const offsetLabel = document.createElement('span');
+    offsetLabel.className = 'facade-setting-label';
+    offsetLabel.textContent = t('facadePanelOffsetLabel');
+    const offsetNumber = document.createElement('span');
+    offsetNumber.className = 'facade-number';
+    const offsetInput = document.createElement('input');
+    offsetInput.type = 'number';
+    offsetInput.min = '0';
+    offsetInput.max = '2000';
+    offsetInput.step = '5';
+    offsetInput.value = String(Math.round((rowParams.offset ?? state.facadeOffset) * 1000));
+    offsetInput.setAttribute('aria-label', `${t('facadePanelOffsetLabel')}, ${t('facadeOffsetUnit')}`);
+    const offsetUnit = document.createElement('span');
+    offsetUnit.textContent = t('facadeOffsetUnit');
+    offsetNumber.append(offsetInput, offsetUnit);
+    offsetRow.append(offsetLabel, offsetNumber);
+    offsetInput.addEventListener('change', () => applyFacadeRowOffset(rowIndex, offsetInput.value));
+    offsetInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      applyFacadeRowOffset(rowIndex, offsetInput.value);
+      offsetInput.blur();
+    });
+
+    const colorButton = document.createElement('button');
+    colorButton.type = 'button';
+    colorButton.className = 'facade-color-btn';
+    const colorDot = document.createElement('span');
+    colorDot.className = 'facade-color-dot';
+    colorDot.style.background = rowColor;
+    const colorLabel = document.createElement('span');
+    colorLabel.className = 'facade-setting-label';
+    colorLabel.textContent = t('facadeColorLabel');
+    const colorName = document.createElement('span');
+    colorName.className = 'facade-color-name';
+    colorName.textContent = facadeColorLabel(rowColor);
+    colorButton.append(colorDot, colorLabel, colorName);
+    colorButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setFacadeColorOpen(true, rowIndex);
+    });
+
+    settings.append(offsetRow, colorButton);
+    dot.style.background = rowColor;
+    dot.style.boxShadow = `0 0 8px ${rowColor}80`;
+
     const list = document.createElement('div');
     list.className = 'facade-sheet-list';
 
@@ -11519,7 +11933,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       list.append(item);
     }
 
-    group.append(head, list);
+    group.append(head, settings, list);
     dom.facadeGroups.append(group);
   });
 
@@ -11604,6 +12018,133 @@ function selectFacadeSheet(sheet) {
   });
 }
 
+const FACADE_COLORS = [
+  { id: 'ral9006', label: 'RAL 9006', color: '#c7d0da' },
+  { id: 'ral7016', label: 'RAL 7016', color: '#383e42' },
+  { id: 'ral7001', label: 'RAL 7001', color: '#8a8f8a' },
+  { id: 'ral9005', label: 'RAL 9005', color: '#0a0a0a' },
+  { id: 'epoxy', labelKey: 'facadeColorEpoxy', color: '#4a5158' },
+  { id: 'ral7026', label: 'RAL 7026', color: '#374447' },
+  { id: 'white', labelKey: 'facadeColorWhite', color: '#ffffff' },
+];
+
+function facadeColorLabel(color) {
+  const value = String(color || '').toLowerCase();
+  const option = FACADE_COLORS.find((item) => item.color.toLowerCase() === value);
+  if (!option) return t('facadeColorCustom');
+  return option.labelKey ? t(option.labelKey) : option.label;
+}
+
+function facadeRowColor(rowIndex) {
+  const row = state.facadeRows[rowIndex];
+  return (row?.params?.color || state.facadeColor || '#c7d0da').toLowerCase();
+}
+
+function activeFacadeColor() {
+  return Number.isInteger(state.facadeColorTarget)
+    ? facadeRowColor(state.facadeColorTarget)
+    : state.facadeColor;
+}
+
+function markFacadeColorOptions() {
+  if (!dom.facadeColorGrid) return;
+  const active = activeFacadeColor();
+  dom.facadeColorGrid.querySelectorAll('.facade-color-swatch').forEach((button) => {
+    button.classList.toggle('is-selected', button.dataset.color.toLowerCase() === active);
+  });
+}
+
+function renderFacadeColorOptions() {
+  if (!dom.facadeColorGrid) return;
+  dom.facadeColorGrid.replaceChildren();
+
+  for (const option of FACADE_COLORS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'facade-color-swatch';
+    button.dataset.color = option.color;
+
+    const dot = document.createElement('span');
+    dot.className = 'facade-color-swatch-dot';
+    dot.style.background = option.color;
+
+    const label = document.createElement('span');
+    label.textContent = option.labelKey ? t(option.labelKey) : option.label;
+
+    button.append(dot, label);
+    button.addEventListener('click', () => applyFacadeColor(option.color));
+    dom.facadeColorGrid.append(button);
+  }
+
+  markFacadeColorOptions();
+}
+
+function setFacadeColorOpen(open, rowIndex = null) {
+  state.facadeColorOpen = Boolean(open);
+  state.facadeColorTarget = state.facadeColorOpen && Number.isInteger(rowIndex)
+    ? rowIndex
+    : null;
+  dom.facadeColorOverlay.hidden = !state.facadeColorOpen;
+  dom.facadeColorOverlay.setAttribute('aria-hidden', String(!state.facadeColorOpen));
+  if (state.facadeColorOpen) {
+    renderFacadeColorOptions();
+    dom.facadeCustomColor.value = activeFacadeColor();
+  }
+}
+
+function applyFacadeColor(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+
+  const value = color.toLowerCase();
+  const rowIndex = state.facadeColorTarget;
+  if (Number.isInteger(rowIndex) && state.facadeRows[rowIndex]) {
+    state.facadeRows[rowIndex].params = {
+      ...state.facadeRows[rowIndex].params,
+      color: value,
+    };
+    state.facadeColor = value;
+    try { localStorage.setItem('daeFacadeColor', value); } catch {}
+    rebuildFacadeRows(state.facadeRows.map((row) => row.params));
+  } else {
+    state.facadeColor = value;
+    try { localStorage.setItem('daeFacadeColor', value); } catch {}
+  }
+
+  setFacadeColorOpen(false);
+}
+
+function applyFacadeRowOffset(rowIndex, rawValue) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !row.params) return;
+
+  const raw = Number(rawValue);
+  if (!Number.isFinite(raw)) return;
+
+  const mm = Math.round(THREE.MathUtils.clamp(raw, 0, 2000));
+  const nextOffset = mm / 1000;
+  const previousOffset = Number.isFinite(row.params.offset)
+    ? row.params.offset
+    : nextOffset;
+  if (Math.abs(nextOffset - previousOffset) < 1e-9) return;
+
+  const nextParams = {
+    ...row.params,
+    origin: Array.isArray(row.params.origin) ? [...row.params.origin] : row.params.origin,
+  };
+  const concreteY = Number.isFinite(nextParams.bottomY)
+    ? nextParams.bottomY - previousOffset
+    : null;
+  const delta = nextOffset - previousOffset;
+
+  nextParams.offset = nextOffset;
+  if (concreteY !== null) nextParams.bottomY = concreteY + nextOffset;
+  if (Array.isArray(nextParams.origin)) nextParams.origin[1] += delta;
+
+  state.facadeRows[rowIndex] = { ...row, params: nextParams };
+  rebuildFacadeRows(state.facadeRows.map((item) => item.params));
+  updateFacadeHud();
+}
+
 function clearFacadeSelection() {
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
@@ -11642,6 +12183,7 @@ function clearFacadeRows() {
       if (object.geometry) object.geometry.dispose();
       if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
     });
+    row.group.userData.rowMaterial?.dispose?.();
   }
   state.facadeRows = [];
   state.facadeSelected = null;
@@ -11685,6 +12227,12 @@ function buildFacadeRow(params) {
       : buildFacadePurlinProfile(origin, axisX, rowLength, params.bottomY),
   };
 
+  const rowMaterial = state.facadeMaterial
+    ? state.facadeMaterial.clone()
+    : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide });
+  rowMaterial.color.set(params.color || state.facadeColor);
+  group.userData.rowMaterial = rowMaterial;
+
   for (let index = 0; index < params.count; index++) {
     const leftOffset = index * params.effectiveWidth;
     const rightOffset = leftOffset + params.width;
@@ -11706,15 +12254,18 @@ function buildFacadeRow(params) {
     const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds, purlinContext);
     if (topLeft === null || topRight === null) continue;
 
-    const heightLeft = Math.max(0.08, topLeft - params.bottomY);
-    const heightRight = Math.max(0.08, topRight - params.bottomY);
     const geometry = base.clone();
     const position = geometry.attributes.position;
 
     for (let vertex = 0; vertex < position.count; vertex++) {
       const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
       const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
-      const height = heightLeft + (heightRight - heightLeft) * x;
+      const t = leftOffset + x * params.width;
+      const purlinTop = facadePurlinTopForT(purlinContext, t);
+      const topY = purlinTop !== null
+        ? purlinTop
+        : topLeft + (topRight - topLeft) * x;
+      const height = Math.max(0.08, topY - params.bottomY);
       position.setY(vertex, y * height);
     }
 
@@ -11727,15 +12278,37 @@ function buildFacadeRow(params) {
     const visibleWidth = clipped
       ? Math.max(0, Math.min(params.width, remaining))
       : params.width;
-    const visibleRightTop = topLeft + (topRight - topLeft) * (visibleWidth / Math.max(params.width, 1e-6));
-    const visibleTop = Math.max(topLeft, visibleRightTop);
-    const highLocalX = visibleRightTop >= topLeft ? visibleWidth : 0;
+    const visibleStartT = leftOffset;
+    const visibleEndT = leftOffset + visibleWidth;
+    let visibleTop = -Infinity;
+    let highLocalX = 0;
 
-    let material = state.facadeMaterial;
+    const considerTopAt = (localX) => {
+      const purlinTop = facadePurlinTopForT(purlinContext, leftOffset + localX);
+      const top = purlinTop !== null
+        ? purlinTop
+        : topLeft + (topRight - topLeft) * (localX / Math.max(params.width, 1e-6));
+      if (top > visibleTop) {
+        visibleTop = top;
+        highLocalX = localX;
+      }
+    };
+
+    considerTopAt(0);
+    considerTopAt(visibleWidth);
+    if (purlinContext?.profile?.length) {
+      for (const point of purlinContext.profile) {
+        if (point.t > visibleStartT && point.t < visibleEndT) {
+          considerTopAt(point.t - leftOffset);
+        }
+      }
+    }
+
+    let material = rowMaterial;
     let ownsMaterial = false;
 
     if (clipped) {
-      material = state.facadeMaterial.clone();
+      material = rowMaterial.clone();
       material.clippingPlanes = [
         new THREE.Plane().setFromNormalAndCoplanarPoint(
           axisX.clone().negate(),
@@ -11772,6 +12345,7 @@ function buildFacadeRow(params) {
       if (object.geometry) object.geometry.dispose();
       if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
     });
+    group.userData.rowMaterial?.dispose?.();
     return null;
   }
 
@@ -11780,7 +12354,9 @@ function buildFacadeRow(params) {
 }
 
 function rebuildFacadeRows(paramsList) {
+  const expandedRows = new Set(state.facadeExpandedRows);
   clearFacadeRows();
+  state.facadeExpandedRows = expandedRows;
   if (!state.facadeGeometry) return;
 
   for (const params of paramsList || []) {
@@ -11822,7 +12398,7 @@ async function ensureFacadeElement() {
       depth: box.max.z - box.min.z,
     };
     state.facadeMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#c7d0da'),
+      color: new THREE.Color(state.facadeColor),
       metalness: 0.55,
       roughness: 0.36,
       side: THREE.DoubleSide,
@@ -11955,6 +12531,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     axisZ: axisZ.toArray(),
     bottomY,
     offset: state.facadeOffset,
+    color: state.facadeColor,
     width,
     height: state.facadeBase?.height || 1,
     effectiveWidth,
@@ -12331,6 +12908,12 @@ function registerFacadeEvents() {
   });
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
   dom.btnFacadePanelChip.addEventListener('click', () => setFacadePanelOpen(true));
+
+  dom.btnFacadeColorClose.addEventListener('click', () => setFacadeColorOpen(false));
+  dom.facadeColorOverlay.addEventListener('click', (event) => {
+    if (event.target === dom.facadeColorOverlay) setFacadeColorOpen(false);
+  });
+  dom.btnFacadeCustomApply.addEventListener('click', () => applyFacadeColor(dom.facadeCustomColor.value));
 }
 
 /* ---------- render loop ---------- */
@@ -12378,16 +12961,34 @@ function animate(now) {
   }
 
   if (state.hasModel && state.zoomTargetDistance !== null) {
-    const current = camera.position.distanceTo(controls.target);
-    const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
-    const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
-    const direction = camera.position.clone().sub(controls.target);
-    if (direction.lengthSq() > 1e-12) {
-      direction.normalize();
-      camera.position.copy(controls.target).addScaledVector(direction, stepped);
-    }
-    if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
-      state.zoomTargetDistance = null;
+    const anchor = state.zoomAnchor;
+    const startCameraOffset = state.zoomStartCameraOffset;
+    const startTargetOffset = state.zoomStartTargetOffset;
+
+    if (anchor && startCameraOffset && startTargetOffset) {
+      const current = camera.position.distanceTo(anchor);
+      const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
+      const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
+      const scale = stepped / Math.max(state.zoomStartDistance, 1e-6);
+
+      camera.position.copy(anchor).addScaledVector(startCameraOffset, scale);
+      controls.target.copy(anchor).addScaledVector(startTargetOffset, scale);
+
+      if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
+        clearZoomTracking();
+      }
+    } else {
+      const current = camera.position.distanceTo(controls.target);
+      const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
+      const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
+      const direction = camera.position.clone().sub(controls.target);
+      if (direction.lengthSq() > 1e-12) {
+        direction.normalize();
+        camera.position.copy(controls.target).addScaledVector(direction, stepped);
+      }
+      if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
+        clearZoomTracking();
+      }
     }
   }
 
