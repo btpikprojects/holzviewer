@@ -11037,10 +11037,21 @@ function facadeTopAt(x, z, bottomY, normal, bounds) {
   return top;
 }
 
+const FACADE_MARKER_PIXELS = 12;
+
+function updateFacadeMarkerScale() {
+  const marker = state.facadeMarker;
+  if (!marker) return;
+
+  const distance = camera.position.distanceTo(marker.position);
+  const worldPerPixel = (2 * Math.max(distance, 1e-6) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
+    / Math.max(window.innerHeight, 1);
+  marker.scale.setScalar(worldPerPixel * (FACADE_MARKER_PIXELS / 2));
+}
+
 function setFacadeMarker(point) {
   clearFacadeMarker();
-  const radius = Math.max(0.018, state.radius * 0.006);
-  const geometry = new THREE.SphereGeometry(radius, 14, 10);
+  const geometry = new THREE.SphereGeometry(1, 16, 12);
   const material = new THREE.MeshBasicMaterial({
     color: 0xd7ff63,
     depthTest: false,
@@ -11053,6 +11064,7 @@ function setFacadeMarker(point) {
   marker.frustumCulled = false;
   scene.add(marker);
   state.facadeMarker = marker;
+  updateFacadeMarkerScale();
 }
 
 function clearFacadeMarker() {
@@ -11846,6 +11858,7 @@ function animate(now) {
     selectionEdgeMaterial.opacity = 0.78 + Math.sin(time * 4) * 0.2;
   }
 
+  updateFacadeMarkerScale();
   updateRulerLabels();
   updateBeamBadges();
 
