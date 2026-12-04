@@ -16,7 +16,7 @@ import {
 } from './core/three.js';
 
 import { state } from './core/state.js';
-import { $, $$, dom } from './core/dom.js';
+import { $$, dom } from './core/dom.js';
 import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
@@ -24,13 +24,12 @@ import {
   INTEGER,
   formatBytes,
   formatDimension,
-  plural,
   baseName,
   formatTriangles,
   groupColor,
 } from './core/utils.js';
 
-import { toast, hideToast } from './ui/toast.js';
+import { toast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
