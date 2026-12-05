@@ -621,6 +621,20 @@ function sharpenFacadePurlinProfile(profile) {
   ];
 }
 
+function trimFacadeProfileToRange(profile, length) {
+  if (!profile?.length || !(length > 0)) return profile;
+
+  const inside = profile
+    .filter((point) => point.t >= -1e-4 && point.t <= length + 1e-4)
+    .map((point) => ({ t: THREE.MathUtils.clamp(point.t, 0, length), y: point.y }));
+  if (!inside.length) return null;
+
+  if (inside[0].t > 1e-4) inside.unshift({ t: 0, y: inside[0].y });
+  const last = inside[inside.length - 1];
+  if (last.t < length - 1e-4) inside.push({ t: length, y: last.y });
+  return inside;
+}
+
 function trimFacadeGableProfile(profile) {
   if (!profile || profile.length < 3) return profile;
 
@@ -704,20 +718,8 @@ function adjustFacadeProfilePeak(profile, leftOffset, width) {
 function facadePurlinProfileHeight(profile, t) {
   if (!profile?.length) return null;
 
-  if (t <= profile[0].t) {
-    if (profile.length < 2) return profile[0].y;
-    const next = profile[1];
-    const slope = (next.y - profile[0].y) / Math.max(next.t - profile[0].t, 1e-6);
-    return profile[0].y + slope * (t - profile[0].t);
-  }
-
-  if (t >= profile[profile.length - 1].t) {
-    if (profile.length < 2) return profile[profile.length - 1].y;
-    const previous = profile[profile.length - 2];
-    const last = profile[profile.length - 1];
-    const slope = (last.y - previous.y) / Math.max(last.t - previous.t, 1e-6);
-    return last.y + slope * (t - last.t);
-  }
+  if (t <= profile[0].t) return profile[0].y;
+  if (t >= profile[profile.length - 1].t) return profile[profile.length - 1].y;
 
   for (let index = 1; index < profile.length; index += 1) {
     const previous = profile[index - 1];

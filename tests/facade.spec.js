@@ -1,5 +1,36 @@
 import { test, expect } from '@playwright/test';
 
+test('facade cut profile is clamped to the measured row range', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
+
+  const result = await page.evaluate(() => {
+    const debug = globalThis.__holzDebug;
+    const profile = [
+      { t: -1, y: 9 },
+      { t: 2, y: 4 },
+      { t: 8, y: 4.5 },
+      { t: 11, y: 9 },
+    ];
+    const trimmed = debug.trimFacadeProfileToRange(profile, 10);
+    return {
+      beforeStart: debug.facadePurlinProfileHeight(profile, -2),
+      beforeEnd: debug.facadePurlinProfileHeight(profile, 12),
+      atStart: debug.facadePurlinProfileHeight(profile, 0),
+      atEnd: debug.facadePurlinProfileHeight(profile, 10),
+      trimmed,
+    };
+  });
+
+  expect(result.beforeStart).toBe(9);
+  expect(result.beforeEnd).toBe(9);
+  expect(result.atStart).toBeCloseTo(7.333, 2);
+  expect(result.atEnd).toBeCloseTo(7.5, 2);
+  expect(result.trimmed[0]).toEqual({ t: 0, y: 4 });
+  expect(result.trimmed[result.trimmed.length - 1]).toEqual({ t: 10, y: 4.5 });
+  expect(Math.max(...result.trimmed.map((point) => point.y))).toBe(4.5);
+});
+
 test('facade follows a gable roof with generic material names', async ({ page }) => {
   await page.goto('/?debug');
   await page.locator('#btnLibraryClose').click();

@@ -274,55 +274,67 @@ function buildFacadeRow(params) {
     origin, axisX, rowLength, params.bottomY, 2.5, axisZ,
   );
 
-  const roofRayProfile = buildFacadeRoofRayProfile(
-    origin, axisX, rowLength, params.bottomY, axisZ,
+  const purlinPlane = buildFacadePurlinPlane(
+    origin, axisX, rowLength, params.bottomY,
   );
-  const roofProfileRaw = roofRayProfile || buildFacadePurlinProfile(
-    origin, axisX, rowLength, params.bottomY, 2.5, null, axisZ,
+  const purlinPlaneReliable = Boolean(
+    purlinPlane
+    && purlinPlane.samples >= 6
+    && Number.isFinite(purlinPlane.rms)
+    && purlinPlane.rms <= 0.05,
   );
-  const roofProfile = sharpenFacadePurlinProfile(roofProfileRaw);
-  const roofInRow = (roofProfile || [])
-    .filter((point) => point.t >= -0.25 && point.t <= rowLength + 0.25);
-  const roofBase = roofInRow.length >= 2 ? roofInRow : (roofProfile || []);
 
   let cutProfile = null;
-  let cutPlane = null;
+  let cutPlane = purlinPlaneReliable ? purlinPlane : null;
 
-  if (roofBase.length >= 2) {
-    const roofLine = fitFacadeProfileLine(roofBase);
-    const roofVariation = roofLine ? Math.abs(roofLine.slope) * rowLength : 0;
-    const roofIsGable = roofProfile?.length === 3
-      && roofProfile[1].y > Math.max(roofProfile[0].y, roofProfile[2].y) + 0.2;
+  if (!cutPlane) {
+    const roofRayProfile = buildFacadeRoofRayProfile(
+      origin, axisX, rowLength, params.bottomY, axisZ,
+    );
+    const roofProfileRaw = roofRayProfile || buildFacadePurlinProfile(
+      origin, axisX, rowLength, params.bottomY, 2.5, null, axisZ,
+    );
+    const roofProfile = sharpenFacadePurlinProfile(roofProfileRaw);
+    const roofInRow = (roofProfile || [])
+      .filter((point) => point.t >= -0.25 && point.t <= rowLength + 0.25);
+    const roofBase = roofInRow.length >= 2 ? roofInRow : (roofProfile || []);
 
-    if (roofIsGable) {
+    if (roofBase.length >= 2) {
+      const roofLine = fitFacadeProfileLine(roofBase);
+      const roofVariation = roofLine ? Math.abs(roofLine.slope) * rowLength : 0;
+      const roofIsGable = roofProfile?.length === 3
+        && roofProfile[1].y > Math.max(roofProfile[0].y, roofProfile[2].y) + 0.2;
+
+      if (roofIsGable) {
+        cutProfile = roofProfile;
+      } else if (roofVariation > 0.03) {
+        cutProfile = roofBase;
+      } else {
+        const values = roofBase.map((point) => point.y).sort((a, b) => a - b);
+        cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
+      }
+    } else if (wallProfile?.length >= 2) {
+      const wallLine = fitFacadeProfileLine(wallProfile);
+      const wallVariation = wallLine ? Math.abs(wallLine.slope) * rowLength : 0;
+      if (wallVariation > 0.03) {
+        cutProfile = wallProfile;
+      } else {
+        const values = wallProfile.map((point) => point.y).sort((a, b) => a - b);
+        cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
+      }
+    } else if (roofProfile?.length) {
       cutProfile = roofProfile;
-    } else if (roofVariation > 0.03) {
-      cutProfile = roofBase;
-    } else {
-      const values = roofBase.map((point) => point.y).sort((a, b) => a - b);
-      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
     }
-  } else if (wallProfile?.length >= 2) {
-    const wallLine = fitFacadeProfileLine(wallProfile);
-    const wallVariation = wallLine ? Math.abs(wallLine.slope) * rowLength : 0;
-    if (wallVariation > 0.03) {
-      cutProfile = wallProfile;
-    } else {
-      const values = wallProfile.map((point) => point.y).sort((a, b) => a - b);
-      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
-    }
-  } else if (roofProfile?.length) {
-    cutProfile = roofProfile;
-  }
 
-  if (!cutPlane && !cutProfile) {
-    if (Number.isFinite(state.facadePurlinTopY)) {
-      cutPlane = { flatY: state.facadePurlinTopY };
-    } else {
-      cutProfile = [
-        { t: 0, y: bounds.max.y },
-        { t: rowLength, y: bounds.max.y },
-      ];
+    if (!cutPlane && !cutProfile) {
+      if (Number.isFinite(state.facadePurlinTopY)) {
+        cutPlane = { flatY: state.facadePurlinTopY };
+      } else {
+        cutProfile = [
+          { t: 0, y: bounds.max.y },
+          { t: rowLength, y: bounds.max.y },
+        ];
+      }
     }
   }
 
@@ -330,7 +342,9 @@ function buildFacadeRow(params) {
     origin: origin.clone(),
     axisX: axisX.clone(),
     plane: cutPlane,
-    profile: cutPlane ? null : cutProfile,
+    profile: cutPlane
+      ? null
+      : (trimFacadeProfileToRange(cutProfile, rowLength) || cutProfile),
   };
 
   const rowMaterial = state.facadeMaterial
@@ -350,10 +364,11 @@ function buildFacadeRow(params) {
       params.bottomY,
       origin.z + axisX.z * leftOffset,
     );
+    const rightSampleOffset = Math.min(rightOffset, rowLength);
     const rightPoint = new THREE.Vector3(
-      origin.x + axisX.x * rightOffset,
+      origin.x + axisX.x * rightSampleOffset,
       params.bottomY,
-      origin.z + axisX.z * rightOffset,
+      origin.z + axisX.z * rightSampleOffset,
     );
 
     const sheetProfile = adjustFacadeProfilePeak(purlinContext.profile, leftOffset, params.width);
@@ -370,7 +385,7 @@ function buildFacadeRow(params) {
     for (let vertex = 0; vertex < position.count; vertex++) {
       const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
       const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
-      const t = leftOffset + x * params.width;
+      const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
       const purlinTop = facadePurlinTopForT(sheetContext, t);
       const topY = purlinTop !== null
         ? purlinTop

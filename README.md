@@ -62,7 +62,7 @@ The current migration was performed with the same password and new IVs/salt. Old
 
 ## Facade behavior
 
-Wall and roof targets are detected from known group names when available, with a geometry fallback (vertical/top surface area) for new models whose groups are named differently. The row top follows the nearest roof plane or a vertical ray profile at the clicked wall, so gable and mono-pitch walls use their actual roof line instead of a global average. The second click is resolved against both clicked wall planes; a corner/edge click no longer makes the row fail when the second point is on the adjacent wall.
+Wall and roof targets are detected from known group names when available, with a geometry fallback (vertical/top surface area) for new models whose groups are named differently. For eave walls the roof surface is fitted as a plane and evaluated at the clicked wall, so the row reaches the roof/eave line instead of the highest purlin inside the roof. For gable walls the vertical roof ray profile is used, so the row follows the rake. Cut profiles are clamped to the row range and never extrapolated, so the first/last sheet cannot stick above the rest of the row. The second click is resolved against both clicked wall planes; a corner/edge click no longer makes the row fail when the second point is on the adjacent wall.
 
 ## Tests
 
