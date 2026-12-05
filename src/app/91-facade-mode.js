@@ -22,6 +22,7 @@ function buildFacadeSheetOutline(sheet) {
   line.matrix.copy(mesh.matrixWorld);
   line.renderOrder = 1004;
   line.frustumCulled = false;
+  line.raycast = () => {};
   line.userData.ownsFacadeMaterial = Boolean(clippingPlanes?.length);
   facadeSelectionGroup.add(line);
   facadeSelectionGroup.visible = true;
@@ -339,19 +340,21 @@ function buildFacadeRow(params) {
   }
 
   if (cutProfile?.length) {
-    const purlinTopProfile = buildFacadePurlinBboxProfile(
-      origin, axisX, rowLength, params.bottomY, axisZ,
+    const purlinBottomProfile = buildFacadePurlinBboxProfile(
+      origin, axisX, rowLength, params.bottomY, axisZ, 0.35, true,
     );
-    if (purlinTopProfile?.length >= 2) {
+    if (purlinBottomProfile?.length >= 2) {
       const peak = cutProfile.reduce(
         (best, point) => (point.y > best.y ? point : best),
         cutProfile[0],
       );
-      const purlinTop = facadePurlinProfileHeight(purlinTopProfile, peak.t);
-      if (purlinTop !== null) {
-        const drop = Math.max(0, peak.y - (purlinTop - 0.01));
-        if (drop > 1e-4) {
-          cutProfile = cutProfile.map((point) => ({ t: point.t, y: point.y - drop }));
+      const purlinBottom = facadePurlinProfileHeight(purlinBottomProfile, peak.t);
+      if (purlinBottom !== null) {
+        const targetPeak = purlinBottom - 0.01;
+        if (peak.y > targetPeak) {
+          cutProfile = cutProfile.map((point) => (
+            point === peak ? { t: point.t, y: targetPeak } : point
+          ));
         }
       }
     }
@@ -480,12 +483,8 @@ function buildFacadeRow(params) {
       ownsMaterial = true;
     }
 
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
-    mesh.quaternion.setFromRotationMatrix(basis);
-    mesh.userData.ownsFacadeMaterial = ownsMaterial;
-    mesh.userData.facadeSheet = {
-      mesh,
+    const sheetData = {
+      mesh: null,
       length: Math.max(0, visibleTop - params.bottomY),
       bottomY: params.bottomY,
       topLeft,
@@ -498,7 +497,43 @@ function buildFacadeRow(params) {
       leftOffset,
       width: params.width,
     };
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
+    mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.userData.ownsFacadeMaterial = ownsMaterial;
+    sheetData.mesh = mesh;
+    mesh.userData.facadeSheet = sheetData;
     group.add(mesh);
+
+    if (tallCut) {
+      mesh.raycast = () => {};
+
+      const proxyGeometry = base.clone();
+      const proxyPosition = proxyGeometry.attributes.position;
+      for (let vertex = 0; vertex < proxyPosition.count; vertex++) {
+        const x = THREE.MathUtils.clamp(proxyPosition.getX(vertex) / baseWidth, 0, 1);
+        const y = THREE.MathUtils.clamp(proxyPosition.getY(vertex) / baseHeight, 0, 1);
+        const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
+        const purlinTop = facadePurlinTopForT(sheetContext, t);
+        const topY = purlinTop !== null
+          ? purlinTop
+          : topLeft + (topRight - topLeft) * x;
+        const height = Math.max(0.08, topY - params.bottomY);
+        proxyPosition.setY(vertex, y * height);
+      }
+      proxyPosition.needsUpdate = true;
+      proxyGeometry.computeVertexNormals();
+      proxyGeometry.computeBoundingBox();
+      proxyGeometry.computeBoundingSphere();
+
+      const proxy = new THREE.Mesh(proxyGeometry, facadePickMaterial);
+      proxy.position.copy(mesh.position);
+      proxy.quaternion.copy(mesh.quaternion);
+      proxy.userData.facadeSheet = sheetData;
+      proxy.userData.facadeProxy = true;
+      group.add(proxy);
+    }
   }
 
   if (!group.children.length) {

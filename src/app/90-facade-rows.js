@@ -3,6 +3,11 @@
 const facadeRaycaster = new THREE.Raycaster();
 const facadeDown = new THREE.Vector3(0, -1, 0);
 const facadeUp = new THREE.Vector3(0, 1, 0);
+const facadePickMaterial = new THREE.MeshBasicMaterial({
+  visible: false,
+  side: THREE.DoubleSide,
+});
+
 const facadeDefaultElement = {
   id: 'wandtrapezblech',
   name: 'Wandtrapezblech',
@@ -460,7 +465,7 @@ function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5,
   return [...bins.values()].sort((a, b) => a.t - b.t);
 }
 
-function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = null, tolerance = 0.35) {
+function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = null, tolerance = 0.35, useBottom = false) {
   const targets = state.facadePurlinTargets || [];
   if (!targets.length) return null;
 
@@ -475,6 +480,7 @@ function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = nu
   const bbox = new THREE.Box3();
 
   for (const element of targets) {
+    if (!/koppelpfett|pfett|purlin/i.test(element.group?.label || '')) continue;
     const object = element.object;
     if (!object) continue;
     bbox.setFromObject(object);
@@ -501,8 +507,9 @@ function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = nu
 
     const t = (Math.max(0, minT) + Math.min(length, maxT)) / 2;
     const key = Math.round(t * 20) / 20;
+    const y = useBottom ? bbox.min.y : bbox.max.y;
     const current = points.get(key);
-    if (!current || bbox.max.y > current.y) points.set(key, { t, y: bbox.max.y });
+    if (!current || y > current.y) points.set(key, { t, y });
   }
 
   if (points.size < 2) return null;
@@ -1118,7 +1125,7 @@ function refreshFacadeSheets(openPanel = false) {
     let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;
-      if (!sheet) continue;
+      if (!sheet || mesh.userData.facadeProxy) continue;
       sheet.row = row;
       sheet.rowIndex = rowIndex;
       sheet.name = `${t('facadeSheetName')} ${sheetIndex + 1}`;
