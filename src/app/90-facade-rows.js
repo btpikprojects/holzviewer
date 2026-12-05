@@ -480,11 +480,14 @@ function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = nu
   const bbox = new THREE.Box3();
 
   for (const element of targets) {
-    if (!/koppelpfett|pfett|purlin/i.test(element.group?.label || '')) continue;
     const object = element.object;
     if (!object) continue;
     bbox.setFromObject(object);
     if (bbox.isEmpty()) continue;
+
+    const size = bbox.getSize(new THREE.Vector3());
+    const horizontal = [size.x, size.z].sort((a, b) => a - b);
+    if (horizontal[1] < 2 || horizontal[0] > 0.8 || size.y > 0.8) continue;
 
     let minN = Infinity;
     let maxN = -Infinity;

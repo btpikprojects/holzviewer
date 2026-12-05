@@ -261,6 +261,7 @@ function buildFacadeRow(params) {
   const axisY = new THREE.Vector3().fromArray(params.axisY);
   const axisZ = new THREE.Vector3().fromArray(params.axisZ);
   const bounds = facadeModelBounds();
+  const cutBottomY = Number.isFinite(state.groundY) ? state.groundY : bounds.min.y;
   const baseWidth = state.facadeBase.width;
   const baseHeight = state.facadeBase.height;
   const basis = new THREE.Matrix4().makeBasis(axisX, axisY, axisZ);
@@ -272,11 +273,11 @@ function buildFacadeRow(params) {
     : (params.count - 1) * params.effectiveWidth + params.width;
 
   const wallProfile = buildFacadeWallTopProfile(
-    origin, axisX, rowLength, params.bottomY, 2.5, axisZ,
+    origin, axisX, rowLength, cutBottomY, 2.5, axisZ,
   );
 
   const purlinPlane = buildFacadePurlinPlane(
-    origin, axisX, rowLength, params.bottomY,
+    origin, axisX, rowLength, cutBottomY,
   );
   const purlinPlaneReliable = Boolean(
     purlinPlane
@@ -290,10 +291,10 @@ function buildFacadeRow(params) {
 
   if (!cutPlane) {
     const roofRayProfile = buildFacadeRoofRayProfile(
-      origin, axisX, rowLength, params.bottomY, axisZ,
+      origin, axisX, rowLength, cutBottomY, axisZ,
     );
     const roofProfileRaw = roofRayProfile || buildFacadePurlinProfile(
-      origin, axisX, rowLength, params.bottomY, 2.5, null, axisZ,
+      origin, axisX, rowLength, cutBottomY, 2.5, null, axisZ,
     );
     const roofProfile = sharpenFacadePurlinProfile(roofProfileRaw);
     const roofInRow = (roofProfile || [])
@@ -341,7 +342,7 @@ function buildFacadeRow(params) {
 
   if (cutProfile?.length) {
     const purlinBottomProfile = buildFacadePurlinBboxProfile(
-      origin, axisX, rowLength, params.bottomY, axisZ, 0.35, true,
+      origin, axisX, rowLength, cutBottomY, axisZ, 0.35, true,
     );
     if (purlinBottomProfile?.length >= 2) {
       const peak = cutProfile.reduce(

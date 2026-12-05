@@ -37,6 +37,72 @@ test('v3 library project loads the model', async ({ page }) => {
   await expect(page.locator('#fileName')).toContainText('.dae');
 });
 
+test('v3 facade gable cut is independent of the row offset', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/?debug');
+  await page.locator('#libraryPassword').fill(password);
+  await page.locator('#libraryUnlockButton').click();
+  await expect(page.locator('.project-card')).toHaveCount(2, { timeout: 30000 });
+  await page.locator('.project-card').first().click();
+  await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 150000 });
+  await page.waitForTimeout(2500);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(2200);
+  await page.locator('.facade-card').first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const debug = globalThis.__holzDebug;
+    const base = {
+      elementId: 'wandtrapezblech',
+      origin: [31.13, 0.31, 27.58],
+      axisX: [0, 0, -1],
+      axisY: [0, 1, 0],
+      axisZ: [1, 0, 0],
+      bottomY: 0.31,
+      offset: 0.07,
+      color: '#c7d0da',
+      width: 1.0839099884033203,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 15,
+      length: 15.48,
+    };
+
+    const topsForOffset = (delta) => {
+      const params = {
+        ...base,
+        origin: [base.origin[0], base.origin[1] + delta, base.origin[2]],
+        bottomY: base.bottomY + delta,
+        offset: base.offset + delta,
+      };
+      const group = debug.buildFacadeRow(params);
+      if (!group) return [];
+      const tops = group.children
+        .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+        .map((child) => Number(child.userData.facadeSheet.visibleTop.toFixed(4)));
+      group.removeFromParent();
+      return tops;
+    };
+
+    return {
+      base: topsForOffset(0),
+      shifted: topsForOffset(1),
+    };
+  });
+
+  expect(result.base.length).toBeGreaterThan(10);
+  expect(result.shifted).toEqual(result.base);
+  expect(Math.max(...result.base)).toBeCloseTo(4.823, 1);
+});
+
 test('v3 facade rear eave uses the roof plane at the wall', async ({ page }) => {
   test.setTimeout(180000);
   await page.goto('/?debug');
