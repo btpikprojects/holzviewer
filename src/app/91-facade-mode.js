@@ -270,80 +270,49 @@ function buildFacadeRow(params) {
     ? params.length
     : (params.count - 1) * params.effectiveWidth + params.width;
 
-  const wallProfileRaw = buildFacadeWallTopProfile(origin, axisX, rowLength, params.bottomY);
-  const wallProfile = sharpenFacadePurlinProfile(wallProfileRaw);
-  const wideWallRaw = buildFacadeWallTopProfile(origin, axisX, rowLength, params.bottomY, 12);
-  const wideWall = trimFacadeGableProfile(sharpenFacadePurlinProfile(wideWallRaw));
-  const wallEnvelope = facadeProfileEnvelope(wideWallRaw);
-  const wallGable = trimFacadeGableProfile(wallEnvelope);
-  const wallIsGable = wallGable?.length === 3
-    && wallGable[1].y > Math.max(wallGable[0].y, wallGable[2].y) + 0.3;
-
-  const purlinProfileRaw = buildFacadePurlinProfile(
-    origin, axisX, rowLength, params.bottomY, 2.5, wallEnvelope,
+  const wallProfile = buildFacadeWallTopProfile(
+    origin, axisX, rowLength, params.bottomY, 2.5, axisZ,
   );
-  const purlinInRow = (purlinProfileRaw || [])
+
+  const roofRayProfile = buildFacadeRoofRayProfile(
+    origin, axisX, rowLength, params.bottomY, axisZ,
+  );
+  const roofProfileRaw = roofRayProfile || buildFacadePurlinProfile(
+    origin, axisX, rowLength, params.bottomY, 2.5, null, axisZ,
+  );
+  const roofProfile = sharpenFacadePurlinProfile(roofProfileRaw);
+  const roofInRow = (roofProfile || [])
     .filter((point) => point.t >= -0.25 && point.t <= rowLength + 0.25);
-  const purlinBase = purlinInRow.length >= 2 ? purlinInRow : (purlinProfileRaw || []);
-  const purlinProfile = sharpenFacadePurlinProfile(purlinBase);
-  const purlinIsGable = purlinProfile?.length === 3
-    && purlinProfile[1].y > Math.max(purlinProfile[0].y, purlinProfile[2].y) + 0.3;
+  const roofBase = roofInRow.length >= 2 ? roofInRow : (roofProfile || []);
 
   let cutProfile = null;
   let cutPlane = null;
 
-  if (purlinIsGable) {
-    cutProfile = combineFacadeGableProfiles(wallIsGable ? wallGable : wideWall, purlinProfile);
-  } else if (purlinBase.length >= 2) {
-    const purlinLine = fitFacadeProfileLine(purlinBase);
-    const purlinVariation = purlinLine ? Math.abs(purlinLine.slope) * rowLength : 0;
-    let purlinRms = Infinity;
+  if (roofBase.length >= 2) {
+    const roofLine = fitFacadeProfileLine(roofBase);
+    const roofVariation = roofLine ? Math.abs(roofLine.slope) * rowLength : 0;
+    const roofIsGable = roofProfile?.length === 3
+      && roofProfile[1].y > Math.max(roofProfile[0].y, roofProfile[2].y) + 0.2;
 
-    if (purlinLine) {
-      let residualSum = 0;
-      for (const point of purlinBase) {
-        const predicted = purlinLine.slope * point.t + purlinLine.intercept;
-        const residual = point.y - predicted;
-        residualSum += residual * residual;
-      }
-      purlinRms = Math.sqrt(residualSum / purlinBase.length);
-    }
-
-    if (purlinLine && purlinVariation > 0.03) {
-      if (purlinRms <= 0.03) {
-        const maxY = Math.max(...purlinBase.map((point) => point.y));
-        cutProfile = [
-          { t: 0, y: Math.min(maxY, purlinLine.intercept) },
-          { t: rowLength, y: Math.min(maxY, purlinLine.slope * rowLength + purlinLine.intercept) },
-        ];
-      } else {
-        cutProfile = purlinBase;
-      }
+    if (roofIsGable) {
+      cutProfile = roofProfile;
+    } else if (roofVariation > 0.03) {
+      cutProfile = roofBase;
     } else {
-      const values = purlinBase.map((point) => point.y).sort((a, b) => a - b);
+      const values = roofBase.map((point) => point.y).sort((a, b) => a - b);
       cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
     }
-  } else {
-    const wallLine = fitFacadeProfileLine(wallEnvelope);
+  } else if (wallProfile?.length >= 2) {
+    const wallLine = fitFacadeProfileLine(wallProfile);
     const wallVariation = wallLine ? Math.abs(wallLine.slope) * rowLength : 0;
-
-    if (wallIsGable) {
-      cutProfile = wallGable;
-    } else if (wallLine && wallVariation > 0.03) {
-      cutProfile = [
-        { t: 0, y: wallLine.intercept },
-        { t: rowLength, y: wallLine.slope * rowLength + wallLine.intercept },
-      ];
-    } else if (wallEnvelope?.length) {
-      const values = wallEnvelope.map((point) => point.y).sort((a, b) => a - b);
-      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
-    } else if (wideWall?.length) {
-      cutProfile = wideWall;
-    } else if (wallProfile?.length) {
+    if (wallVariation > 0.03) {
       cutProfile = wallProfile;
-    } else if (purlinProfile?.length) {
-      cutProfile = purlinProfile;
+    } else {
+      const values = wallProfile.map((point) => point.y).sort((a, b) => a - b);
+      cutPlane = { flatY: values[Math.floor(values.length * 0.85)] };
     }
+  } else if (roofProfile?.length) {
+    cutProfile = roofProfile;
   }
 
   if (!cutPlane && !cutProfile) {
@@ -609,6 +578,26 @@ function exitFacadeMode() {
   updateFacadeHud();
 }
 
+function facadePlaneCandidate(hit) {
+  if (!hit?.normal) return null;
+  const normal = hit.normal.clone();
+  normal.y = 0;
+  if (normal.lengthSq() < 1e-8) return null;
+  normal.normalize();
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point);
+  const project = (point) => {
+    const projected = point.clone();
+    projected.addScaledVector(normal, -plane.distanceToPoint(projected));
+    return projected;
+  };
+  return {
+    normal,
+    plane,
+    project,
+    cameraDistance: Math.abs(plane.distanceToPoint(camera.position)),
+  };
+}
+
 function handleFacadeClick(clientX, clientY, options = {}) {
   const preferSheet = Boolean(options.altKey);
 
@@ -620,7 +609,28 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     }
   }
 
-  const hit = pickFacadePoint(clientX, clientY);
+  let hit = pickFacadePoint(clientX, clientY);
+  if (!hit && state.facadeStage === 'second' && state.facadeStart) {
+    const ray = facadePointerRay(clientX, clientY);
+    if (ray) {
+      const start = state.facadeStart;
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+        start.normal.clone().normalize(),
+        start.point,
+      );
+      const point = ray.intersectPlane(plane, new THREE.Vector3());
+      if (point) {
+        hit = {
+          point,
+          normal: start.normal.clone(),
+          element: start.element,
+          kind: 'plane',
+          hit: null,
+        };
+      }
+    }
+  }
+
   if (!hit) {
     const existingSheet = pickFacadeSheetAt(clientX, clientY);
     if (existingSheet) {
@@ -646,27 +656,46 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     return;
   }
 
-  const normal = start.normal.clone().normalize();
-  const raw = hit.point.clone().sub(start.point);
-  const horizontal = raw.clone();
-  horizontal.y = 0;
-  const direction = horizontal.addScaledVector(normal, -horizontal.dot(normal));
-  const length = direction.length();
+  const candidates = [];
+  for (const source of [start, hit]) {
+    const candidate = facadePlaneCandidate(source);
+    if (!candidate) continue;
+    if (candidates.some((existing) => (
+      Math.abs(existing.plane.distanceToPoint(source.point)) < 0.01
+      && Math.abs(existing.normal.dot(candidate.normal)) > 0.999
+    ))) continue;
 
-  if (length < 0.2) {
+    const first = candidate.project(start.point);
+    const second = candidate.project(hit.point);
+    const raw = second.clone().sub(first);
+    raw.y = 0;
+    const length = raw.length();
+    if (length < 0.2) continue;
+    candidates.push({ ...candidate, first, second, raw, length });
+  }
+
+  const best = candidates
+    .sort((a, b) => b.length - a.length || a.cameraDistance - b.cameraDistance)[0];
+
+  if (!best) {
     toast(t('facadeBadRow'), 'info', 2600);
     return;
   }
 
-  direction.normalize();
+  const normal = best.normal;
+  const startPoint = best.first;
+  const secondPoint = best.second;
+  const raw = best.raw;
+  const length = best.length;
+  const direction = raw.clone().normalize();
   const axisZ = normal.clone();
   const axisY = new THREE.Vector3(0, 1, 0).addScaledVector(axisZ, -axisZ.y);
   if (axisY.lengthSq() < 1e-6) axisY.set(0, 1, 0);
   axisY.normalize();
   const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
-  const originPoint = axisX.dot(raw) >= 0 ? start.point.clone() : hit.point.clone();
+  const originPoint = axisX.dot(raw) >= 0 ? startPoint.clone() : secondPoint.clone();
 
-  const concreteY = findFacadeConcreteY(start.point);
+  const concreteY = findFacadeConcreteY(startPoint);
   const bottomY = concreteY + state.facadeOffset;
   const origin = new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
     .addScaledVector(axisZ, 0.02);
@@ -1027,6 +1056,7 @@ async function openFacadeLibrary() {
   setLibraryOpen(false);
   try {
     await loadFacadeElements();
+    await ensureFacadeElement();
   } catch (error) {
     console.error('Facade library failed', error);
     toast(t('facadeLoadError'), 'warn', 4000);

@@ -18,6 +18,57 @@ function facadeModelBounds() {
   return new THREE.Box3().setFromObject(modelHolder);
 }
 
+function measureFacadeElement(element) {
+  const object = element.object;
+  if (!object) return null;
+  object.updateWorldMatrix(true, true);
+  const bbox = new THREE.Box3().setFromObject(object);
+  if (bbox.isEmpty()) return null;
+  const size = bbox.getSize(new THREE.Vector3());
+
+  let verticalArea = 0;
+  let topArea = 0;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const cross = new THREE.Vector3();
+
+  object.traverse((child) => {
+    if (!child.isMesh || !child.geometry?.attributes?.position) return;
+    const position = child.geometry.attributes.position;
+    const index = child.geometry.index;
+    const total = Math.floor((index ? index.count : position.count) / 3);
+    for (let triangle = 0; triangle < total; triangle += 1) {
+      const ia = index ? index.getX(triangle * 3) : triangle * 3;
+      const ib = index ? index.getX(triangle * 3 + 1) : triangle * 3 + 1;
+      const ic = index ? index.getX(triangle * 3 + 2) : triangle * 3 + 2;
+      a.fromBufferAttribute(position, ia).applyMatrix4(child.matrixWorld);
+      b.fromBufferAttribute(position, ib).applyMatrix4(child.matrixWorld);
+      c.fromBufferAttribute(position, ic).applyMatrix4(child.matrixWorld);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      cross.crossVectors(ab, ac);
+      const doubleArea = cross.length();
+      if (doubleArea < 1e-9) continue;
+      const area = doubleArea * 0.5;
+      const normalY = cross.y / doubleArea;
+      if (normalY >= 0.55) topArea += area;
+      else if (Math.abs(normalY) < 0.55) verticalArea += area;
+    }
+  });
+
+  return {
+    element,
+    bbox,
+    size,
+    verticalArea,
+    topArea,
+    maxY: bbox.max.y,
+  };
+}
+
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|rafter|sparren/i;
@@ -33,11 +84,48 @@ function prepareFacadeTargets() {
   state.facadeWallTargets = state.elements.filter((element) =>
     wallPattern.test(element.group?.label || ''));
 
+  const knownWalls = state.facadeWallTargets.length > 0;
+  const knownRoof = state.facadePurlinTargets.length > 0;
+  const knownConcrete = state.facadeConcreteTargets.length > 0;
+  const unknownTargets = !knownWalls || !knownRoof || !knownConcrete;
+  const measured = unknownTargets
+    ? state.elements
+      .filter((element) => !state.facadeConcreteTargets.includes(element))
+      .map(measureFacadeElement)
+      .filter(Boolean)
+    : [];
+
+  if (!knownConcrete) {
+    const concreteCandidates = measured
+      .filter((item) => item.maxY <= state.groundY + 1.5 && item.size.y < 1.5 && item.topArea >= 1.0)
+      .sort((a, b) => b.topArea - a.topArea);
+    state.facadeConcreteTargets = concreteCandidates.map((item) => item.element);
+  }
+
+  if (!knownWalls) {
+    const candidates = measured
+      .filter((item) => item.size.y >= 1.2 && item.verticalArea >= 2.0)
+      .sort((a, b) => b.verticalArea - a.verticalArea);
+    state.facadeWallTargets = candidates.map((item) => item.element);
+  }
+
+  if (!knownRoof) {
+    const wallSet = new Set(state.facadeWallTargets);
+    const candidates = measured
+      .filter((item) => !wallSet.has(item.element))
+      .filter((item) => item.maxY > state.groundY + 1.0 && item.topArea >= 0.5)
+      .sort((a, b) => b.topArea - a.topArea);
+    state.facadePurlinTargets = candidates.map((item) => item.element);
+  }
+
   if (!state.facadeTargets.length) {
     state.facadeTargets = state.elements.filter((element) =>
       !state.facadeConcreteTargets.includes(element));
   }
-  if (!state.facadeWallTargets.length) state.facadeWallTargets = state.facadeTargets;
+  if (!state.facadeWallTargets.length) {
+    const wallSet = new Set(state.facadeWallTargets);
+    state.facadeWallTargets = state.facadeTargets.filter((element) => !wallSet.has(element));
+  }
 
   for (const element of [
     ...state.facadeTargets,
@@ -109,6 +197,16 @@ function facadeElementForHit(hit) {
   return null;
 }
 
+function facadePointerRay(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  return facadeRaycaster.ray.clone();
+}
+
 function pickFacadePoint(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -119,28 +217,40 @@ function pickFacadePoint(clientX, clientY) {
 
   const pointer = new THREE.Vector2(x, y);
   facadeRaycaster.setFromCamera(pointer, camera);
-  const hits = facadeRaycaster.intersectObjects(elementPickTargets(), true);
 
-  for (const rawHit of hits) {
-    if (!rawHit.face) continue;
-    const element = facadeElementForHit(rawHit);
-    if (element && state.facadeConcreteTargets?.includes(element)) continue;
+  const hitFrom = (targets) => {
+    if (!targets.length) return null;
+    const hits = facadeRaycaster.intersectObjects(targets, true);
+    for (const rawHit of hits) {
+      if (!rawHit.face) continue;
+      const element = facadeElementForHit(rawHit);
+      if (element && state.facadeConcreteTargets?.includes(element)) continue;
 
-    const resolved = resolveBatchedHit(rawHit);
-    if (!resolved.object?.isMesh || !resolved.face) continue;
+      const resolved = resolveBatchedHit(rawHit);
+      if (!resolved.object?.isMesh || !resolved.face) continue;
 
-    const normal = resolved.face.normal.clone();
-    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
-    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+      const normal = resolved.face.normal.clone();
+      normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+      if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+      if (Math.abs(normal.y) > 0.55) continue;
 
-    const point = rawHit.point.clone();
-    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+      const point = rawHit.point.clone();
+      if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
-    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
-    return { point: snapped.point, normal, element, kind: snapped.kind, hit: resolved };
-  }
+      const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+      return { point: snapped.point, normal, element, kind: snapped.kind, hit: resolved };
+    }
+    return null;
+  };
 
-  return null;
+  const wallTargets = (state.facadeWallTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  const wallHit = hitFrom(wallTargets);
+  if (wallHit) return wallHit;
+
+  // Fallback for models whose wall groups are not recognizable by name/geometry.
+  return hitFrom(elementPickTargets());
 }
 
 function findFacadeConcreteY(point) {
@@ -314,17 +424,20 @@ function buildFacadePurlinPlane(origin, axisX, length, bottomY) {
   };
 }
 
-function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5) {
+function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5, axisZ = null) {
   const samples = state.facadeWallSamples || [];
   if (!samples.length) return null;
 
   const axis = new THREE.Vector2(axisX.x, axisX.z);
   if (axis.lengthSq() < 1e-8) return null;
   axis.normalize();
+  const normal = axisZ
+    ? new THREE.Vector2(axisZ.x, axisZ.z).normalize()
+    : new THREE.Vector2(-axis.y, axis.x);
 
   const binSize = 0.25;
-  const maxPerp = 8;
   const bins = new Map();
+  const planeTolerance = 0.35;
 
   for (const sample of samples) {
     if (sample.y < bottomY + 0.5) continue;
@@ -334,8 +447,8 @@ function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5)
     const t = dx * axis.x + dz * axis.y;
     if (t < -margin || t > length + margin) continue;
 
-    const perp = Math.abs(dx * axis.y - dz * axis.x);
-    if (perp > maxPerp) continue;
+    const perp = Math.abs(dx * normal.x + dz * normal.y);
+    if (perp > planeTolerance) continue;
 
     const bin = Math.floor(t / binSize);
     const current = bins.get(bin);
@@ -347,69 +460,83 @@ function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5)
   return [...bins.values()].sort((a, b) => a.t - b.t);
 }
 
-function buildFacadePurlinProfile(origin, axisX, length, bottomY, margin = 2.5, wallProfile = null) {
+function buildFacadeRoofRayProfile(origin, axisX, length, bottomY, axisZ = null) {
+  const targets = state.facadePurlinTargets || [];
+  if (!targets.length) return null;
+
+  const axis = new THREE.Vector2(axisX.x, axisX.z);
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+  const bounds = facadeModelBounds();
+  const originPoint = new THREE.Vector3();
+  const points = [];
+  const step = 0.25;
+
+  for (let t = 0; t <= length + 0.001; t += step) {
+    const x = origin.x + axis.x * t;
+    const z = origin.z + axis.y * t;
+    originPoint.set(x, bounds.max.y + 1, z);
+    const hits = facadeRaycast(originPoint, facadeDown, targets);
+    if (!hits.length) continue;
+    const y = hits[0].point.y;
+    if (y <= bottomY + 0.2) continue;
+    points.push({ t: Math.min(t, length), y });
+  }
+
+  return points.length >= 2 ? points : null;
+}
+
+function buildFacadePurlinProfile(origin, axisX, length, bottomY, margin = 2.5, wallProfile = null, axisZ = null) {
   const samples = state.facadePurlinSamples || [];
   if (!samples.length) return null;
 
   const axis = new THREE.Vector2(axisX.x, axisX.z);
   if (axis.lengthSq() < 1e-8) return null;
   axis.normalize();
+  const normal = axisZ
+    ? new THREE.Vector2(axisZ.x, axisZ.z).normalize()
+    : new THREE.Vector2(-axis.y, axis.x);
 
   const binSize = 0.25;
-  const maxPerp = 8;
-  const bins = new Map();
+  const candidates = [];
+  const planeCounts = new Map();
 
   for (const sample of samples) {
-    if (sample.y < bottomY + 0.5) continue;
+    if (sample.y < bottomY + 0.4) continue;
 
     const dx = sample.x - origin.x;
     const dz = sample.z - origin.z;
     const t = dx * axis.x + dz * axis.y;
     if (t < -margin || t > length + margin) continue;
 
-    const perp = Math.abs(dx * axis.y - dz * axis.x);
-    if (perp > maxPerp) continue;
+    const perp = Math.abs(dx * normal.x + dz * normal.y);
+    if (perp < 0.05 || perp > 25) continue;
 
-    const wallY = wallProfile?.length
-      ? facadePurlinProfileHeight(wallProfile, t)
-      : null;
-    if (wallY !== null && (sample.y < wallY - 0.05 || sample.y > wallY + 0.9)) continue;
+    const planeKey = Math.round(perp * 2) / 2;
+    planeCounts.set(planeKey, (planeCounts.get(planeKey) || 0) + 1);
+    candidates.push({ t, y: sample.y, perp });
+  }
 
-    const bin = Math.floor(t / binSize);
+  if (!candidates.length) return null;
+
+  const nearestPlane = [...planeCounts.entries()]
+    .filter(([, count]) => count >= 3)
+    .sort((a, b) => a[0] - b[0])[0]?.[0]
+    ?? [...planeCounts.entries()].sort((a, b) => a[0] - b[0])[0]?.[0];
+
+  const bins = new Map();
+  for (const candidate of candidates) {
+    if (Math.abs(candidate.perp - nearestPlane) > 3.0) continue;
+    const bin = Math.floor(candidate.t / binSize);
     const current = bins.get(bin);
-    if (!current) {
-      bins.set(bin, { t, y: sample.y, perp });
-    } else if (wallY !== null) {
-      if (sample.y < current.y - 0.01
-        || (Math.abs(sample.y - current.y) <= 0.01 && perp < current.perp)) {
-        bins.set(bin, { t, y: sample.y, perp });
-      }
-    } else if (perp < current.perp - 0.01
-      || (Math.abs(perp - current.perp) <= 0.01 && sample.y > current.y)) {
-      bins.set(bin, { t, y: sample.y, perp });
+    if (!current || candidate.y > current.y) {
+      bins.set(bin, { t: candidate.t, y: candidate.y });
     }
   }
 
   if (!bins.size) return null;
 
-  const sorted = [...bins.values()].sort((a, b) => a.t - b.t);
-  const clusters = [];
-  for (const bin of sorted) {
-    const last = clusters[clusters.length - 1];
-    if (last && bin.t - last.end <= binSize * 1.6) {
-      last.tSum += bin.t;
-      last.ySum += bin.y;
-      last.count += 1;
-      last.end = bin.t;
-    } else {
-      clusters.push({ tSum: bin.t, ySum: bin.y, count: 1, end: bin.t });
-    }
-  }
-
-  return clusters.map((cluster) => ({
-    t: cluster.tSum / cluster.count,
-    y: cluster.ySum / cluster.count,
-  }));
+  return [...bins.values()].sort((a, b) => a.t - b.t);
 }
 
 function facadeProfileEnvelope(profile, halfWindow = 1.5) {

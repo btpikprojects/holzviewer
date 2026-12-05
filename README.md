@@ -60,6 +60,10 @@ node scripts/rekey-library.mjs
 
 The current migration was performed with the same password and new IVs/salt. Old thumbnails and project names still exist in **git history**. Removing them requires a destructive history rewrite and force-push; see `docs/security/history-rewrite.md`. Do not run it without a backup and explicit approval.
 
+## Facade behavior
+
+Wall and roof targets are detected from known group names when available, with a geometry fallback (vertical/top surface area) for new models whose groups are named differently. The row top follows the nearest roof plane or a vertical ray profile at the clicked wall, so gable and mono-pitch walls use their actual roof line instead of a global average. The second click is resolved against both clicked wall planes; a corner/edge click no longer makes the row fail when the second point is on the adjacent wall.
+
 ## Tests
 
 `tests/library.spec.js` is skipped unless `LIBRARY_PASSWORD` is set. Set it locally to run the real library flow:
