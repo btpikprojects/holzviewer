@@ -460,6 +460,55 @@ function buildFacadeWallTopProfile(origin, axisX, length, bottomY, margin = 2.5,
   return [...bins.values()].sort((a, b) => a.t - b.t);
 }
 
+function buildFacadePurlinBboxProfile(origin, axisX, length, bottomY, axisZ = null, tolerance = 0.35) {
+  const targets = state.facadePurlinTargets || [];
+  if (!targets.length) return null;
+
+  const axis = new THREE.Vector2(axisX.x, axisX.z);
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+  const normal = axisZ
+    ? new THREE.Vector2(axisZ.x, axisZ.z).normalize()
+    : new THREE.Vector2(-axis.y, axis.x);
+  const plane = origin.x * normal.x + origin.z * normal.y;
+  const points = new Map();
+  const bbox = new THREE.Box3();
+
+  for (const element of targets) {
+    const object = element.object;
+    if (!object) continue;
+    bbox.setFromObject(object);
+    if (bbox.isEmpty()) continue;
+
+    let minN = Infinity;
+    let maxN = -Infinity;
+    let minT = Infinity;
+    let maxT = -Infinity;
+    for (const x of [bbox.min.x, bbox.max.x]) {
+      for (const z of [bbox.min.z, bbox.max.z]) {
+        const n = x * normal.x + z * normal.y;
+        const t = (x - origin.x) * axis.x + (z - origin.z) * axis.y;
+        minN = Math.min(minN, n);
+        maxN = Math.max(maxN, n);
+        minT = Math.min(minT, t);
+        maxT = Math.max(maxT, t);
+      }
+    }
+
+    if (plane < minN - tolerance || plane > maxN + tolerance) continue;
+    if (maxT < 0 || minT > length) continue;
+    if (bbox.max.y <= bottomY + 0.3) continue;
+
+    const t = (Math.max(0, minT) + Math.min(length, maxT)) / 2;
+    const key = Math.round(t * 20) / 20;
+    const current = points.get(key);
+    if (!current || bbox.max.y > current.y) points.set(key, { t, y: bbox.max.y });
+  }
+
+  if (points.size < 2) return null;
+  return [...points.values()].sort((a, b) => a.t - b.t);
+}
+
 function buildFacadeRoofRayProfile(origin, axisX, length, bottomY, axisZ = null) {
   const targets = state.facadePurlinTargets || [];
   if (!targets.length) return null;

@@ -338,6 +338,25 @@ function buildFacadeRow(params) {
     }
   }
 
+  if (cutProfile?.length) {
+    const purlinTopProfile = buildFacadePurlinBboxProfile(
+      origin, axisX, rowLength, params.bottomY, axisZ,
+    );
+    if (purlinTopProfile?.length >= 2) {
+      const peak = cutProfile.reduce(
+        (best, point) => (point.y > best.y ? point : best),
+        cutProfile[0],
+      );
+      const purlinTop = facadePurlinProfileHeight(purlinTopProfile, peak.t);
+      if (purlinTop !== null) {
+        const drop = Math.max(0, peak.y - (purlinTop - 0.01));
+        if (drop > 1e-4) {
+          cutProfile = cutProfile.map((point) => ({ t: point.t, y: point.y - drop }));
+        }
+      }
+    }
+  }
+
   const purlinContext = {
     origin: origin.clone(),
     axisX: axisX.clone(),
