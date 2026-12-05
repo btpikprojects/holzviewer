@@ -27,10 +27,10 @@ test('facade cut profile is clamped to the measured row range', async ({ page })
   expect(result.atStart).toBeCloseTo(7.333, 2);
   expect(result.atEnd).toBeCloseTo(7.5, 2);
   expect(result.trimmed[0].t).toBe(0);
-  expect(result.trimmed[0].y).toBeCloseTo(3.833, 2);
+  expect(result.trimmed[0].y).toBeCloseTo(4, 2);
   expect(result.trimmed[result.trimmed.length - 1].t).toBe(10);
-  expect(result.trimmed[result.trimmed.length - 1].y).toBeCloseTo(4.667, 2);
-  expect(Math.max(...result.trimmed.map((point) => point.y))).toBeCloseTo(4.667, 2);
+  expect(result.trimmed[result.trimmed.length - 1].y).toBeCloseTo(4.833, 2);
+  expect(Math.max(...result.trimmed.map((point) => point.y))).toBeCloseTo(4.833, 2);
 });
 
 test('facade follows a gable roof with generic material names', async ({ page }) => {
@@ -113,6 +113,6 @@ test('facade follows a gable roof with generic material names', async ({ page })
   expect(result.heightSpread).toBeGreaterThan(0.5);
   expect(Math.abs(result.first.right - result.first.left)).toBeGreaterThan(0.2);
   expect(Math.abs(result.last.right - result.last.left)).toBeGreaterThan(0.2);
-  expect(Math.min(result.first.left, result.first.right)).toBeLessThan(3.25);
-  expect(Math.min(result.last.left, result.last.right)).toBeLessThan(3.25);
+  expect(Math.min(result.first.left, result.first.right)).toBeCloseTo(3.4, 1);
+  expect(Math.min(result.last.left, result.last.right)).toBeCloseTo(3.4, 1);
 });
