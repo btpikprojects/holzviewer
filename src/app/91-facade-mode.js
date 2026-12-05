@@ -350,7 +350,7 @@ function buildFacadeRow(params) {
       );
       const purlinBottom = facadePurlinProfileHeight(purlinBottomProfile, peak.t);
       if (purlinBottom !== null) {
-        const targetPeak = purlinBottom - 0.01;
+        const targetPeak = purlinBottom - 0.1;
         const drop = Math.max(0, peak.y - targetPeak);
         if (drop > 1e-4) {
           cutProfile = cutProfile.map((point) => ({ t: point.t, y: point.y - drop }));
