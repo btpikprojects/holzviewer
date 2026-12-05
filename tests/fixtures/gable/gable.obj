@@ -13,15 +13,15 @@ o RoofA
 usemtl RoofPanel
 v 5.5 5 0
 v -5 5 0
-v -5 3 5
-v 5.5 3 5
+v -5 3.4 4
+v 5.5 3.4 4
 f 6 7 8
 f 6 8 9
 o RoofB
 usemtl RoofPanel
 v 5.5 5 0
-v 5.5 3 -5
-v -5 3 -5
+v 5.5 3.4 -4
+v -5 3.4 -4
 v -5 5 0
 f 10 11 12
 f 10 12 13
