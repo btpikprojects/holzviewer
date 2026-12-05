@@ -649,6 +649,44 @@ function trimFacadeProfileToRange(profile, length) {
   return inside;
 }
 
+function buildFacadeTopClipPlanes(profile, startT, endT, origin, axisX, axisY) {
+  const planes = [];
+  if (!profile?.length) return planes;
+
+  const planePoint = new THREE.Vector3();
+  const bottomProbe = new THREE.Vector3();
+
+  for (let index = 1; index < profile.length; index += 1) {
+    const previous = profile[index - 1];
+    const next = profile[index];
+    const dt = next.t - previous.t;
+    if (dt <= 1e-6 || next.t < startT || previous.t > endT) continue;
+
+    const dy = next.y - previous.y;
+    const normal = new THREE.Vector3()
+      .addScaledVector(axisX, dy)
+      .addScaledVector(axisY, -dt)
+      .normalize();
+    const t = THREE.MathUtils.clamp(startT, previous.t, next.t);
+    const y = previous.y + (t - previous.t) * (dy / dt);
+    planePoint.copy(origin).addScaledVector(axisX, t).addScaledVector(axisY, y);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, planePoint);
+    bottomProbe.copy(origin).addScaledVector(axisX, t).addScaledVector(axisY, 0.01);
+    if (plane.distanceToPoint(bottomProbe) < 0) plane.negate();
+    planes.push(plane);
+  }
+
+  if (!planes.length && Number.isFinite(profile[0].y)) {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(origin.x, origin.y + profile[0].y, origin.z),
+    );
+    planes.push(plane);
+  }
+
+  return planes;
+}
+
 function trimFacadeGableProfile(profile) {
   if (!profile || profile.length < 3) return profile;
 

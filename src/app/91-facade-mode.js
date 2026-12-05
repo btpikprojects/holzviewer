@@ -347,6 +347,8 @@ function buildFacadeRow(params) {
       : (trimFacadeProfileToRange(cutProfile, rowLength) || cutProfile),
   };
 
+  const useTopClip = Boolean(!cutPlane && purlinContext.profile?.length);
+  const topClipHeight = 100;
   const rowMaterial = state.facadeMaterial
     ? state.facadeMaterial.clone()
     : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide });
@@ -358,6 +360,13 @@ function buildFacadeRow(params) {
     const rightOffset = leftOffset + params.width;
     const remaining = rowLength - leftOffset;
     if (remaining <= 0.015) continue;
+
+    const clipped = remaining < params.width - 0.001 && index === params.count - 1;
+    const visibleWidth = clipped
+      ? Math.max(0, Math.min(params.width, remaining))
+      : params.width;
+    const visibleStartT = leftOffset;
+    const visibleEndT = leftOffset + visibleWidth;
 
     const leftPoint = new THREE.Vector3(
       origin.x + axisX.x * leftOffset,
@@ -379,12 +388,23 @@ function buildFacadeRow(params) {
     const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds, sheetContext);
     if (topLeft === null || topRight === null) continue;
 
+    const topPlanes = useTopClip
+      ? buildFacadeTopClipPlanes(
+        sheetContext.profile, visibleStartT, visibleEndT, origin, axisX, axisY,
+      )
+      : [];
+    const tallCut = topPlanes.length > 0;
+
     const geometry = base.clone();
     const position = geometry.attributes.position;
 
     for (let vertex = 0; vertex < position.count; vertex++) {
       const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
       const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
+      if (tallCut) {
+        position.setY(vertex, y * topClipHeight);
+        continue;
+      }
       const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
       const purlinTop = facadePurlinTopForT(sheetContext, t);
       const topY = purlinTop !== null
@@ -399,12 +419,6 @@ function buildFacadeRow(params) {
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
-    const clipped = remaining < params.width - 0.001 && index === params.count - 1;
-    const visibleWidth = clipped
-      ? Math.max(0, Math.min(params.width, remaining))
-      : params.width;
-    const visibleStartT = leftOffset;
-    const visibleEndT = leftOffset + visibleWidth;
     let visibleTop = -Infinity;
     let highLocalX = 0;
 
@@ -429,17 +443,20 @@ function buildFacadeRow(params) {
       }
     }
 
+    const clippingPlanes = [];
+    if (clipped) {
+      clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
+        axisX.clone().negate(),
+        origin.clone().addScaledVector(axisX, rowLength),
+      ));
+    }
+    if (topPlanes.length) clippingPlanes.push(...topPlanes);
+
     let material = rowMaterial;
     let ownsMaterial = false;
-
-    if (clipped) {
+    if (clippingPlanes.length) {
       material = rowMaterial.clone();
-      material.clippingPlanes = [
-        new THREE.Plane().setFromNormalAndCoplanarPoint(
-          axisX.clone().negate(),
-          origin.clone().addScaledVector(axisX, rowLength),
-        ),
-      ];
+      material.clippingPlanes = clippingPlanes;
       material.clipShadows = true;
       ownsMaterial = true;
     }

@@ -97,6 +97,10 @@ test('facade follows a gable roof with generic material names', async ({ page })
     const heights = sheets.map((sheet) => sheet.visibleTop - sheet.bottomY);
     const first = sheets[0];
     const last = sheets[sheets.length - 1];
+    const peak = sheets.reduce((best, sheet) => (
+      sheet.visibleTop > best.visibleTop ? sheet : best
+    ));
+    const peakBox = new d.THREE.Box3().setFromObject(peak.mesh);
     return {
       sheets: sheets.length,
       axisZ: params.axisZ,
@@ -104,6 +108,8 @@ test('facade follows a gable roof with generic material names', async ({ page })
       heightSpread: Math.max(...heights) - Math.min(...heights),
       first: { left: first.topLeft, right: first.topRight },
       last: { left: last.topLeft, right: last.topRight },
+      peakClipPlanes: peak.mesh.material.clippingPlanes?.length || 0,
+      peakMeshHeight: peakBox.max.y - peakBox.min.y,
     };
   });
 
@@ -115,4 +121,6 @@ test('facade follows a gable roof with generic material names', async ({ page })
   expect(Math.abs(result.last.right - result.last.left)).toBeGreaterThan(0.2);
   expect(Math.min(result.first.left, result.first.right)).toBeLessThan(3.25);
   expect(Math.min(result.last.left, result.last.right)).toBeLessThan(3.25);
+  expect(result.peakClipPlanes).toBe(2);
+  expect(result.peakMeshHeight).toBeGreaterThan(90);
 });
