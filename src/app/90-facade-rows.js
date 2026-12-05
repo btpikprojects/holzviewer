@@ -629,17 +629,13 @@ function trimFacadeProfileToRange(profile, length) {
     .map((point) => ({ t: THREE.MathUtils.clamp(point.t, 0, length), y: point.y }));
   if (!inside.length) return null;
 
-  let lift = 0;
-
   if (inside[0].t > 1e-4) {
     const first = inside[0];
     const second = inside[1];
     const slope = second
       ? (second.y - first.y) / Math.max(second.t - first.t, 1e-6)
       : 0;
-    const extended = first.y + slope * (0 - first.t);
-    lift = Math.max(lift, first.y - extended);
-    inside.unshift({ t: 0, y: extended });
+    inside.unshift({ t: 0, y: first.y + slope * (0 - first.t) });
   }
 
   const last = inside[inside.length - 1];
@@ -648,13 +644,7 @@ function trimFacadeProfileToRange(profile, length) {
     const slope = previous
       ? (last.y - previous.y) / Math.max(last.t - previous.t, 1e-6)
       : 0;
-    const extended = last.y + slope * (length - last.t);
-    lift = Math.max(lift, last.y - extended);
-    inside.push({ t: length, y: extended });
-  }
-
-  if (lift > 0) {
-    for (const point of inside) point.y += lift;
+    inside.push({ t: length, y: last.y + slope * (length - last.t) });
   }
   return inside;
 }
