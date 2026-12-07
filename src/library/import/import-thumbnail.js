@@ -259,11 +259,13 @@ function trackPendingLoads(manager) {
     start(url);
   };
   manager.itemEnd = (url) => {
-    pending -= 1;
+    pending = Math.max(0, pending - 1);
     end(url);
   };
+  // Loaders report a failed load with itemError followed by itemEnd, so only
+  // itemEnd may decrement; otherwise one broken texture would end the wait
+  // while other textures are still loading.
   manager.itemError = (url) => {
-    pending -= 1;
     fail(url);
   };
 
