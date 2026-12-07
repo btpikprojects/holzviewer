@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ADMIN_TOKEN_AAD,
+  ADMIN_TOKEN_PATH,
+  MIN_ADMIN_PASSPHRASE_LENGTH,
+  createAdminTokenRecord,
+  decryptAdminTokenRecord,
+  fetchAdminTokenRecord,
+  isAdminTokenRecord,
+  readAdminTokenRecord,
+} from '../../src/library/import/admin-token.js';
+
+const PASSPHRASE = 'correct horse battery staple';
+const TOKEN = 'github_pat_synthetic_token';
+
+test('round-trips the token and never serializes it', async () => {
+  const { record, key } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+  const text = JSON.stringify(record);
+
+  assert.equal(isAdminTokenRecord(record), true);
+  assert.equal(text.includes(TOKEN), false);
+  assert.equal(text.includes(PASSPHRASE), false);
+  assert.equal(record.iterations, 600000);
+  assert.equal(record.version, 1);
+  assert.equal(record.kdf, 'PBKDF2-SHA256');
+
+  const read = await readAdminTokenRecord(record, PASSPHRASE);
+  assert.equal(read.token, TOKEN);
+  assert.equal(await decryptAdminTokenRecord(record, key), TOKEN);
+});
+
+test('rejects a short passphrase and an empty token', async () => {
+  await assert.rejects(createAdminTokenRecord({ token: TOKEN, passphrase: 'short' }));
+  await assert.rejects(createAdminTokenRecord({ token: '   ', passphrase: PASSPHRASE }));
+  assert.equal(MIN_ADMIN_PASSPHRASE_LENGTH, 12);
+});
+
+test('a wrong passphrase and a tampered record fail', async () => {
+  const { record } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+  await assert.rejects(readAdminTokenRecord(record, 'wrong passphrase value'));
+
+  const { key } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+  const tampered = { ...record, data: record.data.slice(0, -4) + 'AAAA' };
+  await assert.rejects(decryptAdminTokenRecord(tampered, key));
+
+  assert.equal(ADMIN_TOKEN_AAD, 'library-admin-token-v1');
+  assert.equal(ADMIN_TOKEN_PATH, 'library/admin-token.json');
+});
+
+test('isAdminTokenRecord rejects malformed records', () => {
+  assert.equal(isAdminTokenRecord(null), false);
+  assert.equal(isAdminTokenRecord({ version: 2 }), false);
+  assert.equal(isAdminTokenRecord({
+    version: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: 1,
+    salt: '',
+    iv: '',
+    data: '',
+  }), false);
+});
+
+test('fetchAdminTokenRecord returns null on 404 and parses a record', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (calls.length === 1) return { ok: false, status: 404, json: async () => null };
+    return { ok: true, status: 200, json: async () => ({ version: 1 }) };
+  };
+
+  assert.equal(await fetchAdminTokenRecord({ fetchImpl, cacheBust: 7 }), null);
+  assert.deepEqual(await fetchAdminTokenRecord({ fetchImpl, cacheBust: 8 }), { version: 1 });
+  assert.match(calls[0].url, /library\/admin-token\.json\?ts=7/);
+  assert.equal(calls[0].init.cache, 'no-store');
+});
