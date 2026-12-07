@@ -175,6 +175,18 @@ test('admin import fills the file list and picks the main model', async ({ page 
   await expect(page.locator('#btnImportStart')).toBeEnabled();
 });
 
+test('admin import reads a selected folder', async ({ page }) => {
+  await openImportDialog(page);
+  await page.locator('#importFolder').setInputFiles('tests/fixtures/gable');
+
+  await expect(page.locator('#importFileList li')).toHaveCount(2);
+  await expect(page.locator('#importFileList')).toContainText('gable/gable.obj');
+  await expect(page.locator('#importFileList')).toContainText('gable/gable.mtl');
+  await expect(page.locator('#importModel')).toHaveValue('gable.obj');
+  await expect(page.locator('#importName')).toHaveValue('gable');
+  await expect(page.locator('#btnImportStart')).toBeEnabled();
+});
+
 test('admin import refuses duplicate basenames', async ({ page }) => {
   await openImportDialog(page);
   await page.locator('#importFiles').setInputFiles([
