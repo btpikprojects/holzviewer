@@ -1,8 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "kdf": "PBKDF2-SHA256",
   "iterations": 600000,
-  "salt": "4dEYvnM/REvy9t0Qd4CG0A==",
-  "iv": "k18miAGo5WKMr1qg",
-  "data": "CctGh/w2CgxrV/gnhmZB0eFHbmwgPkPk8/A+5sZh5FSN2BptGzg/Asvhl4reHxZZviq80klbV9gQs0Wm3kUON7mxbYBEA2WN8uqnEuVe4FNlwoNKzI+FHf3XdN5lhnAGNgnf90vOIHQzqhHdtzinvJGSHsDgh9aZvg=="
+  "salt": "WUvzDB5+In4amwGcM9loHQ==",
+  "iv": "486MxWDMYNRRJ3eC",
+  "data": "NcALofvU6OsV0zL2OOjU9sjfyMordU+OTa2Vyvpn6WN5VjyezZrOswYdL8BSR8FS2BLQdjs0Ea67kMUGgeerOsI2ES7Pv44TX56uRoG9hiiNwrvfDvAHut2uHCrxX8qm8+nFyr0wCVgH0A4BXjR2QVevflKXar9B4w==",
+  "auto": {
+    "iv": "13nDGBBsR6ZjE4S7",
+    "data": "htu1wFOATvXtkHrlCgllBO9BaBWssiSNR4uBihzLoHVjRPl7Kwh4YLGQMcxQJR3Yce2hzYpQ/TJnwUaMehyrY5T58siIN1hJF1ZYv9DtUty5IOc41qxx3R4JYdBKFSG5/yC5xs2EasAxP5JLhpAAU6DztjjM3Atedg=="
+  }
 }
