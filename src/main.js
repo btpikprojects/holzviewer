@@ -6139,9 +6139,9 @@ function measureFacadeElement(element) {
 
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
-  const topPattern = /dach|roof|wand|koppelpfett|pfett|rafter|sparren/i;
+  const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
   const wallPattern = /wand|wall/i;
-  const purlinPattern = /koppelpfett|pfett|purlin/i;
+  const purlinPattern = /koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
 
   state.facadeConcreteTargets = state.elements.filter((element) =>
     concretePattern.test(element.group?.label || '') || concretePattern.test(element.name));
@@ -6153,7 +6153,9 @@ function prepareFacadeTargets() {
     wallPattern.test(element.group?.label || ''));
 
   const knownWalls = state.facadeWallTargets.length > 0;
-  const knownRoof = state.facadePurlinTargets.length > 0;
+  // A handful of named beams is not enough to trust the name heuristic; in
+  // that case the geometric fallback below adds every beam-like element.
+  const knownRoof = state.facadePurlinTargets.length >= 4;
   const knownConcrete = state.facadeConcreteTargets.length > 0;
   const unknownTargets = !knownWalls || !knownRoof || !knownConcrete;
   const measured = unknownTargets
@@ -6181,9 +6183,11 @@ function prepareFacadeTargets() {
     const wallSet = new Set(state.facadeWallTargets);
     const candidates = measured
       .filter((item) => !wallSet.has(item.element))
-      .filter((item) => item.maxY > state.groundY + 1.0 && item.topArea >= 0.5)
+      .filter((item) => item.maxY > state.groundY + 1.0 && item.topArea >= 0.1)
       .sort((a, b) => b.topArea - a.topArea);
-    state.facadePurlinTargets = candidates.map((item) => item.element);
+    const beams = new Set(state.facadePurlinTargets);
+    for (const item of candidates) beams.add(item.element);
+    state.facadePurlinTargets = [...beams];
   }
 
   if (!state.facadeTargets.length) {
@@ -6347,13 +6351,26 @@ function pickFacadeRoofPoint(clientX, clientY) {
     const resolved = resolveBatchedHit(rawHit);
     if (!resolved.object?.isMesh || !resolved.face) continue;
 
+    const isBeam = Boolean(element && state.facadePurlinTargets?.includes(element));
     const normal = resolved.face.normal.clone();
     normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
     if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
-    if (normal.y < 0.2) continue;
+    if (!isBeam && normal.y < 0.2) continue;
     if (normal.dot(camera.position.clone().sub(rawHit.point)) < 0) normal.negate();
 
-    return { point: resolved.point.clone(), normal, element, kind: 'surface', hit: resolved };
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    // Reject a snap that jumped to another surface (for example a wall corner
+    // below the roof); points must stay on the face the user clicked.
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const point = snapOffset <= 0.35 ? snapped.point : rawHit.point.clone();
+    return {
+      point,
+      normal,
+      element,
+      kind: snapOffset <= 0.35 ? snapped.kind : 'surface',
+      hit: resolved,
+      beam: isBeam,
+    };
   }
 
   return null;
@@ -8128,7 +8145,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   if (state.facadeRoofMode) {
     const hit = pickFacadeRoofPoint(clientX, clientY);
     if (!hit) {
-      toast(t('facadeNoHit'), 'info', 2200);
+      toast(t('facadeRoofNoHit'), 'info', 2200);
       return;
     }
     if (state.facadeStage === 'first') {
@@ -8302,6 +8319,206 @@ function facadeModelSlopeExtent(origin, axis) {
   return Math.max(0, max);
 }
 
+function facadeRoofBeamProfile(pointA, pointB, widthAxis, halfRun = 12) {
+  const beams = state.facadePurlinTargets || [];
+  if (!beams.length) return null;
+
+  const center = pointA.clone().add(pointB).multiplyScalar(0.5);
+  const slopeAxis = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
+  let widthMin = pointA.dot(widthAxis);
+  let widthMax = pointB.dot(widthAxis);
+  if (widthMin > widthMax) [widthMin, widthMax] = [widthMax, widthMin];
+
+  const bins = new Map();
+  const bbox = new THREE.Box3();
+  const size = new THREE.Vector3();
+
+  for (const element of beams) {
+    const object = element.object;
+    if (!object) continue;
+    bbox.setFromObject(object);
+    if (bbox.isEmpty()) continue;
+    bbox.getSize(size);
+    if (size.y > 0.8) continue;
+
+    const horizontal = [size.x, size.z].sort((a, b) => a - b);
+    if (horizontal[1] < 1.2 || horizontal[0] > 0.8) continue;
+    if (Math.abs(bbox.max.y - center.y) > 5) continue;
+
+    const longAlongX = size.x >= size.z;
+    const longDot = Math.abs(longAlongX ? widthAxis.x : widthAxis.z);
+    if (longDot < 0.6) continue;
+
+    let minWidth = Infinity;
+    let maxWidth = -Infinity;
+    for (const x of [bbox.min.x, bbox.max.x]) {
+      for (const z of [bbox.min.z, bbox.max.z]) {
+        const value = x * widthAxis.x + z * widthAxis.z;
+        minWidth = Math.min(minWidth, value);
+        maxWidth = Math.max(maxWidth, value);
+      }
+    }
+    if (maxWidth < widthMin - 0.4 || minWidth > widthMax + 0.4) continue;
+
+    const cx = (bbox.min.x + bbox.max.x) * 0.5;
+    const cz = (bbox.min.z + bbox.max.z) * 0.5;
+    const t = (cx - center.x) * slopeAxis.x + (cz - center.z) * slopeAxis.z;
+    if (Math.abs(t) > halfRun) continue;
+
+    const key = Math.round(t * 20) / 20;
+    const current = bins.get(key);
+    if (!current || bbox.max.y > current.y) bins.set(key, { t: key, y: bbox.max.y });
+  }
+
+  if (bins.size < 3) return null;
+  return [...bins.values()].sort((a, b) => a.t - b.t);
+}
+
+function facadeRoofProfileSegment(profile, tClick) {
+  if (!profile || profile.length < 3) return null;
+
+  let start = 0;
+  let best = Infinity;
+  for (let index = 0; index < profile.length; index += 1) {
+    const distance = Math.abs(profile[index].t - tClick);
+    if (distance < best) {
+      best = distance;
+      start = index;
+    }
+  }
+
+  const local = profile.filter((point) => Math.abs(point.t - profile[start].t) <= 2);
+  const localLine = fitFacadeProfileLine(local);
+  if (!localLine || !Number.isFinite(localLine.slope)) return null;
+  if (Math.abs(localLine.slope) < 0.005) return null;
+
+  const slope = localLine.slope;
+  const intercept = localLine.intercept;
+  const fits = (point) => Math.abs(point.y - (slope * point.t + intercept)) <= 0.12;
+  const sameDirection = (dy) => Math.abs(dy) < 0.03 || Math.sign(dy) === Math.sign(slope);
+
+  let left = start;
+  while (left > 0) {
+    const current = profile[left];
+    const previous = profile[left - 1];
+    if (current.t - previous.t > 2) break;
+    if (!sameDirection(current.y - previous.y)) break;
+    if (!fits(previous)) break;
+    left -= 1;
+  }
+
+  let right = start;
+  while (right < profile.length - 1) {
+    const current = profile[right];
+    const next = profile[right + 1];
+    if (next.t - current.t > 2) break;
+    if (!sameDirection(next.y - current.y)) break;
+    if (!fits(next)) break;
+    right += 1;
+  }
+
+  const segment = profile.slice(left, right + 1);
+  if (segment.length < 3) return null;
+
+  const fit = fitFacadeProfileLine(segment);
+  if (!fit || !Number.isFinite(fit.slope) || Math.abs(fit.slope) < 0.005) return null;
+  return {
+    slope: fit.slope,
+    intercept: fit.intercept,
+    tMin: segment[0].t,
+    tMax: segment[segment.length - 1].t,
+    count: segment.length,
+  };
+}
+
+function createFacadeRoofPurlinSolution(startHit, endHit) {
+  const pointA = startHit.point.clone();
+  const pointB = endHit.point.clone();
+  const raw = pointB.clone().sub(pointA);
+  const flat = new THREE.Vector3(raw.x, 0, raw.z);
+  if (flat.lengthSq() < 0.04) return null;
+
+  let widthAxis = flat.clone().normalize();
+  const purlinAxis = state.facadePurlinAxis;
+  if (purlinAxis && Math.hypot(purlinAxis.x, purlinAxis.y) > 0.5) {
+    widthAxis = new THREE.Vector3(purlinAxis.x, 0, purlinAxis.y).normalize();
+    if (widthAxis.dot(flat) < 0) widthAxis.negate();
+  }
+
+  let profile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
+  let segment = profile ? facadeRoofProfileSegment(profile, 0) : null;
+  if (!profile || !segment) return null;
+
+  const slopeAxis = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
+  const firstSlopeH = slopeAxis.clone().multiplyScalar(Math.sign(segment.slope)).normalize();
+  widthAxis = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), firstSlopeH).normalize();
+  if (widthAxis.dot(raw) < 0) widthAxis.negate();
+
+  const refinedProfile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
+  const refinedSegment = refinedProfile ? facadeRoofProfileSegment(refinedProfile, 0) : null;
+  if (refinedProfile && refinedSegment) {
+    profile = refinedProfile;
+    segment = refinedSegment;
+  }
+
+  const slope = segment.slope;
+  const slopeAxisFinal = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
+  const slopeH = slopeAxisFinal.clone().multiplyScalar(Math.sign(slope)).normalize();
+  const slopeDir = new THREE.Vector3(slopeH.x, Math.abs(slope), slopeH.z).normalize();
+  const width = Math.abs(raw.dot(widthAxis));
+  if (width < 0.2) return null;
+
+  const center = pointA.clone().add(pointB).multiplyScalar(0.5);
+  const centerWidth = center.dot(widthAxis);
+  const yAt = (t) => slope * t + segment.intercept;
+  let tLow = segment.tMin;
+  let tHigh = segment.tMax;
+  if (yAt(tLow) > yAt(tHigh)) [tLow, tHigh] = [tHigh, tLow];
+
+  const margin = 0.08;
+  tLow -= margin;
+  tHigh += margin;
+  const length = (tHigh - tLow) * Math.sqrt(1 + slope * slope);
+  if (length < 0.3) return null;
+
+  const widthA = pointA.dot(widthAxis);
+  const widthB = pointB.dot(widthAxis);
+  const leftPoint = widthA <= widthB ? pointA : pointB;
+  const rightPoint = widthA <= widthB ? pointB : pointA;
+
+  let axisX = widthAxis.clone();
+  let axisY = slopeDir.clone();
+  let axisZ = new THREE.Vector3().crossVectors(axisX, axisY).normalize();
+  let origin = center.clone()
+    .addScaledVector(slopeAxisFinal, tLow)
+    .addScaledVector(widthAxis, leftPoint.dot(widthAxis) - centerWidth);
+  origin.y = yAt(tLow);
+
+  if (axisZ.y < 0) {
+    axisX.negate();
+    axisZ.negate();
+    origin = center.clone()
+      .addScaledVector(slopeAxisFinal, tLow)
+      .addScaledVector(widthAxis, rightPoint.dot(widthAxis) - centerWidth);
+    origin.y = yAt(tLow);
+  }
+
+  const highY = yAt(tHigh);
+  const highT = slope > 0 ? segment.tMax : segment.tMin;
+  const uphillSign = Math.sign(slope);
+  let gable = false;
+  for (const point of profile) {
+    const delta = (point.t - highT) * uphillSign;
+    if (delta <= 1e-3 || delta > 3) continue;
+    if (point.y < highY - 0.03) {
+      gable = true;
+      break;
+    }
+  }
+
+  return { origin, axisX, axisY, axisZ, width, length, gable };
+}
+
 function facadeRoofNormalFromHits(startHit, endHit, eaveMid, widthDir, width, bottomY) {
   const normals = [];
   for (const hit of [startHit, endHit]) {
@@ -8464,7 +8681,53 @@ function resetFacadeRoofPlacement() {
   updateFacadeHud();
 }
 
+function placeFacadeRoof(solution) {
+  const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
+  const sheetWidth = info?.base?.width || state.facadeBase?.width || 1;
+  const sheetHeight = info?.base?.height || state.facadeBase?.height || 1;
+  const params = {
+    kind: 'roof',
+    elementId: state.facadeElement?.id || 'trapezblech',
+    origin: solution.origin.toArray(),
+    axisX: solution.axisX.toArray(),
+    axisY: solution.axisY.toArray(),
+    axisZ: solution.axisZ.toArray(),
+    width: solution.width,
+    length: solution.length,
+    sheetWidth,
+    sheetHeight,
+    effectiveWidth: state.facadeElement?.effectiveWidth || sheetWidth,
+    color: state.facadeColor,
+    offset: 0,
+    bottomY: solution.origin.y,
+    gable: Boolean(solution.gable),
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeRoof(params);
+    if (group) {
+      placed = group.children.length;
+      state.facadeRows.push({ group, params });
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    toast(t('facadeRoofPlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeRoofBad'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
 function createFacadeRoof(startHit, endHit) {
+  const purlinSolution = createFacadeRoofPurlinSolution(startHit, endHit);
+  if (purlinSolution) {
+    placeFacadeRoof(purlinSolution);
+    return;
+  }
+
   const pointA = startHit.point.clone();
   const pointB = endHit.point.clone();
   const widthVector = pointB.clone().sub(pointA);
@@ -8563,43 +8826,15 @@ function createFacadeRoof(startHit, endHit) {
   }
 
   const originA = widthOrigin.clone().add(eaveOrigin).sub(eaveMid);
-  const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
-  const sheetWidth = info?.base?.width || state.facadeBase?.width || 1;
-  const sheetHeight = info?.base?.height || state.facadeBase?.height || 1;
-  const params = {
-    kind: 'roof',
-    elementId: state.facadeElement?.id || 'trapezblech',
-    origin: originA.toArray(),
-    axisX: axisX.toArray(),
-    axisY: axisY.toArray(),
-    axisZ: axisZ.toArray(),
+  placeFacadeRoof({
+    origin: originA,
+    axisX,
+    axisY,
+    axisZ,
     width,
     length,
-    sheetWidth,
-    sheetHeight,
-    effectiveWidth: state.facadeElement?.effectiveWidth || sheetWidth,
-    color: state.facadeColor,
-    offset: 0,
-    bottomY: eaveOrigin.y,
     gable: isGable,
-  };
-
-  let placed = 0;
-  recordHistoryAction(t('historyFacade'), () => {
-    const group = buildFacadeRoof(params);
-    if (group) {
-      placed = group.children.length;
-      state.facadeRows.push({ group, params });
-      refreshFacadeSheets(true);
-    }
   });
-
-  if (placed > 0) {
-    toast(t('facadeRoofPlaced', { n: placed }), 'info', 2600);
-  } else {
-    toast(t('facadeRoofBad'), 'warn', 2600);
-  }
-  resetFacadeRoofPlacement();
 }
 
 function updateFacadeCursor(clientX, clientY) {
@@ -8978,7 +9213,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, makeRulerHeightResult, THREE };
 }
 
 let lastViewKey = '';

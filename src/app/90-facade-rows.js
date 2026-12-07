@@ -76,9 +76,9 @@ function measureFacadeElement(element) {
 
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
-  const topPattern = /dach|roof|wand|koppelpfett|pfett|rafter|sparren/i;
+  const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
   const wallPattern = /wand|wall/i;
-  const purlinPattern = /koppelpfett|pfett|purlin/i;
+  const purlinPattern = /koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
 
   state.facadeConcreteTargets = state.elements.filter((element) =>
     concretePattern.test(element.group?.label || '') || concretePattern.test(element.name));
@@ -90,7 +90,9 @@ function prepareFacadeTargets() {
     wallPattern.test(element.group?.label || ''));
 
   const knownWalls = state.facadeWallTargets.length > 0;
-  const knownRoof = state.facadePurlinTargets.length > 0;
+  // A handful of named beams is not enough to trust the name heuristic; in
+  // that case the geometric fallback below adds every beam-like element.
+  const knownRoof = state.facadePurlinTargets.length >= 4;
   const knownConcrete = state.facadeConcreteTargets.length > 0;
   const unknownTargets = !knownWalls || !knownRoof || !knownConcrete;
   const measured = unknownTargets
@@ -118,9 +120,11 @@ function prepareFacadeTargets() {
     const wallSet = new Set(state.facadeWallTargets);
     const candidates = measured
       .filter((item) => !wallSet.has(item.element))
-      .filter((item) => item.maxY > state.groundY + 1.0 && item.topArea >= 0.5)
+      .filter((item) => item.maxY > state.groundY + 1.0 && item.topArea >= 0.1)
       .sort((a, b) => b.topArea - a.topArea);
-    state.facadePurlinTargets = candidates.map((item) => item.element);
+    const beams = new Set(state.facadePurlinTargets);
+    for (const item of candidates) beams.add(item.element);
+    state.facadePurlinTargets = [...beams];
   }
 
   if (!state.facadeTargets.length) {
@@ -284,13 +288,26 @@ function pickFacadeRoofPoint(clientX, clientY) {
     const resolved = resolveBatchedHit(rawHit);
     if (!resolved.object?.isMesh || !resolved.face) continue;
 
+    const isBeam = Boolean(element && state.facadePurlinTargets?.includes(element));
     const normal = resolved.face.normal.clone();
     normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
     if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
-    if (normal.y < 0.2) continue;
+    if (!isBeam && normal.y < 0.2) continue;
     if (normal.dot(camera.position.clone().sub(rawHit.point)) < 0) normal.negate();
 
-    return { point: resolved.point.clone(), normal, element, kind: 'surface', hit: resolved };
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    // Reject a snap that jumped to another surface (for example a wall corner
+    // below the roof); points must stay on the face the user clicked.
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const point = snapOffset <= 0.35 ? snapped.point : rawHit.point.clone();
+    return {
+      point,
+      normal,
+      element,
+      kind: snapOffset <= 0.35 ? snapped.kind : 'surface',
+      hit: resolved,
+      beam: isBeam,
+    };
   }
 
   return null;

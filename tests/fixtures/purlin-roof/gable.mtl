@@ -1,0 +1,128 @@
+newmtl Wall
+Kd 0.7 0.7 0.7
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Floor
+Kd 0.4 0.4 0.4
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood0
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood1
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood2
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood3
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood4
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood5
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood6
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood7
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood8
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood9
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood10
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood11
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood12
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
+newmtl Wood13
+Kd 0.55 0.4 0.25
+Ka 0.1 0.1 0.1
+Ks 0.05 0.05 0.05
+Ns 10
+d 1
+illum 2
+
