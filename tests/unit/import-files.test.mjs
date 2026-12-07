@@ -47,6 +47,31 @@ test('collects DAE/MTL texture references and finds missing ones', () => {
   assert.deepEqual(missing.sort(), ['roof.jpg', 'wood.png']);
 });
 
+test('ignores COLLADA surface image bindings and keeps real image filenames', () => {
+  const refs = collectTextureReferences({
+    daeText: [
+      '<library_images>',
+      '  <image id="Image1" name="wall">',
+      '    <init_from>textures/wall.jpg</init_from>',
+      '  </image>',
+      '</library_images>',
+      '<library_effects>',
+      '  <effect id="wall-effect">',
+      '    <profile_COMMON>',
+      '      <newparam sid="wall-surface">',
+      '        <surface type="2D">',
+      '          <init_from>Image1</init_from>',
+      '        </surface>',
+      '      </newparam>',
+      '    </profile_COMMON>',
+      '  </effect>',
+      '</library_effects>',
+    ].join('\n'),
+  });
+  assert.deepEqual(refs, ['wall.jpg']);
+  assert.deepEqual(missingTextureNames(refs, [file('wall.jpg', 1)]), []);
+});
+
 test('sorts DAE models before OBJ and prefers shallower paths before size', () => {
   const files = [
     file('deep.dae', 9000, 'house/rooms/deep.dae'),

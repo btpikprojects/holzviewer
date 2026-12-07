@@ -114,11 +114,22 @@ export function collectTextureReferences(options = {}) {
     references.push(name);
   };
 
-  const initFrom = /<init_from\b[^>]*>([\s\S]*?)<\/init_from>/gi;
-  let match = initFrom.exec(daeText);
-  while (match) {
-    addReference(match[1]);
-    match = initFrom.exec(daeText);
+  const imageBodies = [];
+  const imagePattern = /<image\b[^>]*>([\s\S]*?)<\/image>/gi;
+  let imageMatch = imagePattern.exec(daeText);
+  while (imageMatch) {
+    imageBodies.push(imageMatch[1]);
+    imageMatch = imagePattern.exec(daeText);
+  }
+
+  const initFromSources = imageBodies.length ? imageBodies : [daeText];
+  for (const source of initFromSources) {
+    const initFrom = /<init_from\b[^>]*>([\s\S]*?)<\/init_from>/gi;
+    let match = initFrom.exec(source);
+    while (match) {
+      addReference(match[1]);
+      match = initFrom.exec(source);
+    }
   }
 
   for (const source of mtlTexts) {
