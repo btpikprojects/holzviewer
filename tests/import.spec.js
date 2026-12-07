@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { createAdminTokenRecord } from '../src/library/import/admin-token.js';
+import { createAdminTokenRecord, readAdminTokenRecord } from '../src/library/import/admin-token.js';
 
 const password = process.env.LIBRARY_PASSWORD;
 const IMPORT_UI = '/src/library/import/import-ui.js';
@@ -350,6 +350,7 @@ async function installLibraryRoutes(page, library) {
     treePaths: [],
     pagesStatus: 'building',
     verifyStatus: 200,
+    adminTokenRecord: null,
     setPages(status) {
       this.pagesStatus = status;
     },
@@ -396,6 +397,15 @@ async function installLibraryRoutes(page, library) {
     headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
     body: Buffer.from(library.catalogBase64, 'base64'),
   }));
+
+  await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => {
+    if (!state.adminTokenRecord) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      body: JSON.stringify(state.adminTokenRecord),
+    });
+  });
 
   await page.route('https://api.github.com/**', async (route) => {
     const request = route.request();
@@ -478,6 +488,8 @@ async function installLibraryRoutes(page, library) {
           library.manifest = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'));
         } else if (entry.path === 'library/catalog.bin') {
           library.catalogBase64 = base64;
+        } else if (entry.path === 'library/admin-token.json') {
+          state.adminTokenRecord = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'));
         }
       }
       state.pendingTree = [];
@@ -735,5 +747,142 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#btnImportTokenLoad')).toBeHidden();
     await expect(page.locator('#importTokenStatus')).not.toContainText('Wrong');
     await expect(page.locator('#importTokenStatus')).not.toContainText('unavailable');
+  });
+
+  test('saves only ciphertext and never writes the token to storage', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+    await expect(page.locator('#importDialog')).toBeVisible();
+
+    await page.locator('#importToken').fill(`Bearer ${TEST_TOKEN}`);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+    expect(github.treePaths).toContain('library/admin-token.json');
+
+    const committed = github.blobs.get(github.blobPaths.get('library/admin-token.json'));
+    expect(committed).toBeTruthy();
+    const text = Buffer.from(committed, 'base64').toString('utf8');
+    expect(text).not.toContain(TEST_TOKEN);
+    expect(text).not.toContain(ADMIN_PASSPHRASE);
+    const { token } = await readAdminTokenRecord(JSON.parse(text), ADMIN_PASSPHRASE);
+    expect(token).toBe(TEST_TOKEN);
+    await expect(page.locator('#importToken')).toHaveValue('');
+
+    const leak = await page.evaluate(async () => {
+      const dump = (storage) => {
+        const entries = [];
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index);
+          entries.push(`${key}=${storage.getItem(key)}`);
+        }
+        return entries.join('|');
+      };
+      const idb = await new Promise((resolve) => {
+        const request = globalThis.indexedDB.open('holzviewer-library');
+        request.onerror = () => resolve('');
+        request.onsuccess = () => {
+          const db = request.result;
+          const stores = Array.from(db.objectStoreNames);
+          if (!stores.length) { db.close(); resolve(''); return; }
+          const result = {};
+          let pending = stores.length;
+          for (const name of stores) {
+            const tx = db.transaction(name, 'readonly');
+            const all = tx.objectStore(name).getAll();
+            const finish = () => {
+              pending -= 1;
+              if (!pending) { db.close(); resolve(JSON.stringify(result)); }
+            };
+            all.onsuccess = () => { result[name] = all.result; finish(); };
+            all.onerror = finish;
+          }
+        };
+      });
+      return {
+        local: dump(globalThis.localStorage),
+        session: dump(globalThis.sessionStorage),
+        cookie: globalThis.document.cookie,
+        url: globalThis.location.href,
+        dialog: globalThis.document.getElementById('importDialog').textContent,
+        idb,
+      };
+    });
+    expect(leak.local).not.toContain(TEST_TOKEN);
+    expect(leak.session).not.toContain(TEST_TOKEN);
+    expect(leak.cookie).not.toContain(TEST_TOKEN);
+    expect(leak.url).not.toContain(TEST_TOKEN);
+    expect(leak.dialog).not.toContain(TEST_TOKEN);
+    expect(leak.idb).not.toContain(TEST_TOKEN);
+  });
+
+  test('a wrong passphrase refuses to overwrite the saved token', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+
+    await page.locator('#importToken').fill('github_pat_other_token');
+    await page.locator('#importPassphrase').fill('different passphrase');
+    await page.locator('#btnImportTokenSave').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('does not match the saved token');
+    expect(github.treePaths.filter((path) => path === 'library/admin-token.json')).toHaveLength(1);
+  });
+
+  test('reload auto-loads with the cached key', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+
+    await page.reload();
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+    await expect(page.locator('#importToken')).toHaveValue('');
+    expect(github.adminTokenRecord).toBeTruthy();
+  });
+
+  test('forget removes the browser key but keeps the repository copy', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+
+    await page.locator('#btnImportTokenForget').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('forgotten');
+
+    await page.locator('#btnImportClose').click();
+    await page.locator('#btnImportProject').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Enter the admin passphrase');
+    expect(github.adminTokenRecord).toBeTruthy();
   });
 });

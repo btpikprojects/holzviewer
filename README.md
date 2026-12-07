@@ -45,7 +45,7 @@ The token must be a fine-grained personal access token for `btpikprojects/holzvi
 - **Metadata:** Read
 - **Pages:** Read (optional; without it the import falls back to the manual refresh button)
 
-The token is kept in memory only: it is not written to `localStorage`, `sessionStorage`, the URL, logs or the commit. Revoke it in GitHub after the import. An invalid or read-only token stops the import before any upload.
+The token can be saved permanently. **Save encrypted token** writes `library/admin-token.json`, which contains only an AES-GCM-256 ciphertext plus the PBKDF2 salt, IV and iteration count. The token and the admin passphrase never appear in the commit, the DOM, `localStorage`, `sessionStorage`, the URL or logs. The key is derived from a separate admin passphrase (at least 12 characters), not the library password, so library clients cannot decrypt it. **Remember on this browser** stores only the non-extractable derived key in IndexedDB; **Forget saved token** removes that key and the in-memory token but leaves the encrypted repository copy. The ciphertext is public, so use a long passphrase that differs from the library password. After the save commit, other devices can load the token once GitHub Pages has rebuilt. An invalid or read-only token stops the import before any upload.
 
 Select a folder (or individual files). Only the selected main `.dae`/`.obj` is imported; other models are skipped with a warning. Duplicate basenames are refused, and missing textures are reported before publishing. Defaults:
 

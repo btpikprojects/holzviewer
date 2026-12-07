@@ -5,6 +5,9 @@ import {
 } from './import-files.js';
 import { createGitHubImportClient, normalizeGitHubToken } from './github-api.js';
 import {
+  ADMIN_TOKEN_PATH,
+  MIN_ADMIN_PASSPHRASE_LENGTH,
+  createAdminTokenRecord,
   decryptAdminTokenRecord,
   fetchAdminTokenRecord,
   readAdminTokenRecord,
@@ -14,6 +17,7 @@ import {
   loadCachedAdminTokenKey,
   saveCachedAdminTokenKey,
 } from './admin-token-store.js';
+import { textBytes, toBase64 } from '../../security/crypto.js';
 import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
 import { importProjectToLibrary } from './import-controller.js';
 import { createImportWorkerPool } from './import-worker-client.js';
@@ -31,6 +35,7 @@ let token = '';
 let savedToken = '';
 let tokenRecord = null;
 let tokenRun = 0;
+let savingToken = false;
 let files = [];
 let analysis = null;
 let textureWarnings = [];
@@ -136,6 +141,9 @@ function resetImportState() {
   elements.commit.removeAttribute('href');
   elements.refresh.hidden = true;
   elements.cancel.hidden = true;
+  elements.passphrase.value = '';
+  elements.passphraseConfirm.value = '';
+  elements.passphraseConfirm.hidden = false;
   setStatus('');
   render();
 }
@@ -148,8 +156,11 @@ function clearToken() {
   if (!elements) return;
   elements.token.value = '';
   elements.passphrase.value = '';
+  elements.passphraseConfirm.value = '';
+  elements.passphraseConfirm.hidden = false;
   setTokenStatus('', '');
   elements.tokenCheck.disabled = false;
+  updateTokenSaveState();
 }
 
 function revokePreview() {
@@ -333,6 +344,8 @@ async function loadSavedToken() {
 
   tokenRecord = record;
   elements.loadSaved.hidden = !record;
+  elements.passphraseConfirm.hidden = Boolean(record);
+  updateTokenSaveState();
   if (!record) {
     setTokenStatus('No saved token yet. Paste one to save it encrypted.', '');
     return;
@@ -368,6 +381,92 @@ async function loadSavedToken() {
     if (run !== tokenRun) return;
     setTokenStatus('Wrong admin passphrase or the saved token is damaged.', 'error');
   }
+}
+
+function updateTokenSaveState() {
+  if (!elements) return;
+  const typed = normalizeGitHubToken(elements.token.value);
+  elements.saveToken.disabled = savingToken
+    || !typed
+    || elements.passphrase.value.length < MIN_ADMIN_PASSPHRASE_LENGTH;
+}
+
+/**
+ * Encrypts the pasted token with the admin passphrase and commits only the
+ * ciphertext. The passphrase and the plaintext token never enter the commit.
+ */
+async function saveAdminToken() {
+  if (savingToken) return;
+
+  const typed = normalizeGitHubToken(elements.token.value);
+  if (!typed) {
+    setTokenStatus('Paste the GitHub token you want to save.', 'error');
+    return;
+  }
+
+  const passphrase = elements.passphrase.value;
+  if (passphrase.length < MIN_ADMIN_PASSPHRASE_LENGTH) {
+    setTokenStatus(
+      `The admin passphrase must be at least ${MIN_ADMIN_PASSPHRASE_LENGTH} characters.`,
+      'error',
+    );
+    return;
+  }
+
+  if (tokenRecord) {
+    try {
+      await readAdminTokenRecord(tokenRecord, passphrase);
+    } catch {
+      setTokenStatus('The passphrase does not match the saved token.', 'error');
+      return;
+    }
+  } else if (elements.passphraseConfirm.value !== passphrase) {
+    setTokenStatus('The two passphrases do not match.', 'error');
+    return;
+  }
+
+  token = typed;
+  savingToken = true;
+  updateTokenSaveState();
+  setTokenStatus('Checking the token…', 'busy');
+
+  try {
+    const api = createGitHubImportClient({ token: typed });
+    await api.verify();
+
+    const { record, key } = await createAdminTokenRecord({ token: typed, passphrase });
+    const base64 = toBase64(textBytes(JSON.stringify(record, null, 2)));
+    await api.commitFile(ADMIN_TOKEN_PATH, base64, 'Store encrypted import token');
+
+    tokenRecord = record;
+    savedToken = typed;
+    elements.token.value = '';
+    elements.passphrase.value = '';
+    elements.passphraseConfirm.value = '';
+    elements.passphraseConfirm.hidden = true;
+    if (elements.remember.checked) await saveCachedAdminTokenKey(key, record.salt);
+    else await clearCachedAdminTokenKey();
+
+    setTokenStatus('Token saved to the repository.', 'ok');
+  } catch (error) {
+    setTokenStatus(importErrorMessage(error), 'error');
+  } finally {
+    savingToken = false;
+    updateTokenSaveState();
+  }
+}
+
+async function forgetSavedToken() {
+  savedToken = '';
+  tokenRecord = null;
+  token = '';
+  await clearCachedAdminTokenKey();
+  elements.token.value = '';
+  elements.passphrase.value = '';
+  elements.passphraseConfirm.value = '';
+  elements.passphraseConfirm.hidden = false;
+  setTokenStatus('Saved token forgotten on this browser. The encrypted copy stays in the repository.', '');
+  updateTokenSaveState();
 }
 
 async function checkToken() {
@@ -725,8 +824,11 @@ function ensureDialog() {
     tokenCheck: root.querySelector('#importTokenCheck'),
     tokenStatus: root.querySelector('#importTokenStatus'),
     passphrase: root.querySelector('#importPassphrase'),
+    passphraseConfirm: root.querySelector('#importPassphraseConfirm'),
     remember: root.querySelector('#importRemember'),
     loadSaved: root.querySelector('#btnImportTokenLoad'),
+    saveToken: root.querySelector('#btnImportTokenSave'),
+    forgetToken: root.querySelector('#btnImportTokenForget'),
     folder: root.querySelector('#importFolder'),
     files: root.querySelector('#importFiles'),
     folderButton: root.querySelector('#btnImportFolder'),
@@ -865,6 +967,31 @@ function buildPassphraseRow() {
   load.textContent = 'Load saved token';
   load.hidden = true;
 
+  const save = document.createElement('button');
+  save.id = 'btnImportTokenSave';
+  save.type = 'button';
+  save.className = 'import-button';
+  save.textContent = 'Save encrypted token';
+  save.disabled = true;
+
+  const forget = document.createElement('button');
+  forget.id = 'btnImportTokenForget';
+  forget.type = 'button';
+  forget.className = 'import-button';
+  forget.textContent = 'Forget saved token';
+
+  const confirmLine = document.createElement('div');
+  confirmLine.className = 'import-line';
+
+  const confirm = document.createElement('input');
+  confirm.id = 'importPassphraseConfirm';
+  confirm.className = 'import-input';
+  confirm.type = 'password';
+  confirm.autocomplete = 'off';
+  confirm.spellcheck = false;
+  confirm.placeholder = 'Repeat the admin passphrase';
+  confirmLine.append(confirm);
+
   const rememberLabel = document.createElement('label');
   rememberLabel.className = 'import-remember';
 
@@ -882,8 +1009,8 @@ function buildPassphraseRow() {
   hint.className = 'import-meta';
   hint.textContent = 'The saved token is encrypted with this passphrase. The passphrase itself is never stored.';
 
-  line.append(input, load);
-  row.append(label, line, rememberLabel, hint);
+  line.append(input, load, save, forget);
+  row.append(label, line, confirmLine, rememberLabel, hint);
   return row;
 }
 
@@ -1104,6 +1231,7 @@ function bindDialogEvents() {
 
   elements.token.addEventListener('input', () => {
     token = elements.token.value;
+    updateTokenSaveState();
   });
   elements.tokenCheck.addEventListener('click', () => {
     void checkToken();
@@ -1111,6 +1239,14 @@ function bindDialogEvents() {
   elements.loadSaved.addEventListener('click', () => {
     void loadSavedToken();
   });
+  elements.saveToken.addEventListener('click', () => {
+    void saveAdminToken();
+  });
+  elements.forgetToken.addEventListener('click', () => {
+    void forgetSavedToken();
+  });
+  elements.passphrase.addEventListener('input', updateTokenSaveState);
+  elements.passphraseConfirm.addEventListener('input', updateTokenSaveState);
   elements.passphrase.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
