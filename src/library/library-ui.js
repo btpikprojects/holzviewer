@@ -13,8 +13,15 @@ import {
 } from './catalog.js';
 import { pruneCache } from './cache.js';
 import { loadProjectFiles } from './project-loader.js';
+import {
+  closeImportDialog,
+  initLibraryImport,
+  isLibraryAdminMode,
+  openImportDialog,
+} from './import/import-ui.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const IMPORT_BUTTON_ID = 'btnImportProject';
 
 function setLibraryLockError(message) {
   dom.libraryLockError.textContent = message;
@@ -26,6 +33,32 @@ function setLibraryBusy(busy) {
   dom.libraryUnlockButton.disabled = busy;
 }
 
+/**
+ * The admin import button only exists in `?admin=1` mode and is only shown while
+ * the library is unlocked, because publishing needs the unlocked library key.
+ */
+export function syncImportButton() {
+  const button = document.getElementById(IMPORT_BUTTON_ID);
+  if (!button) return;
+  button.hidden = !(isLibraryAdminMode() && state.libraryUnlocked);
+}
+
+function createImportButton() {
+  if (!isLibraryAdminMode() || document.getElementById(IMPORT_BUTTON_ID)) return;
+
+  const actions = dom.libraryOverlay.querySelector('.library-head-actions');
+  if (!actions) return;
+
+  const button = document.createElement('button');
+  button.id = IMPORT_BUTTON_ID;
+  button.type = 'button';
+  button.className = 'library-lock-action import-action';
+  button.textContent = 'Import';
+  button.hidden = true;
+  button.addEventListener('click', openImportDialog);
+  actions.prepend(button);
+}
+
 function revokeThumbnails() {
   for (const url of state.libraryThumbUrls) URL.revokeObjectURL(url);
   state.libraryThumbUrls = [];
@@ -33,6 +66,8 @@ function revokeThumbnails() {
 
 function showLibraryLock() {
   revokeThumbnails();
+  closeImportDialog();
+  syncImportButton();
   dom.libraryGrid.replaceChildren();
   dom.libraryPassword.value = '';
   dom.libraryRemember.checked = false;
@@ -46,6 +81,7 @@ function showLibraryLock() {
 }
 
 function showLibraryContent() {
+  syncImportButton();
   dom.libraryLock.hidden = true;
   dom.libraryGrid.hidden = false;
   dom.librarySubtitle.textContent = t('librarySubtitle');
@@ -232,8 +268,11 @@ function setLibraryOpen(open) {
       if (state.libraryUnlocked) dom.btnLibraryClose.focus({ preventScroll: true });
       else dom.libraryPassword.focus({ preventScroll: true });
     });
-  } else if (dom.libraryOverlay.contains(document.activeElement)) {
-    dom.btnLibrary.focus({ preventScroll: true });
+  } else {
+    closeImportDialog();
+    if (dom.libraryOverlay.contains(document.activeElement)) {
+      dom.btnLibrary.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -268,7 +307,18 @@ export function initLibrary(instance) {
     unlockLibrary,
     lockLibrary,
     fetchManifest,
+    syncImportButton,
   };
+
+  initLibraryImport({
+    getKey: () => state.libraryKey,
+    getManifest: () => state.libraryManifest,
+    onImported: () => {
+      // Publishing is wired in the follow-up task; the library is refreshed there.
+    },
+  });
+  createImportButton();
+  syncImportButton();
 
   dom.btnLibrary.addEventListener('click', openLibrary);
   dom.btnLibraryClose.addEventListener('click', () => setLibraryOpen(false));
