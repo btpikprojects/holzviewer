@@ -19,9 +19,19 @@ export function isAdminTokenRecord(value) {
   if (value.version !== 1) return false;
   if (value.kdf !== KDF) return false;
   if (!Number.isInteger(value.iterations) || value.iterations <= 0) return false;
-  return ['salt', 'iv', 'data'].every(
+  if (!['salt', 'iv', 'data'].every(
     (key) => typeof value[key] === 'string' && value[key].length > 0,
-  );
+  )) return false;
+
+  // The format fixes the salt and IV sizes, so a record that decodes to other
+  // lengths is damaged rather than merely unreadable with this passphrase.
+  try {
+    return fromBase64(value.salt).length === 16
+      && fromBase64(value.iv).length === 12
+      && fromBase64(value.data).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   createAdminTokenRecord,
   decryptAdminTokenRecord,
   fetchAdminTokenRecord,
+  isAdminTokenRecord,
   readAdminTokenRecord,
 } from './admin-token.js';
 import {
@@ -342,11 +343,22 @@ async function loadSavedToken() {
   }
   if (run !== tokenRun) return;
 
+  if (record && !isAdminTokenRecord(record)) {
+    tokenRecord = null;
+    savedToken = '';
+    elements.loadSaved.hidden = true;
+    elements.passphraseConfirm.hidden = false;
+    updateTokenSaveState();
+    setTokenStatus('The saved token file is damaged. Paste a token to replace it.', 'error');
+    return;
+  }
+
   tokenRecord = record;
   elements.loadSaved.hidden = !record;
   elements.passphraseConfirm.hidden = Boolean(record);
   updateTokenSaveState();
   if (!record) {
+    savedToken = '';
     setTokenStatus('No saved token yet. Paste one to save it encrypted.', '');
     return;
   }
@@ -377,6 +389,7 @@ async function loadSavedToken() {
     setTokenStatus('Saved token loaded.', 'ok');
   } catch {
     if (run !== tokenRun) return;
+    savedToken = '';
     await clearCachedAdminTokenKey();
     if (run !== tokenRun) return;
     setTokenStatus('Wrong admin passphrase or the saved token is damaged.', 'error');
@@ -397,6 +410,7 @@ function updateTokenSaveState() {
  */
 async function saveAdminToken() {
   if (savingToken) return;
+  tokenRun += 1;
 
   const typed = normalizeGitHubToken(elements.token.value);
   if (!typed) {
@@ -413,7 +427,7 @@ async function saveAdminToken() {
     return;
   }
 
-  if (tokenRecord) {
+  if (tokenRecord && isAdminTokenRecord(tokenRecord)) {
     try {
       await readAdminTokenRecord(tokenRecord, passphrase);
     } catch {
@@ -444,6 +458,7 @@ async function saveAdminToken() {
     elements.passphrase.value = '';
     elements.passphraseConfirm.value = '';
     elements.passphraseConfirm.hidden = true;
+    elements.loadSaved.hidden = false;
     if (elements.remember.checked) await saveCachedAdminTokenKey(key, record.salt);
     else await clearCachedAdminTokenKey();
 
@@ -457,6 +472,7 @@ async function saveAdminToken() {
 }
 
 async function forgetSavedToken() {
+  tokenRun += 1;
   savedToken = '';
   tokenRecord = null;
   token = '';

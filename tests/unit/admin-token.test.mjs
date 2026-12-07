@@ -48,7 +48,7 @@ test('a wrong passphrase and a tampered record fail', async () => {
   assert.equal(ADMIN_TOKEN_PATH, 'library/admin-token.json');
 });
 
-test('isAdminTokenRecord rejects malformed records', () => {
+test('isAdminTokenRecord rejects malformed records', async () => {
   assert.equal(isAdminTokenRecord(null), false);
   assert.equal(isAdminTokenRecord({ version: 2 }), false);
   assert.equal(isAdminTokenRecord({
@@ -59,6 +59,12 @@ test('isAdminTokenRecord rejects malformed records', () => {
     iv: '',
     data: '',
   }), false);
+
+  const { record } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+  assert.equal(isAdminTokenRecord(record), true);
+  assert.equal(isAdminTokenRecord({ ...record, salt: 'AAAA' }), false);
+  assert.equal(isAdminTokenRecord({ ...record, iv: 'AAAA' }), false);
+  assert.equal(isAdminTokenRecord({ ...record, data: 'not base64!' }), false);
 });
 
 test('fetchAdminTokenRecord returns null on 404 and parses a record', async () => {

@@ -885,4 +885,98 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#importTokenStatus')).toContainText('Enter the admin passphrase');
     expect(github.adminTokenRecord).toBeTruthy();
   });
+
+  test('a corrupted token file can be replaced by the admin', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    github.adminTokenRecord = {
+      version: 1,
+      kdf: 'PBKDF2-SHA256',
+      iterations: 600000,
+      salt: 'AAAA',
+      iv: 'AAAA',
+      data: 'AAAA',
+    };
+
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('damaged');
+    await expect(page.locator('#btnImportTokenLoad')).toBeHidden();
+
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+    expect(github.treePaths).toContain('library/admin-token.json');
+  });
+
+  test('a failed reload clears the previously loaded token', async ({ page }) => {
+    const first = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    const second = await createAdminTokenRecord({
+      token: 'github_pat_second_token',
+      passphrase: 'second admin passphrase',
+    });
+    await routeSavedToken(page, first.record);
+    const requests = [];
+    await routeTokenVerify(page, requests);
+
+    await openImportDialog(page);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenLoad').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+
+    await routeSavedToken(page, second.record);
+    await page.locator('#importPassphrase').fill('wrong passphrase value');
+    await page.locator('#btnImportTokenLoad').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Wrong admin passphrase');
+    await page.locator('#importTokenCheck').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('A GitHub token is required');
+    expect(requests).toEqual([]);
+
+    await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => route.fulfill({
+      status: 404,
+      body: '',
+    }));
+    await page.locator('#btnImportTokenLoad').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('No saved token yet');
+    await page.locator('#importTokenCheck').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('A GitHub token is required');
+    expect(requests).toEqual([]);
+  });
+
+  test('a slow load cannot overwrite a saved token', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    const { record } = await createAdminTokenRecord({
+      token: 'github_pat_old_token',
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    await page.route(/\/library\/admin-token\.json(\?.*)?$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(record),
+      });
+    });
+
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#importPassphraseConfirm').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+
+    await page.waitForTimeout(3000);
+    await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
+    expect(github.adminTokenRecord).toBeTruthy();
+  });
 });
