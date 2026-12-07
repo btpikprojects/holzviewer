@@ -602,22 +602,32 @@
   .import-confirm[hidden] { display: none; }
   .import-confirm input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 
-  .import-remember {
-    display: inline-flex;
-    align-items: center;
+  .import-cipher {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
-    color: var(--muted);
-    font-size: 10px;
-    cursor: pointer;
-    user-select: none;
   }
 
-  .import-remember input {
-    width: 14px;
-    height: 14px;
-    margin: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
+  .import-cipher[hidden] { display: none; }
+
+  .import-cipher-text {
+    width: 100%;
+    min-height: 120px;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, .3);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.5;
+    resize: vertical;
+    outline: none;
+  }
+
+  .import-cipher-text:focus {
+    border-color: rgba(215, 255, 99, .45);
+    box-shadow: 0 0 0 3px rgba(215, 255, 99, .08);
   }
 
   .import-status { flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }

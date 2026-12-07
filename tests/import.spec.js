@@ -25,12 +25,12 @@ async function waitForLibrary(page) {
 }
 
 /**
- * Opens the import dialog through the module API, so the dialog behaviour can be
- * verified without unlocking the real library. The dialog itself stays gated by
- * `?admin=1`; only the library button that opens it needs an unlocked library.
+ * Opens the import dialog through the module API. The dialog is available to
+ * every library user; the library button that opens it needs an unlocked
+ * library.
  */
 async function openImportDialog(page) {
-  await page.goto('/?admin=1');
+  await page.goto('/');
   await waitForLibrary(page);
   await page.evaluate(async (moduleUrl) => {
     const module = await import(moduleUrl);
@@ -40,14 +40,23 @@ async function openImportDialog(page) {
   await expect(page.locator('#importDialog')).toBeVisible();
 }
 
-test('admin import is absent without the admin flag', async ({ page }) => {
-  await page.goto('/?admin=0');
-  await expect(page.locator('#btnImportProject')).toHaveCount(0);
-  await expect(page.locator('#importDialog')).toHaveCount(0);
+test('import is available without the admin flag', async ({ page }) => {
+  await page.goto('/');
+  await waitForLibrary(page);
+  await page.evaluate(async () => {
+    const { state } = await import('/src/core/state.js');
+    const libraryUi = await import('/src/library/library-ui.js');
+    state.libraryUnlocked = true;
+    libraryUi.syncImportButton();
+  });
+
+  await expect(page.locator('#btnImportProject')).toBeVisible();
+  await page.locator('#btnImportProject').click();
+  await expect(page.locator('#importDialog')).toBeVisible();
 });
 
 test('admin import stays hidden while the library is locked', async ({ page }) => {
-  await page.goto('/?admin=1');
+  await page.goto('/');
   await waitForLibrary(page);
   await expect(page.locator('#btnImportProject')).toHaveCount(1);
   await expect(page.locator('#btnImportProject')).toBeHidden();
@@ -55,7 +64,7 @@ test('admin import stays hidden while the library is locked', async ({ page }) =
 });
 
 test('admin import button appears for an unlocked library and opens the dialog', async ({ page }) => {
-  await page.goto('/?admin=1');
+  await page.goto('/');
   await page.evaluate(async () => {
     const { state } = await import('/src/core/state.js');
     const libraryUi = await import('/src/library/library-ui.js');
@@ -70,7 +79,7 @@ test('admin import button appears for an unlocked library and opens the dialog',
 });
 
 test('admin import allows the GitHub API in the content security policy', async ({ page }) => {
-  await page.goto('/?admin=1');
+  await page.goto('/');
   const policy = await page
     .locator('meta[http-equiv="Content-Security-Policy"]')
     .getAttribute('content');
@@ -270,7 +279,7 @@ test.describe('admin import with the unlocked library', () => {
   test.skip(!password, 'LIBRARY_PASSWORD is not set');
 
   test('the import button appears after unlock and opens the dialog', async ({ page }) => {
-    await page.goto('/?admin=1');
+    await page.goto('/');
     await page.locator('#libraryPassword').fill(password);
     await page.locator('#libraryUnlockButton').click();
     await expect(page.locator('#libraryGrid')).toBeVisible({ timeout: 30000 });
@@ -285,7 +294,7 @@ test.describe('admin import with the unlocked library', () => {
   });
 
   test('locking the library clears the import token', async ({ page }) => {
-    await page.goto('/?admin=1');
+    await page.goto('/');
     await page.locator('#libraryPassword').fill(password);
     await page.locator('#libraryUnlockButton').click();
     await expect(page.locator('#libraryGrid')).toBeVisible({ timeout: 30000 });
@@ -519,7 +528,7 @@ async function installLibraryRoutes(page, library) {
 }
 
 async function unlockSyntheticLibrary(page) {
-  await page.goto('/?admin=1');
+  await page.goto('/');
   await waitForLibrary(page);
   await page.locator('#libraryPassword').fill(TEST_PASSWORD);
   await page.locator('#libraryUnlockButton').click();
@@ -993,5 +1002,74 @@ test.describe('admin saved token', () => {
     await page.waitForTimeout(3000);
     await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
     expect(github.adminTokenRecord).toBeTruthy();
+  });
+
+  test('downloads only the admin ciphertext after the passphrase', async ({ page }) => {
+    const libraryKey = await libraryKeyForTest();
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
+    });
+    await routeSavedToken(page, record);
+    await openImportDialog(page);
+    await expect(page.locator('#importTokenStatus')).toContainText('protected');
+
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenDownload').click();
+    await expect(page.locator('#importTokenCipherBox')).toBeVisible();
+
+    const text = await page.locator('#importTokenCipher').inputValue();
+    expect(text).not.toContain(TEST_TOKEN);
+    const adminCopy = JSON.parse(text);
+    expect(adminCopy.version).toBe(1);
+    expect(adminCopy.auto).toBeUndefined();
+    expect(adminCopy.data).toBe(record.data);
+    expect((await readAdminTokenRecord(adminCopy, ADMIN_PASSPHRASE)).token).toBe(TEST_TOKEN);
+    await expect(page.locator('#importDialog')).not.toContainText(TEST_TOKEN);
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#btnImportTokenSaveCipher').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('admin-token-encrypted.json');
+    const file = await download.path();
+    const downloaded = JSON.parse(readFileSync(file, 'utf8'));
+    expect(downloaded.data).toBe(record.data);
+    expect(JSON.stringify(downloaded)).not.toContain(TEST_TOKEN);
+  });
+
+  test('a wrong passphrase does not produce ciphertext', async ({ page }) => {
+    const libraryKey = await libraryKeyForTest();
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
+    });
+    await routeSavedToken(page, record);
+    await openImportDialog(page);
+
+    await page.locator('#importPassphrase').fill('wrong passphrase value');
+    await page.locator('#btnImportTokenDownload').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Wrong admin passphrase');
+    await expect(page.locator('#importTokenCipherBox')).toBeHidden();
+    await expect(page.locator('#importTokenCipher')).toHaveValue('');
+    await expect(page.locator('#importDialog')).not.toContainText(TEST_TOKEN);
+  });
+
+  test('saving without the library key is refused', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => {
+      if (request.url().startsWith('https://api.github.com/')) requests.push(request.url());
+    });
+
+    await openImportDialog(page);
+    await page.locator('#importToken').fill(TEST_TOKEN);
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenSave').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Unlock the library');
+    expect(requests).toEqual([]);
   });
 });

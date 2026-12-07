@@ -16,7 +16,6 @@ import { loadProjectFiles } from './project-loader.js';
 import {
   closeImportDialog,
   initLibraryImport,
-  isLibraryAdminMode,
   openImportDialog,
 } from './import/import-ui.js';
 
@@ -34,17 +33,17 @@ function setLibraryBusy(busy) {
 }
 
 /**
- * The admin import button only exists in `?admin=1` mode and is only shown while
- * the library is unlocked, because publishing needs the unlocked library key.
+ * The import button is shown to every unlocked library user, because publishing
+ * needs the unlocked library key.
  */
 export function syncImportButton() {
   const button = document.getElementById(IMPORT_BUTTON_ID);
   if (!button) return;
-  button.hidden = !(isLibraryAdminMode() && state.libraryUnlocked);
+  button.hidden = !state.libraryUnlocked;
 }
 
 function createImportButton() {
-  if (!isLibraryAdminMode() || document.getElementById(IMPORT_BUTTON_ID)) return;
+  if (document.getElementById(IMPORT_BUTTON_ID)) return;
 
   const actions = dom.libraryOverlay.querySelector('.library-head-actions');
   if (!actions) return;

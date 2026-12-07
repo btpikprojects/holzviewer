@@ -48,19 +48,6 @@ let publish = null;
 let busy = false;
 let runId = 0;
 
-/**
- * The import UI is only reachable with `?admin=1` in the URL. It is a hidden
- * convenience for the maintainer, never a security boundary: publishing still
- * needs a GitHub token with write access and the unlocked library key.
- */
-export function isLibraryAdminMode() {
-  try {
-    return new URLSearchParams(globalThis.location?.search ?? '').get('admin') === '1';
-  } catch {
-    return false;
-  }
-}
-
 export function initLibraryImport(nextOptions = {}) {
   options = { ...options, ...nextOptions };
   if (initialized) return;
@@ -69,8 +56,12 @@ export function initLibraryImport(nextOptions = {}) {
   globalThis.addEventListener?.('beforeunload', clearToken);
 }
 
+/**
+ * The import UI is available to every library user. Publishing still needs the
+ * unlocked library key and the saved GitHub token; the admin passphrase only
+ * gates the encrypted-copy download and replacement.
+ */
 export function openImportDialog() {
-  if (!isLibraryAdminMode()) return;
   ensureDialog();
   if (!elements.root.hidden) return;
 
@@ -140,6 +131,7 @@ function resetImportState() {
   elements.passphrase.value = '';
   elements.passphraseConfirm.value = '';
   elements.passphraseConfirm.hidden = false;
+  clearCipher();
   setStatus('');
   render();
 }
@@ -154,6 +146,7 @@ function clearToken() {
   elements.passphrase.value = '';
   elements.passphraseConfirm.value = '';
   elements.passphraseConfirm.hidden = false;
+  clearCipher();
   setTokenStatus('', '');
   elements.tokenCheck.disabled = false;
   updateTokenSaveState();
@@ -470,6 +463,7 @@ async function saveAdminToken() {
     elements.passphraseConfirm.value = '';
     elements.passphraseConfirm.hidden = true;
     elements.loadSaved.hidden = true;
+    clearCipher();
 
     setTokenStatus('Token saved to the repository.', 'ok');
   } catch (error) {
@@ -478,6 +472,62 @@ async function saveAdminToken() {
     savingToken = false;
     updateTokenSaveState();
   }
+}
+
+function clearCipher() {
+  if (!elements?.cipher) return;
+  elements.cipher.value = '';
+  elements.cipherBox.hidden = true;
+}
+
+function downloadCipherFile() {
+  if (!elements?.cipher?.value) return;
+  const blob = new Blob([elements.cipher.value], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'admin-token-encrypted.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * The site deliberately exposes only the admin-encrypted copy. The plaintext
+ * stays in memory for imports and is never written into this block.
+ */
+async function downloadEncryptedToken() {
+  if (!tokenRecord) {
+    setTokenStatus('Save the token first.', 'error');
+    return;
+  }
+
+  const passphrase = elements.passphrase.value;
+  if (!passphrase) {
+    setTokenStatus('Enter the admin passphrase to download the encrypted token.', 'error');
+    return;
+  }
+
+  try {
+    await readAdminTokenRecord(tokenRecord, passphrase);
+  } catch {
+    clearCipher();
+    setTokenStatus('Wrong admin passphrase.', 'error');
+    return;
+  }
+
+  const adminCopy = {
+    version: 1,
+    kdf: tokenRecord.kdf,
+    iterations: tokenRecord.iterations,
+    salt: tokenRecord.salt,
+    iv: tokenRecord.iv,
+    data: tokenRecord.data,
+  };
+  elements.cipher.value = JSON.stringify(adminCopy, null, 2);
+  elements.cipherBox.hidden = false;
+  elements.passphrase.value = '';
+  updateTokenSaveState();
+  setTokenStatus('Encrypted token ready. Download it and decrypt it with the local program.', 'ok');
 }
 
 async function forgetSavedToken() {
@@ -489,6 +539,7 @@ async function forgetSavedToken() {
   elements.passphraseConfirm.value = '';
   elements.passphraseConfirm.hidden = Boolean(tokenRecord);
   elements.loadSaved.hidden = false;
+  clearCipher();
   setTokenStatus('Token unloaded from this tab. The encrypted copy stays in the repository.', '');
   updateTokenSaveState();
 }
@@ -852,6 +903,10 @@ function ensureDialog() {
     loadSaved: root.querySelector('#btnImportTokenLoad'),
     saveToken: root.querySelector('#btnImportTokenSave'),
     forgetToken: root.querySelector('#btnImportTokenForget'),
+    downloadEncrypted: root.querySelector('#btnImportTokenDownload'),
+    cipherBox: root.querySelector('#importTokenCipherBox'),
+    cipher: root.querySelector('#importTokenCipher'),
+    saveCipher: root.querySelector('#btnImportTokenSaveCipher'),
     folder: root.querySelector('#importFolder'),
     files: root.querySelector('#importFiles'),
     folderButton: root.querySelector('#btnImportFolder'),
@@ -888,7 +943,7 @@ function buildHeader() {
 
   const eyebrow = document.createElement('p');
   eyebrow.className = 'library-eyebrow';
-  eyebrow.textContent = 'DAE Studio · Admin';
+  eyebrow.textContent = 'DAE Studio · Import';
 
   const title = document.createElement('h2');
   title.id = 'importTitle';
@@ -1003,6 +1058,12 @@ function buildPassphraseRow() {
   forget.className = 'import-button';
   forget.textContent = 'Unload token';
 
+  const download = document.createElement('button');
+  download.id = 'btnImportTokenDownload';
+  download.type = 'button';
+  download.className = 'import-button';
+  download.textContent = 'Download encrypted token';
+
   const confirmLine = document.createElement('div');
   confirmLine.className = 'import-line';
 
@@ -1019,8 +1080,29 @@ function buildPassphraseRow() {
   hint.className = 'import-meta';
   hint.textContent = 'The token loads automatically for library users. The passphrase is only needed to download the encrypted copy or replace the token.';
 
-  line.append(input, load, save, forget);
-  row.append(label, line, confirmLine, hint);
+  const cipherBox = document.createElement('div');
+  cipherBox.id = 'importTokenCipherBox';
+  cipherBox.className = 'import-cipher';
+  cipherBox.hidden = true;
+
+  const cipher = document.createElement('textarea');
+  cipher.id = 'importTokenCipher';
+  cipher.className = 'import-cipher-text';
+  cipher.readOnly = true;
+  cipher.spellcheck = false;
+  cipher.rows = 7;
+  cipher.setAttribute('aria-label', 'Encrypted admin token');
+
+  const saveCipher = document.createElement('button');
+  saveCipher.id = 'btnImportTokenSaveCipher';
+  saveCipher.type = 'button';
+  saveCipher.className = 'import-button';
+  saveCipher.textContent = 'Download file';
+
+  cipherBox.append(cipher, saveCipher);
+
+  line.append(input, load, save, forget, download);
+  row.append(label, line, confirmLine, hint, cipherBox);
   return row;
 }
 
@@ -1255,6 +1337,10 @@ function bindDialogEvents() {
   elements.forgetToken.addEventListener('click', () => {
     void forgetSavedToken();
   });
+  elements.downloadEncrypted.addEventListener('click', () => {
+    void downloadEncryptedToken();
+  });
+  elements.saveCipher.addEventListener('click', downloadCipherFile);
   elements.passphrase.addEventListener('input', updateTokenSaveState);
   elements.passphraseConfirm.addEventListener('input', updateTokenSaveState);
   elements.passphrase.addEventListener('keydown', (event) => {

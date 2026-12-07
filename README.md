@@ -35,9 +35,9 @@ True ES modules live in:
 
 Viewer feature code is split into ordered source parts in `src/app/` and concatenated because it shares a large amount of state and rendering context. Further extraction can be done incrementally.
 
-## Importing projects (admin)
+## Importing projects
 
-Open the site with `?admin=1`, unlock the library, and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed.
+Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed.
 
 The token must be a fine-grained personal access token for `btpikprojects/holzviewer` with:
 
@@ -45,7 +45,9 @@ The token must be a fine-grained personal access token for `btpikprojects/holzvi
 - **Metadata:** Read
 - **Pages:** Read (optional; without it the import falls back to the manual refresh button)
 
-The token can be saved permanently. **Save encrypted token** writes `library/admin-token.json`, which contains only an AES-GCM-256 ciphertext plus the PBKDF2 salt, IV and iteration count. The token and the admin passphrase never appear in the commit, the DOM, `localStorage`, `sessionStorage`, the URL or logs. The key is derived from a separate admin passphrase (at least 12 characters), not the library password, so library clients cannot decrypt it. **Remember on this browser** stores only the non-extractable derived key in IndexedDB; **Forget saved token** removes that key and the in-memory token but leaves the encrypted repository copy. The ciphertext is public, so use a long passphrase that differs from the library password. After the save commit, other devices can load the token once GitHub Pages has rebuilt. An invalid or read-only token stops the import before any upload.
+The token is saved permanently in `library/admin-token.json` in two encrypted copies. The `auto` copy is encrypted with the unlocked library key, so the token works for every library user without a password; the site decrypts it into memory for imports and never displays the plaintext. The `data` copy is encrypted with a separate admin passphrase (at least 12 characters), which is required only to **download the encrypted token** and to **replace** it. The site never stores the passphrase.
+
+**Download encrypted token** verifies the passphrase and returns only the admin-encrypted JSON. Paste it into the local decryptor program with the same passphrase to see the token. The downloaded file, like the repository file, contains no plaintext. The `auto` copy is protected only by the library password, so anyone who knows that password can decrypt the token; keep the token scoped to this repository and rotate it if it may have leaked. An invalid or read-only token stops the import before any upload.
 
 Select a folder (or individual files). Only the selected main `.dae`/`.obj` is imported; other models are skipped with a warning. Duplicate basenames are refused, and missing textures are reported before publishing. Defaults:
 
