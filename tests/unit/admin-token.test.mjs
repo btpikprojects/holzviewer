@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   ADMIN_TOKEN_AAD,
   ADMIN_TOKEN_PATH,
+  AUTO_TOKEN_AAD,
   MIN_ADMIN_PASSPHRASE_LENGTH,
   createAdminTokenRecord,
   decryptAdminTokenRecord,
+  decryptAutoAdminToken,
   fetchAdminTokenRecord,
   isAdminTokenRecord,
   readAdminTokenRecord,
@@ -14,43 +16,85 @@ import {
 const PASSPHRASE = 'correct horse battery staple';
 const TOKEN = 'github_pat_synthetic_token';
 
-test('round-trips the token and never serializes it', async () => {
-  const { record, key } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+async function newLibraryKey() {
+  return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+test('round-trips both copies and never serializes the token', async () => {
+  const libraryKey = await newLibraryKey();
+  const { record, key } = await createAdminTokenRecord({
+    token: TOKEN,
+    passphrase: PASSPHRASE,
+    libraryKey,
+  });
   const text = JSON.stringify(record);
 
   assert.equal(isAdminTokenRecord(record), true);
+  assert.equal(record.version, 2);
+  assert.ok(record.auto);
   assert.equal(text.includes(TOKEN), false);
   assert.equal(text.includes(PASSPHRASE), false);
   assert.equal(record.iterations, 600000);
-  assert.equal(record.version, 1);
   assert.equal(record.kdf, 'PBKDF2-SHA256');
 
   const read = await readAdminTokenRecord(record, PASSPHRASE);
   assert.equal(read.token, TOKEN);
   assert.equal(await decryptAdminTokenRecord(record, key), TOKEN);
+  assert.equal(await decryptAutoAdminToken(record, libraryKey), TOKEN);
 });
 
-test('rejects a short passphrase and an empty token', async () => {
-  await assert.rejects(createAdminTokenRecord({ token: TOKEN, passphrase: 'short' }));
-  await assert.rejects(createAdminTokenRecord({ token: '   ', passphrase: PASSPHRASE }));
+test('rejects a short passphrase, an empty token and a missing library key', async () => {
+  const libraryKey = await newLibraryKey();
+  await assert.rejects(createAdminTokenRecord({ token: TOKEN, passphrase: 'short', libraryKey }));
+  await assert.rejects(createAdminTokenRecord({ token: '   ', passphrase: PASSPHRASE, libraryKey }));
+  await assert.rejects(createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE }));
   assert.equal(MIN_ADMIN_PASSPHRASE_LENGTH, 12);
 });
 
-test('a wrong passphrase and a tampered record fail', async () => {
-  const { record } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
-  await assert.rejects(readAdminTokenRecord(record, 'wrong passphrase value'));
+test('a wrong passphrase, wrong library key and tampered copies fail', async () => {
+  const libraryKey = await newLibraryKey();
+  const otherLibraryKey = await newLibraryKey();
+  const { record } = await createAdminTokenRecord({
+    token: TOKEN,
+    passphrase: PASSPHRASE,
+    libraryKey,
+  });
 
-  const { key } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
-  const tampered = { ...record, data: record.data.slice(0, -4) + 'AAAA' };
-  await assert.rejects(decryptAdminTokenRecord(tampered, key));
+  await assert.rejects(readAdminTokenRecord(record, 'wrong passphrase value'));
+  await assert.rejects(decryptAutoAdminToken(record, otherLibraryKey));
+
+  await assert.rejects(decryptAdminTokenRecord(
+    { ...record, data: record.data.slice(0, -4) + 'AAAA' },
+    await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+  ));
+  await assert.rejects(decryptAutoAdminToken(
+    { ...record, auto: { ...record.auto, data: record.auto.data.slice(0, -4) + 'AAAA' } },
+    libraryKey,
+  ));
 
   assert.equal(ADMIN_TOKEN_AAD, 'library-admin-token-v1');
+  assert.equal(AUTO_TOKEN_AAD, 'library-admin-token-auto-v1');
   assert.equal(ADMIN_TOKEN_PATH, 'library/admin-token.json');
+});
+
+test('a version 1 record without the auto copy stays readable', async () => {
+  const libraryKey = await newLibraryKey();
+  const { record } = await createAdminTokenRecord({
+    token: TOKEN,
+    passphrase: PASSPHRASE,
+    libraryKey,
+  });
+  const { auto, ...admin } = record;
+  const legacy = { ...admin, version: 1 };
+
+  assert.equal(isAdminTokenRecord(legacy), true);
+  assert.equal((await readAdminTokenRecord(legacy, PASSPHRASE)).token, TOKEN);
+  await assert.rejects(decryptAutoAdminToken(legacy, libraryKey));
 });
 
 test('isAdminTokenRecord rejects malformed records', async () => {
   assert.equal(isAdminTokenRecord(null), false);
-  assert.equal(isAdminTokenRecord({ version: 2 }), false);
+  assert.equal(isAdminTokenRecord({ version: 3 }), false);
   assert.equal(isAdminTokenRecord({
     version: 1,
     kdf: 'PBKDF2-SHA256',
@@ -60,11 +104,19 @@ test('isAdminTokenRecord rejects malformed records', async () => {
     data: '',
   }), false);
 
-  const { record } = await createAdminTokenRecord({ token: TOKEN, passphrase: PASSPHRASE });
+  const libraryKey = await newLibraryKey();
+  const { record } = await createAdminTokenRecord({
+    token: TOKEN,
+    passphrase: PASSPHRASE,
+    libraryKey,
+  });
   assert.equal(isAdminTokenRecord(record), true);
   assert.equal(isAdminTokenRecord({ ...record, salt: 'AAAA' }), false);
   assert.equal(isAdminTokenRecord({ ...record, iv: 'AAAA' }), false);
   assert.equal(isAdminTokenRecord({ ...record, data: 'not base64!' }), false);
+  assert.equal(isAdminTokenRecord({ ...record, auto: undefined }), false);
+  assert.equal(isAdminTokenRecord({ ...record, auto: { ...record.auto, iv: 'AAAA' } }), false);
+  assert.equal(isAdminTokenRecord({ ...record, auto: { ...record.auto, data: '' } }), false);
 });
 
 test('fetchAdminTokenRecord returns null on 404 and parses a record', async () => {
