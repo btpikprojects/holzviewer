@@ -139,7 +139,7 @@ test('admin import token check verifies the repository and hides the token', asy
     };
   });
 
-  await page.locator('#importToken').fill(SECRET);
+  await page.locator('#importToken').fill(`Bearer ${SECRET}`);
   await page.locator('#importTokenCheck').click();
 
   await expect(page.locator('#importTokenStatus')).toContainText('btpikprojects/holzviewer');
@@ -558,6 +558,7 @@ test.describe('admin import publishing', () => {
 
     await page.locator('#btnImportStart').click();
     await expect(page.locator('#importStatus')).toContainText('invalid', { timeout: 30000 });
+    await expect(page.locator('#importStatus')).toContainText('Bad credentials');
     expect(github.count('POST', '/git/blobs')).toBe(0);
     expect(github.count('PATCH', '/git/refs/heads/main')).toBe(0);
     await expect(page.locator('#btnImportStart')).toBeEnabled();

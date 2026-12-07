@@ -3,7 +3,7 @@ import {
   collectTextureReferences,
   missingTextureNames,
 } from './import-files.js';
-import { createGitHubImportClient } from './github-api.js';
+import { createGitHubImportClient, normalizeGitHubToken } from './github-api.js';
 import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
 import { importProjectToLibrary } from './import-controller.js';
 import { createImportWorkerPool } from './import-worker-client.js';
@@ -291,7 +291,7 @@ async function refreshPreview() {
 /* ---------- token ---------- */
 
 async function checkToken() {
-  const value = elements.token.value.trim();
+  const value = normalizeGitHubToken(elements.token.value);
   token = value;
   elements.tokenCheck.disabled = true;
   setTokenStatus('Checking the token…', 'busy');
@@ -304,7 +304,7 @@ async function checkToken() {
     const repository = data?.full_name || `${client.owner}/${client.repo}`;
     setTokenStatus(`Token verified for ${repository} (${scope}).`, 'ok');
   } catch (error) {
-    setTokenStatus(error?.message || 'The token could not be verified.', 'error');
+    setTokenStatus(importErrorMessage(error), 'error');
   } finally {
     elements.tokenCheck.disabled = false;
   }
@@ -340,7 +340,7 @@ async function startImport() {
   setStatus('Checking the GitHub token…');
 
   try {
-    const api = createGitHubImportClient({ token });
+    const api = createGitHubImportClient({ token: normalizeGitHubToken(token) });
     await api.verify();
     if (run !== runId) return;
 
@@ -455,8 +455,14 @@ async function refreshAfterImport(run, result) {
 }
 
 function importErrorMessage(error) {
+  const githubMessage = error?.details?.githubMessage;
   const message = String(error?.message || 'The import failed.');
-  return token ? message.split(token).join('[redacted]') : message;
+  let text = githubMessage ? `${message} (GitHub: ${githubMessage})` : message;
+  if (error?.code === 'TOKEN_INVALID') {
+    text += ' Create a new fine-grained token for btpikprojects/holzviewer with Contents: Read and write and Metadata: Read.';
+  }
+  const secret = normalizeGitHubToken(token);
+  return secret ? text.split(secret).join('[redacted]') : text;
 }
 
 function delay(ms) {

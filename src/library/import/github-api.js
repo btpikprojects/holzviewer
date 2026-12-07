@@ -4,6 +4,19 @@ import { LibraryImportError } from './import-errors.js';
 export const GITHUB_OWNER = 'btpikprojects';
 export const GITHUB_REPO = 'holzviewer';
 
+/**
+ * Tokens are frequently pasted with a `Bearer ` prefix, line breaks or
+ * invisible characters from chat clients and password managers. GitHub answers
+ * all of those with 401 "Bad credentials", so normalize the credential before
+ * it is used anywhere. Tokens never contain whitespace, so it is safe to strip.
+ */
+export function normalizeGitHubToken(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/^bearer\s+/i, '')
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+}
+
 const API_ROOT = 'https://api.github.com';
 const GITHUB_ACCEPT = 'application/vnd.github+json';
 const API_VERSION = '2022-11-28';
@@ -24,7 +37,8 @@ export function createGitHubImportClient({
   repo = GITHUB_REPO,
   branch = 'main',
 } = {}) {
-  if (typeof token !== 'string' || !token.trim()) {
+  const accessToken = normalizeGitHubToken(token);
+  if (!accessToken) {
     throw new LibraryImportError('TOKEN_INVALID', 'A GitHub token is required.');
   }
   if (typeof fetchImpl !== 'function') {
@@ -40,7 +54,7 @@ export function createGitHubImportClient({
     conflictStatuses = [],
   } = {}) {
     const headers = {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${accessToken}`,
       Accept: GITHUB_ACCEPT,
       'X-GitHub-Api-Version': API_VERSION,
     };
@@ -56,7 +70,7 @@ export function createGitHubImportClient({
     } catch (error) {
       if (error instanceof LibraryImportError) throw error;
       throw new LibraryImportError('GITHUB_ERROR', 'Could not reach the GitHub API.', {
-        cause: redact(error?.message, token),
+        cause: redact(error?.message, accessToken),
       });
     }
 
@@ -84,7 +98,7 @@ export function createGitHubImportClient({
     else message = `The GitHub API request failed with status ${status}.`;
     const details = { status: numericStatus };
     if (typeof data?.message === 'string' && data.message) {
-      details.githubMessage = redact(data.message, token);
+      details.githubMessage = redact(data.message, accessToken);
     }
     return new LibraryImportError(code, message, details);
   }

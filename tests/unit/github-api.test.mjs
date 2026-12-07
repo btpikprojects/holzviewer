@@ -63,6 +63,27 @@ test('verify sends the required GitHub headers and returns repository data', asy
   assert.equal(calls[0].options.body, undefined);
 });
 
+test('normalizes a pasted token before sending it', async () => {
+  const { calls, fetchImpl } = createFetch(
+    jsonResponse(200, { permissions: { push: true } }),
+  );
+  const client = createGitHubImportClient({
+    token: '  Bearer  github_pat_abc \u200bdef  ',
+    fetchImpl,
+  });
+
+  await client.verify();
+
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer github_pat_abcdef');
+});
+
+test('rejects a token that normalizes to nothing', () => {
+  assert.throws(
+    () => createGitHubImportClient({ token: ' \u200b ', fetchImpl: async () => {} }),
+    (error) => error instanceof LibraryImportError && error.code === 'TOKEN_INVALID',
+  );
+});
+
 test('verify rejects a token without push permission', async () => {
   const client = clientWith(
     async () => jsonResponse(200, { login: 'x', permissions: { push: false } }),
