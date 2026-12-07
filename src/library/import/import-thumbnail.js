@@ -198,31 +198,35 @@ function createStudioBackground(width, height) {
   if (!context) throw new Error('A 2D canvas is required to draw the thumbnail background.');
 
   context.save();
-  context.translate(width * 0.5, height * 0.22);
+  context.translate(width * 0.5, height * 0.34);
   context.scale(width * (1200 / 1280), height * (820 / 800));
   const backdrop = context.createRadialGradient(0, 0, 0, 0, 0, 1);
-  backdrop.addColorStop(0, '#18202c');
-  backdrop.addColorStop(0.47, '#0b0f16');
-  backdrop.addColorStop(1, '#060708');
+  backdrop.addColorStop(0, '#29323e');
+  backdrop.addColorStop(0.5, '#19212c');
+  backdrop.addColorStop(1, '#080b10');
   context.fillStyle = backdrop;
   context.fillRect(-10, -10, 20, 20);
   context.restore();
 
-  drawRadialGlow(context, width * 0.57, height * 0.25, width * 0.38, height * 0.3, [
-    [0, 'rgba(103, 139, 255, .2)'],
-    [1, 'rgba(103, 139, 255, 0)'],
+  drawRadialGlow(context, width * 0.5, height * 0.52, width * 0.42, height * 0.32, [
+    [0, 'rgba(176, 196, 224, .08)'],
+    [1, 'rgba(176, 196, 224, 0)'],
   ]);
-  drawRadialGlow(context, width * 0.34, height * 0.34, width * 0.3, height * 0.24, [
-    [0, 'rgba(215, 255, 99, .07)'],
-    [1, 'rgba(215, 255, 99, 0)'],
+  drawRadialGlow(context, width * 0.57, height * 0.26, width * 0.35, height * 0.27, [
+    [0, 'rgba(96, 132, 205, .08)'],
+    [1, 'rgba(96, 132, 205, 0)'],
+  ]);
+  drawRadialGlow(context, width * 0.34, height * 0.34, width * 0.3, height * 0.22, [
+    [0, 'rgba(190, 230, 120, .04)'],
+    [1, 'rgba(190, 230, 120, 0)'],
   ]);
 
   const vignette = context.createRadialGradient(
-    width / 2, height * 0.42, Math.min(width, height) * 0.2,
-    width / 2, height * 0.42, Math.max(width, height) * 0.8,
+    width / 2, height * 0.48, Math.min(width, height) * 0.2,
+    width / 2, height * 0.48, Math.max(width, height) * 0.8,
   );
   vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vignette.addColorStop(1, 'rgba(0, 0, 0, .28)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, .2)');
   context.fillStyle = vignette;
   context.fillRect(0, 0, width, height);
 
@@ -377,7 +381,7 @@ function createRenderSession({ files, mainModel }) {
     renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 1.05;
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
@@ -389,7 +393,7 @@ function createRenderSession({ files, mainModel }) {
     session.room = room;
     session.renderTarget = renderTarget;
     scene.environment = renderTarget.texture;
-    scene.environmentIntensity = 0.4;
+    scene.environmentIntensity = 0.45;
 
     const { camera, radius } = frameObject(object);
 
@@ -397,18 +401,18 @@ function createRenderSession({ files, mainModel }) {
     keyTarget.position.set(0, 0, 0);
     scene.add(keyTarget);
 
-    scene.add(new THREE.HemisphereLight(0xaec6ff, 0x090a0d, 0.34));
+    scene.add(new THREE.HemisphereLight(0xaec6ff, 0x090a0d, 0.4));
 
     const keyLight = new THREE.DirectionalLight(0xfff2e2, 2.0);
     keyLight.target = keyTarget;
     keyLight.position.set(-radius * 1.8, radius * 2.1, radius * 1.9);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0x7fa8ff, 0.8);
+    const fillLight = new THREE.DirectionalLight(0x7fa8ff, 0.9);
     fillLight.position.set(radius * 3.1, radius * 1.4, radius * 2.1);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xbfe3ff, 1.45);
+    const rimLight = new THREE.DirectionalLight(0xbfe3ff, 1.5);
     rimLight.position.set(-radius * 2.8, radius * 2.1, -radius * 3.3);
     scene.add(rimLight);
 
@@ -591,7 +595,9 @@ function frameObject(object) {
   const tanVertical = Math.tan(halfVertical);
   const tanHorizontal = tanVertical * camera.aspect;
 
-  const direction = new THREE.Vector3(1, 0.68, 1.15).normalize();
+  const direction = size.x >= size.z
+    ? new THREE.Vector3(0.55, 0.62, 1).normalize()
+    : new THREE.Vector3(1, 0.62, 0.55).normalize();
   const forward = direction.clone().negate();
   const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
   const cameraUp = new THREE.Vector3().crossVectors(right, forward).normalize();
@@ -600,12 +606,14 @@ function frameObject(object) {
   const halfY = Math.max(size.y / 2, 1e-6);
   const halfZ = Math.max(size.z / 2, 1e-6);
   const corner = new THREE.Vector3();
+  const corners = [];
   let distance = 0;
 
   for (const x of [-halfX, halfX]) {
     for (const y of [-halfY, halfY]) {
       for (const z of [-halfZ, halfZ]) {
         corner.set(x, y, z);
+        corners.push(corner.clone());
         const required = corner.dot(direction) + Math.max(
           Math.abs(corner.dot(right)) / tanHorizontal,
           Math.abs(corner.dot(cameraUp)) / tanVertical,
@@ -615,12 +623,35 @@ function frameObject(object) {
     }
   }
 
-  distance = Math.max(distance, radius * 0.1) * 1.12;
+  distance = Math.max(distance, radius * 0.1) * 1.06;
   camera.near = Math.max(distance * 0.01, 1e-6);
   camera.far = distance + radius * 2;
   camera.position.copy(direction).multiplyScalar(distance);
   camera.lookAt(0, 0, 0);
   camera.updateProjectionMatrix();
+
+  // Tighten the frame in screen space: the bounding-box fit is conservative for
+  // long, thin buildings and leaves too much empty backdrop.
+  const targetExtent = 0.88;
+  for (let pass = 0; pass < 3; pass += 1) {
+    camera.updateMatrixWorld();
+    let extent = 0;
+    for (const point of corners) {
+      const projected = point.clone().project(camera);
+      extent = Math.max(extent, Math.abs(projected.x), Math.abs(projected.y));
+    }
+    if (!Number.isFinite(extent) || extent <= 0) break;
+
+    const factor = extent / targetExtent;
+    if (Math.abs(factor - 1) < 0.03) break;
+
+    camera.position.multiplyScalar(factor);
+    const nextDistance = camera.position.length();
+    camera.near = Math.max(nextDistance * 0.01, 1e-6);
+    camera.far = nextDistance + radius * 2;
+    camera.updateProjectionMatrix();
+  }
+
   return { camera, radius };
 }
 
