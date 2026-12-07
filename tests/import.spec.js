@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { createAdminTokenRecord } from '../src/library/import/admin-token.js';
 
 const password = process.env.LIBRARY_PASSWORD;
 const IMPORT_UI = '/src/library/import/import-ui.js';
@@ -580,5 +581,159 @@ test.describe('admin import publishing', () => {
     await page.locator('#btnImportRefresh').click();
     await expect(page.locator('#libraryGrid')).toContainText('Gable', { timeout: 30000 });
     await expect(page.locator('#importDialog')).toBeHidden();
+  });
+});
+
+/* ------------------------------------------------------------------------- *
+ * Saved admin token
+ *
+ * The record is produced in Node with the real crypto module, so these tests
+ * exercise the same ciphertext the repository will hold.
+ * ------------------------------------------------------------------------- */
+
+const ADMIN_PASSPHRASE = 'saved token test passphrase';
+const ADMIN_CORS = {
+  'access-control-allow-origin': ORIGIN,
+  'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, accept, x-github-api-version',
+  'access-control-max-age': '600',
+};
+
+async function routeSavedToken(page, record) {
+  await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => route.fulfill({
+    status: 200,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    body: JSON.stringify(record),
+  }));
+}
+
+async function routeTokenVerify(page, requests) {
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: ADMIN_CORS, body: '' });
+      return;
+    }
+    requests.push(request.headers().authorization || '');
+    await route.fulfill({
+      status: 200,
+      headers: { ...ADMIN_CORS, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        full_name: 'btpikprojects/holzviewer',
+        permissions: { push: true },
+      }),
+    });
+  });
+}
+
+test.describe('admin saved token', () => {
+  test('loads a saved token without putting it in the DOM', async ({ page }) => {
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    await routeSavedToken(page, record);
+    const requests = [];
+    await routeTokenVerify(page, requests);
+
+    await openImportDialog(page);
+    await expect(page.locator('#importPassphrase')).toBeVisible();
+    await expect(page.locator('#btnImportTokenLoad')).toBeVisible();
+
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenLoad').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+    await expect(page.locator('#importToken')).toHaveValue('');
+
+    await page.locator('#importTokenCheck').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('btpikprojects/holzviewer');
+    expect(requests).toContain(`Bearer ${TEST_TOKEN}`);
+    await expect(page.locator('#importDialog')).not.toContainText(TEST_TOKEN);
+  });
+
+  test('a wrong passphrase does not load the token or call GitHub', async ({ page }) => {
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    await routeSavedToken(page, record);
+    const requests = [];
+    await routeTokenVerify(page, requests);
+
+    await openImportDialog(page);
+    await page.locator('#importPassphrase').fill('wrong passphrase value');
+    await page.locator('#btnImportTokenLoad').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Wrong admin passphrase');
+    await expect(page.locator('#importToken')).toHaveValue('');
+    expect(requests).toEqual([]);
+  });
+
+  test('a cached key loads the token without the passphrase', async ({ page }) => {
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    await routeSavedToken(page, record);
+
+    await page.goto('/?admin=1');
+    await waitForLibrary(page);
+    await page.evaluate(async ({ saved, passphrase }) => {
+      const { deriveKey } = await import('/src/security/crypto.js');
+      const store = await import('/src/library/import/admin-token-store.js');
+      const key = await deriveKey(passphrase, {
+        salt: saved.salt,
+        iterations: saved.iterations,
+      });
+      await store.saveCachedAdminTokenKey(key, saved.salt);
+    }, { saved: record, passphrase: ADMIN_PASSPHRASE });
+
+    await page.evaluate(async (moduleUrl) => {
+      const module = await import(moduleUrl);
+      module.initLibraryImport({ getKey: () => null, getManifest: () => null });
+      module.openImportDialog();
+    }, IMPORT_UI);
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+    await expect(page.locator('#importToken')).toHaveValue('');
+  });
+
+  test('a key cached for another salt does not load the token', async ({ page }) => {
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+    });
+    await routeSavedToken(page, record);
+
+    await page.goto('/?admin=1');
+    await waitForLibrary(page);
+    await page.evaluate(async () => {
+      const { deriveKey } = await import('/src/security/crypto.js');
+      const store = await import('/src/library/import/admin-token-store.js');
+      const staleSalt = 'c3RhbGUtc2FsdA==';
+      const key = await deriveKey('stale passphrase', { salt: staleSalt, iterations: 600000 });
+      await store.saveCachedAdminTokenKey(key, staleSalt);
+    });
+
+    await page.evaluate(async (moduleUrl) => {
+      const module = await import(moduleUrl);
+      module.initLibraryImport({ getKey: () => null, getManifest: () => null });
+      module.openImportDialog();
+    }, IMPORT_UI);
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Enter the admin passphrase');
+    await expect(page.locator('#importToken')).toHaveValue('');
+  });
+
+  test('a missing token file opens the first-time flow without an error', async ({ page }) => {
+    await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => route.fulfill({
+      status: 404,
+      body: '',
+    }));
+
+    await openImportDialog(page);
+    await expect(page.locator('#btnImportTokenLoad')).toBeHidden();
+    await expect(page.locator('#importTokenStatus')).not.toContainText('Wrong');
+    await expect(page.locator('#importTokenStatus')).not.toContainText('unavailable');
   });
 });

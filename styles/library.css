@@ -602,6 +602,24 @@
   .import-confirm[hidden] { display: none; }
   .import-confirm input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 
+  .import-remember {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .import-remember input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
   .import-status { flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
 
   .import-start {

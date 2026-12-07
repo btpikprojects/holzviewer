@@ -4,6 +4,16 @@ import {
   missingTextureNames,
 } from './import-files.js';
 import { createGitHubImportClient, normalizeGitHubToken } from './github-api.js';
+import {
+  decryptAdminTokenRecord,
+  fetchAdminTokenRecord,
+  readAdminTokenRecord,
+} from './admin-token.js';
+import {
+  clearCachedAdminTokenKey,
+  loadCachedAdminTokenKey,
+  saveCachedAdminTokenKey,
+} from './admin-token-store.js';
 import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
 import { importProjectToLibrary } from './import-controller.js';
 import { createImportWorkerPool } from './import-worker-client.js';
@@ -18,6 +28,9 @@ let options = {};
 let initialized = false;
 let elements = null;
 let token = '';
+let savedToken = '';
+let tokenRecord = null;
+let tokenRun = 0;
 let files = [];
 let analysis = null;
 let textureWarnings = [];
@@ -65,6 +78,7 @@ export function openImportDialog() {
   elements.root.classList.add('open');
   elements.root.setAttribute('aria-hidden', 'false');
   elements.token.focus({ preventScroll: true });
+  void loadSavedToken();
 }
 
 export function closeImportDialog() {
@@ -127,9 +141,13 @@ function resetImportState() {
 }
 
 function clearToken() {
+  tokenRun += 1;
   token = '';
+  savedToken = '';
+  tokenRecord = null;
   if (!elements) return;
   elements.token.value = '';
+  elements.passphrase.value = '';
   setTokenStatus('', '');
   elements.tokenCheck.disabled = false;
 }
@@ -290,8 +308,74 @@ async function refreshPreview() {
 
 /* ---------- token ---------- */
 
+function currentToken() {
+  const typed = elements ? normalizeGitHubToken(elements.token.value) : '';
+  return typed || savedToken;
+}
+
+/**
+ * Loads the encrypted record from the site and decrypts it into memory only.
+ * The token is never written back to the input, so it stays out of the DOM.
+ */
+async function loadSavedToken() {
+  const run = ++tokenRun;
+  if (!elements) return;
+
+  let record;
+  try {
+    record = await fetchAdminTokenRecord();
+  } catch {
+    if (run !== tokenRun) return;
+    setTokenStatus('The saved token file is unavailable.', 'error');
+    return;
+  }
+  if (run !== tokenRun) return;
+
+  tokenRecord = record;
+  elements.loadSaved.hidden = !record;
+  if (!record) {
+    setTokenStatus('No saved token yet. Paste one to save it encrypted.', '');
+    return;
+  }
+
+  const passphrase = elements.passphrase.value;
+  let key = await loadCachedAdminTokenKey(record.salt);
+  if (run !== tokenRun) return;
+
+  if (!key && !passphrase) {
+    setTokenStatus('The saved token is protected. Enter the admin passphrase.', '');
+    return;
+  }
+
+  try {
+    let value;
+    if (key) {
+      value = await decryptAdminTokenRecord(record, key);
+    } else {
+      const read = await readAdminTokenRecord(record, passphrase);
+      key = read.key;
+      value = read.token;
+    }
+    if (run !== tokenRun) return;
+
+    savedToken = normalizeGitHubToken(value);
+    if (elements.remember.checked) await saveCachedAdminTokenKey(key, record.salt);
+    if (run !== tokenRun) return;
+    setTokenStatus('Saved token loaded.', 'ok');
+  } catch {
+    if (run !== tokenRun) return;
+    await clearCachedAdminTokenKey();
+    if (run !== tokenRun) return;
+    setTokenStatus('Wrong admin passphrase or the saved token is damaged.', 'error');
+  }
+}
+
 async function checkToken() {
-  const value = normalizeGitHubToken(elements.token.value);
+  const value = currentToken();
+  if (!value) {
+    setTokenStatus('A GitHub token is required.', 'error');
+    return;
+  }
   token = value;
   elements.tokenCheck.disabled = true;
   setTokenStatus('Checking the token…', 'busy');
@@ -323,6 +407,13 @@ async function startImport() {
     return;
   }
 
+  const value = currentToken();
+  if (!value) {
+    setStatus('Enter the GitHub token.');
+    return;
+  }
+  token = value;
+
   const run = ++runId;
   const abort = new AbortController();
   const workerPool = createImportWorkerPool({ key });
@@ -340,7 +431,7 @@ async function startImport() {
   setStatus('Checking the GitHub token…');
 
   try {
-    const api = createGitHubImportClient({ token: normalizeGitHubToken(token) });
+    const api = createGitHubImportClient({ token: value });
     await api.verify();
     if (run !== runId) return;
 
@@ -633,6 +724,9 @@ function ensureDialog() {
     token: root.querySelector('#importToken'),
     tokenCheck: root.querySelector('#importTokenCheck'),
     tokenStatus: root.querySelector('#importTokenStatus'),
+    passphrase: root.querySelector('#importPassphrase'),
+    remember: root.querySelector('#importRemember'),
+    loadSaved: root.querySelector('#btnImportTokenLoad'),
     folder: root.querySelector('#importFolder'),
     files: root.querySelector('#importFiles'),
     folderButton: root.querySelector('#btnImportFolder'),
@@ -698,6 +792,7 @@ function buildBody() {
 
   body.append(
     buildTokenRow(),
+    buildPassphraseRow(),
     buildPickerRow(),
     buildModelRow(),
     buildNameRow(),
@@ -740,6 +835,55 @@ function buildTokenRow() {
 
   line.append(input, check);
   row.append(label, line, status);
+  return row;
+}
+
+function buildPassphraseRow() {
+  const row = document.createElement('div');
+  row.className = 'import-row';
+
+  const label = document.createElement('label');
+  label.className = 'import-label';
+  label.htmlFor = 'importPassphrase';
+  label.textContent = 'Admin passphrase';
+
+  const line = document.createElement('div');
+  line.className = 'import-line';
+
+  const input = document.createElement('input');
+  input.id = 'importPassphrase';
+  input.className = 'import-input';
+  input.type = 'password';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.placeholder = 'Admin passphrase';
+
+  const load = document.createElement('button');
+  load.id = 'btnImportTokenLoad';
+  load.type = 'button';
+  load.className = 'import-button';
+  load.textContent = 'Load saved token';
+  load.hidden = true;
+
+  const rememberLabel = document.createElement('label');
+  rememberLabel.className = 'import-remember';
+
+  const remember = document.createElement('input');
+  remember.id = 'importRemember';
+  remember.type = 'checkbox';
+  remember.checked = true;
+
+  const rememberText = document.createElement('span');
+  rememberText.textContent = 'Remember on this browser';
+
+  rememberLabel.append(remember, rememberText);
+
+  const hint = document.createElement('p');
+  hint.className = 'import-meta';
+  hint.textContent = 'The saved token is encrypted with this passphrase. The passphrase itself is never stored.';
+
+  line.append(input, load);
+  row.append(label, line, rememberLabel, hint);
   return row;
 }
 
@@ -963,6 +1107,14 @@ function bindDialogEvents() {
   });
   elements.tokenCheck.addEventListener('click', () => {
     void checkToken();
+  });
+  elements.loadSaved.addEventListener('click', () => {
+    void loadSavedToken();
+  });
+  elements.passphrase.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    void loadSavedToken();
   });
 
   elements.folderButton.addEventListener('click', () => {
