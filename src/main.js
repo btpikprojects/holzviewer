@@ -8552,7 +8552,17 @@ function createFacadeRoof(startHit, endHit) {
   }
   axisZ.normalize();
 
-  const originA = pointA.clone().add(eaveOrigin).sub(eaveMid);
+  // Keep the sheet's +Z on the visible side of the roof. Flipping X and Z
+  // together preserves the right-handed basis and moves the width origin to
+  // the opposite edge, so the covered span does not change.
+  let widthOrigin = pointA;
+  if (axisZ.dot(roofNormal) < 0) {
+    axisX.negate();
+    axisZ.negate();
+    widthOrigin = pointB;
+  }
+
+  const originA = widthOrigin.clone().add(eaveOrigin).sub(eaveMid);
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const sheetWidth = info?.base?.width || state.facadeBase?.width || 1;
   const sheetHeight = info?.base?.height || state.facadeBase?.height || 1;

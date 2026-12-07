@@ -287,6 +287,86 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
   expect(result.min[1]).toBeGreaterThan(3.3);
 });
 
+test('roof sheet faces outward on the rear gable slope', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/gable/gable.obj',
+    'tests/fixtures/gable/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeRoofMode === true, null, { timeout: 15000 });
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true, null, { timeout: 15000 });
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const bounds = new d.THREE.Box3().setFromObject(d.modelHolder);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    d.camera.position.set(center.x, center.y + 5, bounds.min.z - 20);
+    d.controls.target.copy(center);
+    d.camera.lookAt(center);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const a = project(-4.5, 3.6, -3.5);
+    const b = project(4.5, 3.6, -3.5);
+    d.handleFacadeClick(a.x, a.y);
+    d.handleFacadeClick(b.x, b.y);
+  });
+  await page.waitForTimeout(1000);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const bounds = new d.THREE.Box3().setFromObject(row.group);
+    return {
+      rows: d.state.facadeRows.length,
+      kind: params.kind,
+      width: params.width,
+      length: params.length,
+      axisZ: params.axisZ,
+      origin: params.origin,
+      sheets: d.state.facadeSheets.length,
+      min: bounds.min.toArray(),
+      max: bounds.max.toArray(),
+    };
+  });
+
+  expect(result.rows).toBe(1);
+  expect(result.kind).toBe('roof');
+  expect(result.width).toBeGreaterThan(8.5);
+  expect(result.width).toBeLessThan(9.5);
+  expect(result.length).toBeGreaterThan(4);
+  expect(result.length).toBeLessThan(4.6);
+  expect(result.axisZ[1]).toBeGreaterThan(0.8);
+  expect(result.axisZ[2]).toBeLessThan(-0.2);
+  expect(result.origin[2]).toBeLessThan(-3.9);
+  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.max[1]).toBeGreaterThan(4.9);
+});
+
 test('roof sheet stops at the rear wall for a single-slope roof', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
