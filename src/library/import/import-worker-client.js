@@ -87,11 +87,9 @@ export function createImportWorkerPool({
     const job = worker.jobId == null ? null : pending.get(worker.jobId);
     if (job) {
       pending.delete(worker.jobId);
-      job.reject(new LibraryImportError(
-        'ENCRYPTION_FAILED',
-        'The import worker stopped unexpectedly.',
-      ));
+      queue.unshift(job);
     }
+    worker.jobId = null;
     if (workers.length === 0) useMainThread = true;
     pump();
   }

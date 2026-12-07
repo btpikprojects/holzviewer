@@ -126,6 +126,52 @@ test('createImportWorkerPool dispatches files to workers and resolves their repl
   }
 });
 
+test('createImportWorkerPool retries an asynchronous worker failure on the main thread', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', {
+    value: function Worker() {},
+    configurable: true,
+    writable: true,
+  });
+
+  let factoryCalls = 0;
+  const pool = createImportWorkerPool({
+    key,
+    concurrency: 1,
+    workerFactory: () => {
+      factoryCalls += 1;
+      const worker = {
+        jobId: null,
+        addEventListener(type, handler) {
+          worker[type] = handler;
+        },
+        postMessage() {
+          queueMicrotask(() => worker.error());
+        },
+        terminate() {},
+      };
+      return worker;
+    },
+  });
+
+  try {
+    const result = await pool.encryptFile({
+      projectId: PROJECT_ID,
+      projectDir: PROJECT_DIR,
+      index: 2,
+      file: modelFile(),
+    });
+
+    assert.equal(factoryCalls, 1);
+    assert.equal(result.meta.path, `library/${PROJECT_DIR}/002.bin`);
+    assert.equal(await decryptFile(key, result, 'house.dae'), '<COLLADA>house</COLLADA>');
+  } finally {
+    pool.terminate();
+    if (descriptor) Object.defineProperty(globalThis, 'Worker', descriptor);
+    else delete globalThis.Worker;
+  }
+});
+
 test('createImportWorkerPool falls back to the main thread when the factory throws', async () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
   Object.defineProperty(globalThis, 'Worker', {
