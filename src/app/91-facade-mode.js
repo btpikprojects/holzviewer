@@ -1113,6 +1113,119 @@ function facadeRoofLocalWidthAxis(startHit) {
   return null;
 }
 
+function facadeRoofCornerProjection(bbox, axis) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const x of [bbox.min.x, bbox.max.x]) {
+    for (const y of [bbox.min.y, bbox.max.y]) {
+      for (const z of [bbox.min.z, bbox.max.z]) {
+        const value = x * axis.x + y * axis.y + z * axis.z;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
+    }
+  }
+  return { min, max };
+}
+
+function facadeRoofBoxExtent(bbox, axis) {
+  const { min, max } = facadeRoofCornerProjection(bbox, axis);
+  return max - min;
+}
+
+function facadeRoofBlendeEdge(center, slopeAxis, widthAxis, widthMin, widthMax, tLow, roofY) {
+  const centerProjection = center.dot(slopeAxis);
+  let best = null;
+
+  for (const element of state.facadeWallTargets || []) {
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (bbox.isEmpty()) continue;
+    const size = bbox.getSize(new THREE.Vector3());
+    if (size.y < 0.3 || size.y > 0.65) continue;
+    if (facadeRoofBoxExtent(bbox, slopeAxis) > 0.25) continue;
+    if (facadeRoofBoxExtent(bbox, widthAxis) < 1) continue;
+    if (Math.abs(bbox.max.y - roofY) > 1) continue;
+
+    const width = facadeRoofCornerProjection(bbox, widthAxis);
+    if (width.max < widthMin - 0.3 || width.min > widthMax + 0.3) continue;
+
+    const t = facadeRoofCornerProjection(bbox, slopeAxis).min - centerProjection;
+    if (t < tLow - 2.5 || t > tLow + 0.4) continue;
+    if (best === null || t < best) best = t;
+  }
+
+  return best;
+}
+
+function facadeRoofRidgeCapCenter(profile, highT) {
+  const near = profile.filter((point) => point.t >= highT - 1.5 && point.t <= highT + 3);
+  if (!near.length) return null;
+
+  const maxY = Math.max(...near.map((point) => point.y));
+  const top = near.filter((point) => point.y >= maxY - 0.03);
+  if (top.length < 2) return null;
+
+  const minT = Math.min(...top.map((point) => point.t));
+  const maxT = Math.max(...top.map((point) => point.t));
+  if (maxT - minT < 0.5) return null;
+
+  const center = top.reduce((sum, point) => sum + point.t, 0) / top.length;
+  if (center < highT - 0.6 || center > highT + 2.5) return null;
+  return center;
+}
+
+function facadeRoofOppositeRidge(profile, slope, intercept, highT, uphillSign) {
+  const candidates = profile.filter((point) => {
+    const delta = (point.t - highT) * uphillSign;
+    return delta > 0.05 && delta <= 4;
+  });
+  if (candidates.length < 2) return null;
+
+  for (let start = 0; start < Math.min(2, candidates.length - 1); start += 1) {
+    const fit = fitFacadeProfileLine(candidates.slice(start));
+    if (!fit || !Number.isFinite(fit.slope) || Math.abs(fit.slope) < 0.01) continue;
+    if (Math.sign(fit.slope) === Math.sign(slope)) continue;
+
+    const denominator = slope - fit.slope;
+    if (Math.abs(denominator) < 1e-4) continue;
+    const ridgeT = (fit.intercept - intercept) / denominator;
+    if (!Number.isFinite(ridgeT)) continue;
+    if (ridgeT < highT - 0.6 || ridgeT > highT + 2.5) continue;
+    return ridgeT;
+  }
+
+  return null;
+}
+
+function facadeRoofRearEnd(center, slopeAxis, widthAxis, widthMin, widthMax, highT, roofY, bounds) {
+  const centerProjection = center.dot(slopeAxis);
+  let best = null;
+
+  for (const element of state.facadeWallTargets || []) {
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (bbox.isEmpty()) continue;
+    const size = bbox.getSize(new THREE.Vector3());
+    if (size.y < 1.2) continue;
+    if (facadeRoofBoxExtent(bbox, widthAxis) < 2) continue;
+    if (facadeRoofBoxExtent(bbox, slopeAxis) > 0.8) continue;
+    if (bbox.max.y < roofY - 1.5) continue;
+    if (bbox.min.y > roofY + 1) continue;
+
+    const width = facadeRoofCornerProjection(bbox, widthAxis);
+    if (width.max < widthMin - 0.5 || width.min > widthMax + 0.5) continue;
+
+    const t = facadeRoofCornerProjection(bbox, slopeAxis).min - centerProjection;
+    if (t < highT - 0.2 || t > highT + 4) continue;
+    if (best === null || t < best) best = t;
+  }
+
+  if (best !== null) return best;
+
+  const farT = facadeRoofCornerProjection(bounds, slopeAxis).max - centerProjection;
+  if (farT - highT >= 0.05 && farT - highT <= 1.5) return farT;
+  return highT;
+}
+
 function createFacadeRoofPurlinSolution(startHit, endHit) {
   const pointA = startHit.point.clone();
   const pointB = endHit.point.clone();
@@ -1145,26 +1258,64 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
 
   const slope = segment.slope;
   const slopeAxisFinal = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
-  const slopeH = slopeAxisFinal.clone().multiplyScalar(Math.sign(slope)).normalize();
-  const slopeDir = new THREE.Vector3(slopeH.x, Math.abs(slope), slopeH.z).normalize();
+  const uphillSign = Math.sign(slope);
+  const slopeUp = Math.abs(slope);
+  const slopeH = slopeAxisFinal.clone().multiplyScalar(uphillSign).normalize();
+  const slopeDir = new THREE.Vector3(slopeH.x, slopeUp, slopeH.z).normalize();
   const width = Math.abs(raw.dot(widthAxis));
   if (width < 0.2) return null;
 
   const center = pointA.clone().add(pointB).multiplyScalar(0.5);
   const centerWidth = center.dot(widthAxis);
-  const yAt = (t) => slope * t + segment.intercept;
-  let tLow = segment.tMin;
-  let tHigh = segment.tMax;
-  if (yAt(tLow) > yAt(tHigh)) [tLow, tHigh] = [tHigh, tLow];
-
-  const margin = 0.08;
-  tLow -= margin;
-  tHigh += margin;
-  const length = (tHigh - tLow) * Math.sqrt(1 + slope * slope);
-  if (length < 0.3) return null;
-
   const widthA = pointA.dot(widthAxis);
   const widthB = pointB.dot(widthAxis);
+  const widthMin = Math.min(widthA, widthB);
+  const widthMax = Math.max(widthA, widthB);
+  const sMin = segment.tMin * uphillSign;
+  const sMax = segment.tMax * uphillSign;
+  let sLow = Math.min(sMin, sMax);
+  let sHigh = Math.max(sMin, sMax);
+  const yAt = (s) => slopeUp * s + segment.intercept;
+  const roofYLow = yAt(sLow);
+  const roofYHigh = yAt(sHigh);
+
+  let blendeFound = false;
+  const blendeT = facadeRoofBlendeEdge(
+    center, slopeH, widthAxis, widthMin, widthMax, sLow, roofYLow,
+  );
+  if (blendeT !== null && blendeT < sLow - 0.005) {
+    sLow = blendeT;
+    blendeFound = true;
+  }
+
+  const profileUp = profile.map((point) => ({ t: point.t * uphillSign, y: point.y }));
+  let gable = false;
+  let endFound = false;
+  const ridgeCapT = facadeRoofRidgeCapCenter(profileUp, sHigh);
+  const ridgeT = ridgeCapT !== null
+    ? ridgeCapT
+    : facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
+  if (ridgeT !== null) {
+    sHigh = ridgeT;
+    gable = true;
+    endFound = true;
+  } else {
+    const rearT = facadeRoofRearEnd(
+      center, slopeH, widthAxis, widthMin, widthMax, sHigh, roofYHigh, facadeModelBounds(),
+    );
+    if (rearT > sHigh + 0.005) {
+      sHigh = rearT;
+      endFound = true;
+    }
+  }
+
+  if (!blendeFound) sLow -= 0.08;
+  if (!endFound) sHigh += 0.08;
+  if (sHigh <= sLow + 0.1) return null;
+
+  const length = (sHigh - sLow) * Math.sqrt(1 + slopeUp * slopeUp);
+  if (length < 0.3) return null;
+
   const leftPoint = widthA <= widthB ? pointA : pointB;
   const rightPoint = widthA <= widthB ? pointB : pointA;
 
@@ -1172,30 +1323,17 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   let axisY = slopeDir.clone();
   let axisZ = new THREE.Vector3().crossVectors(axisX, axisY).normalize();
   let origin = center.clone()
-    .addScaledVector(slopeAxisFinal, tLow)
+    .addScaledVector(slopeH, sLow)
     .addScaledVector(widthAxis, leftPoint.dot(widthAxis) - centerWidth);
-  origin.y = yAt(tLow);
+  origin.y = yAt(sLow);
 
   if (axisZ.y < 0) {
     axisX.negate();
     axisZ.negate();
     origin = center.clone()
-      .addScaledVector(slopeAxisFinal, tLow)
+      .addScaledVector(slopeH, sLow)
       .addScaledVector(widthAxis, rightPoint.dot(widthAxis) - centerWidth);
-    origin.y = yAt(tLow);
-  }
-
-  const highY = yAt(tHigh);
-  const highT = slope > 0 ? segment.tMax : segment.tMin;
-  const uphillSign = Math.sign(slope);
-  let gable = false;
-  for (const point of profile) {
-    const delta = (point.t - highT) * uphillSign;
-    if (delta <= 1e-3 || delta > 3) continue;
-    if (point.y < highY - 0.03) {
-      gable = true;
-      break;
-    }
+    origin.y = yAt(sLow);
   }
 
   return { origin, axisX, axisY, axisZ, width, length, gable };
@@ -1414,21 +1552,6 @@ function createFacadeRoof(startHit, endHit) {
   }
 
   const purlins = state.facadePurlinTargets || [];
-  if (purlins.length >= 4) {
-    const widthHint = facadeRoofLocalWidthAxis(startHit);
-    if (widthHint) {
-      const widthSpan = Math.abs(flat.dot(widthHint));
-      const slopeAxis = new THREE.Vector3(-widthHint.z, 0, widthHint.x);
-      const slopeSpan = Math.abs(flat.dot(slopeAxis));
-      const sameLine = slopeSpan <= Math.max(1.5, widthSpan * 0.35);
-      if (widthSpan < flat.length() * 0.5 || !sameLine) {
-        toast(t('facadeRoofWidthEdges'), 'warn', 3200);
-        resetFacadeRoofPlacement();
-        return;
-      }
-    }
-  }
-
   const purlinSolution = createFacadeRoofPurlinSolution(startHit, endHit);
   if (purlinSolution) {
     placeFacadeRoof(purlinSolution);

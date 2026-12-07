@@ -600,65 +600,7 @@ test('roof sheet stops at the ridge on a purlin gable', async ({ page }) => {
   expect(result.sheets).toBeGreaterThan(20);
 });
 
-test('roof sheet refuses points from different garage rows', async ({ page }) => {
-  test.setTimeout(120000);
-  await page.goto('/?debug');
-  await page.locator('#btnLibraryClose').click();
-  await page.locator('#fileInput').setInputFiles([
-    'tests/fixtures/purlin-roof/single.obj',
-    'tests/fixtures/purlin-roof/single.mtl',
-  ]);
-  await expect(page.locator('body')).toHaveClass(/has-model/);
-
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
-
-  await page.locator('#btnFacade').click();
-  await page.waitForTimeout(1500);
-  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).click();
-  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeRoofMode === true, null, { timeout: 15000 });
-  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true, null, { timeout: 15000 });
-
-  await page.evaluate(() => {
-    const d = globalThis.__holzDebug;
-    d.state.autoRotate = false;
-    d.controls.autoRotate = false;
-    d.controls.enabled = false;
-    d.camera.position.set(0, 40, 10);
-    d.controls.target.set(0, 5, 0);
-    d.camera.lookAt(d.controls.target);
-    d.controls.update();
-    d.camera.updateMatrixWorld(true);
-    d.renderer.render(d.scene, d.camera);
-
-    const rect = d.renderer.domElement.getBoundingClientRect();
-    const project = (x, y, z) => {
-      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
-      return {
-        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
-        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
-      };
-    };
-    const a = project(-3, 4.51, 7);
-    const b = project(3, 4.51, -7);
-    d.handleFacadeClick(a.x, a.y);
-    d.handleFacadeClick(b.x, b.y);
-  });
-  await page.waitForTimeout(500);
-
-  const result = await page.evaluate(() => ({
-    rows: globalThis.__holzDebug.state.facadeRows.length,
-    sheets: globalThis.__holzDebug.state.facadeSheets.length,
-    toast: globalThis.document.querySelector('#toastText')?.textContent || '',
-  }));
-
-  expect(result.rows).toBe(0);
-  expect(result.sheets).toBe(0);
-  expect(result.toast).toMatch(/one roof slope/i);
-});
-
-test('roof sheet refuses points at different slope positions', async ({ page }) => {
+test('roof sheet takes the width from points on different slope positions', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.locator('#btnLibraryClose').click();
@@ -705,13 +647,27 @@ test('roof sheet refuses points at different slope positions', async ({ page }) 
   });
   await page.waitForTimeout(500);
 
-  const result = await page.evaluate(() => ({
-    rows: globalThis.__holzDebug.state.facadeRows.length,
-    sheets: globalThis.__holzDebug.state.facadeSheets.length,
-    toast: globalThis.document.querySelector('#toastText')?.textContent || '',
-  }));
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      width: row?.params?.width || 0,
+      length: row?.params?.length || 0,
+      axisY: row?.params?.axisY || [0, 0, 0],
+      origin: row?.params?.origin || [0, 0, 0],
+      toast: globalThis.document.querySelector('#toastText')?.textContent || '',
+    };
+  });
 
-  expect(result.rows).toBe(0);
-  expect(result.sheets).toBe(0);
-  expect(result.toast).toMatch(/one roof slope/i);
+  expect(result.rows).toBe(1);
+  expect(result.width).toBeGreaterThan(7.5);
+  expect(result.width).toBeLessThan(8.5);
+  expect(result.length).toBeGreaterThan(5.9);
+  expect(result.length).toBeLessThan(6.6);
+  expect(result.axisY[1]).toBeGreaterThan(0.15);
+  expect(result.origin[2]).toBeGreaterThan(3.5);
+  expect(result.origin[2]).toBeLessThan(4.3);
+  expect(result.sheets).toBeGreaterThan(20);
 });
