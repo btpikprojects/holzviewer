@@ -33,13 +33,18 @@ export function createGitHubImportClient({
 
   const repository = `/repos/${owner}/${repo}`;
 
-  async function request(path, { method = 'GET', body, allowNotFound = false } = {}) {
+  async function request(path, {
+    method = 'GET',
+    body,
+    allowNotFound = false,
+    conflictStatuses = [],
+  } = {}) {
     const headers = {
       Authorization: `Bearer ${token}`,
       Accept: GITHUB_ACCEPT,
       'X-GitHub-Api-Version': API_VERSION,
     };
-    const init = { method, headers };
+    const init = { method, headers, cache: 'no-store' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -62,18 +67,21 @@ export function createGitHubImportClient({
 
     if (!ok) {
       if (allowNotFound && response?.status === 404) return null;
-      throw statusError(response?.status, data);
+      throw statusError(response?.status, data, conflictStatuses);
     }
     return data;
   }
 
-  function statusError(status, data) {
+  function statusError(status, data, conflictStatuses = []) {
     const numericStatus = Number(status);
     const known = STATUS_ERRORS[numericStatus];
-    const code = known ? known[0] : 'GITHUB_ERROR';
-    const message = known
-      ? known[1]
-      : `The GitHub API request failed with status ${status}.`;
+    const conflict = conflictStatuses.includes(numericStatus);
+    let code = known ? known[0] : 'GITHUB_ERROR';
+    if (conflict) code = 'REF_CONFLICT';
+    let message;
+    if (conflict) message = STATUS_ERRORS[409][1];
+    else if (known) message = known[1];
+    else message = `The GitHub API request failed with status ${status}.`;
     const details = { status: numericStatus };
     if (typeof data?.message === 'string' && data.message) {
       details.githubMessage = redact(data.message, token);
@@ -157,6 +165,7 @@ export function createGitHubImportClient({
     return request(`${repository}/git/refs/heads/${branch}`, {
       method: 'PATCH',
       body: { sha, force: false },
+      conflictStatuses: [409, 422],
     });
   }
 

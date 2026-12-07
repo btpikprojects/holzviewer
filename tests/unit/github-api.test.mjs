@@ -59,6 +59,7 @@ test('verify sends the required GitHub headers and returns repository data', asy
   assert.equal(calls[0].options.headers.Authorization, 'Bearer secret');
   assert.equal(calls[0].options.headers.Accept, 'application/vnd.github+json');
   assert.equal(calls[0].options.headers['X-GitHub-Api-Version'], '2022-11-28');
+  assert.equal(calls[0].options.cache, 'no-store');
   assert.equal(calls[0].options.body, undefined);
 });
 
@@ -165,6 +166,14 @@ test('createTree posts a base tree with blob entries and returns the tree sha', 
   });
 });
 
+test('createTree keeps a 422 response as GITHUB_ERROR rather than a ref conflict', async () => {
+  const client = clientWith(async () => jsonResponse(422, { message: 'Invalid tree' }));
+
+  await assert.rejects(client.createTree('base-tree', []), (error) => (
+    error instanceof LibraryImportError && error.code === 'GITHUB_ERROR'
+  ));
+});
+
 test('createCommit posts the message, tree and parents and returns the commit sha', async () => {
   const { calls, fetchImpl } = createFetch(jsonResponse(201, { sha: 'commit-sha' }));
   const client = clientWith(fetchImpl);
@@ -199,6 +208,16 @@ test('updateRef patches the branch with force false', async () => {
 test('updateRef maps a 409 response to REF_CONFLICT', async () => {
   const client = clientWith(
     async () => jsonResponse(409, { message: 'Update is not a fast forward' }),
+  );
+
+  await assert.rejects(client.updateRef('commit-sha'), (error) => (
+    error instanceof LibraryImportError && error.code === 'REF_CONFLICT'
+  ));
+});
+
+test('updateRef maps a 422 non-fast-forward response to REF_CONFLICT', async () => {
+  const client = clientWith(
+    async () => jsonResponse(422, { message: 'Update is not a fast forward' }),
   );
 
   await assert.rejects(client.updateRef('commit-sha'), (error) => (
