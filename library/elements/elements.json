@@ -1,0 +1,14 @@
+{
+  "elements": [
+    {
+      "id": "wandtrapezblech",
+      "name": "Wandtrapezblech",
+      "obj": "library/elements/wandtrapezblech.obj",
+      "width": 1.0839,
+      "height": 1,
+      "effectiveWidth": 1.035,
+      "overlap": 0.0489,
+      "color": "#c7d0da"
+    }
+  ]
+}

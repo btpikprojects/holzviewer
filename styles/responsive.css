@@ -1,0 +1,88 @@
+/* ---------- responsive ---------- */
+
+  @media (max-width: 900px) {
+    .hint { display: none; }
+    .rail { right: 16px; }
+  }
+
+  @media (max-width: 720px) {
+    .topbar { padding: 10px 12px; }
+    .brand-mark { width: 37px; height: 37px; border-radius: 11px; }
+    .brand-mark svg { width: 19px; height: 19px; }
+    .brand-text strong { font-size: 10.5px; letter-spacing: .18em; }
+    .brand-text small { font-size: 8px; }
+    .open-btn { height: 39px; padding: 0 12px; border-radius: 11px; }
+    .top-actions { gap: 6px; }
+    .lang-current { height: 39px; padding: 0 8px 0 7px; border-radius: 11px; font-size: 9px; }
+    .lang-current .flag-icon { width: 19px; height: 13px; }
+    .lang-menu { min-width: 190px; }
+    .open-btn span { display: none; }
+    .empty { padding: 84px 20px 100px; }
+    .empty h1 { font-size: clamp(33px, 9vw, 46px); }
+    .lede { font-size: 12.5px; }
+    .empty-actions { gap: 8px; }
+    .btn-primary, .btn-ghost { height: 44px; padding: 0 16px; font-size: 12px; }
+    .rail { right: 10px; padding: 5px; border-radius: 14px; }
+    .tool { width: 40px; height: 40px; border-radius: 11px; }
+    .tool svg { width: 17px; height: 17px; }
+    .filebar { left: 12px; bottom: 12px; }
+    .file-card { width: min(340px, calc(100vw - 72px)); padding: 11px 13px; }
+    .file-title strong { font-size: 11.5px; }
+    .file-stats { font-size: 9px; gap: 4px 12px; }
+    .toast { top: 70px; font-size: 11px; }
+    .elements-panel {
+      top: auto;
+      left: 10px;
+      right: 10px;
+      bottom: 184px;
+      width: auto;
+      height: min(52vh, 440px);
+      border-radius: 18px;
+      transform: translateY(12px);
+    }
+    .elements-panel.open { transform: translateY(0); }
+    .elements-head { padding: 14px 14px 10px; }
+    .elements-title-row h2 { font-size: 14px; }
+    .panel-icon-btn { width: 34px; height: 34px; }
+    .elements-search-row { padding: 0 12px 9px; }
+    .elements-search { height: 38px; }
+    .elements-body { padding: 0 6px; }
+    .elements-foot { padding: 9px 13px; }
+    .elements-text-btn { min-height: 30px; }
+    .element-group-head { min-height: 38px; }
+    .element-item { min-height: 31px; }
+    .eye-btn { width: 30px; height: 28px; }
+    .eye-btn svg { width: 15px; height: 15px; }
+  }
+
+  @media (max-height: 620px) and (min-width: 721px) {
+    .elements-panel { top: 78px; bottom: 86px; }
+  }
+
+  @media (max-width: 460px) {
+    .brand-text small { display: none; }
+    .empty-icon { width: 78px; height: 78px; }
+    .empty-icon svg { width: 58px; height: 58px; }
+    .empty-actions { flex-direction: column; align-items: stretch; }
+    .btn-primary, .btn-ghost { width: 100%; }
+    .file-card { width: calc(100vw - 66px); }
+    .file-stats > span:nth-child(2) { display: none; }
+  }
+
+  @media (max-height: 640px) {
+    .empty-icon { display: none; }
+    .empty { padding-top: 80px; padding-bottom: 90px; }
+    .empty h1 { font-size: clamp(30px, 5vw, 42px); }
+    .lede { margin-top: 13px; }
+    .empty-actions { margin-top: 20px; }
+    .micro { margin-top: 12px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }

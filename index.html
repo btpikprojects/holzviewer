@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e13'/%3E%3Cpath d='M16 6l8 4.5v11L16 26l-8-4.5v-11L16 6Z' fill='none' stroke='%23d7ff63' stroke-width='1.4'/%3E%3Cpath d='m8 10.5 8 4.5 8-4.5M16 15v11' fill='none' stroke='%23d7ff63' stroke-width='1.1' opacity='.6'/%3E%3C/svg%3E">
+<title>DAE Studio — 3D превью</title>
+<link rel="stylesheet" href="styles/app.css">
+</head>
+<body>
+
+<svg class="svg-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <!-- Icon geometry: Lucide (ISC), adapted stroke weight -->
+  <symbol id="i-eye" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+      <circle cx="12" cy="12" r="3"/>
+    </g>
+  </symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/>
+      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+      <path d="m2 2 20 20"/>
+    </g>
+  </symbol>
+  <symbol id="i-eye-mixed" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+      <path d="M9 12h6"/>
+    </g>
+  </symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6"/>
+    </g>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="8"/>
+      <path d="m21 21-4.34-4.34"/>
+    </g>
+  </symbol>
+  <symbol id="i-close" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </g>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24">
+    <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-help" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/>
+      <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/>
+      <path d="M12 17h.01"/>
+    </g>
+  </symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
+      <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
+      <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
+    </g>
+  </symbol>
+  <symbol id="flag-ru" viewBox="0 0 24 16">
+    <rect width="24" height="16" fill="#fff"/>
+    <rect y="5.33" width="24" height="5.34" fill="#1b4fa0"/>
+    <rect y="10.67" width="24" height="5.33" fill="#d52b1e"/>
+  </symbol>
+  <symbol id="flag-de" viewBox="0 0 24 16">
+    <rect width="24" height="16" fill="#111"/>
+    <rect y="5.33" width="24" height="5.34" fill="#d92b2b"/>
+    <rect y="10.67" width="24" height="5.33" fill="#f3c623"/>
+  </symbol>
+  <symbol id="flag-gb" viewBox="0 0 24 16">
+    <rect width="24" height="16" fill="#1b3a6b"/>
+    <path d="M0 0 24 16M24 0 0 16" stroke="#fff" stroke-width="4"/>
+    <path d="M0 0 24 16M24 0 0 16" stroke="#c8102e" stroke-width="2"/>
+    <path d="M12 0v16M0 8h24" stroke="#fff" stroke-width="6"/>
+    <path d="M12 0v16M0 8h24" stroke="#c8102e" stroke-width="3"/>
+  </symbol>
+</svg>
+
+<div class="ambient" aria-hidden="true"></div>
+<canvas id="scene" aria-label="Трёхмерное превью модели"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand" aria-label="DAE Studio">
+    <span class="brand-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+        <path d="M12 2.6 21 7.5v9l-9 4.9-9-4.9v-9L12 2.6Z"/>
+        <path d="m3.4 7.7 8.6 4.8 8.6-4.8M12 12.5v8.4"/>
+      </svg>
+    </span>
+    <span class="brand-text">
+      <strong>DAE Studio</strong>
+      <small>3D preview</small>
+    </span>
+  </div>
+
+  <div class="top-actions">
+    <div class="lang-switch" id="langSwitch">
+      <button class="lang-current" id="langCurrent" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Language">
+        <svg class="flag-icon lang-flag" data-flag="ru" viewBox="0 0 24 16" aria-hidden="true"><use href="#flag-ru"/></svg>
+        <svg class="flag-icon lang-flag" data-flag="de" viewBox="0 0 24 16" aria-hidden="true" hidden><use href="#flag-de"/></svg>
+        <svg class="flag-icon lang-flag" data-flag="en" viewBox="0 0 24 16" aria-hidden="true" hidden><use href="#flag-gb"/></svg>
+        <span class="lang-code" id="langCurrentCode">RU</span>
+        <svg class="lang-chevron icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <div class="lang-menu" id="langMenu" role="listbox" aria-label="Language" aria-hidden="true">
+        <button class="lang-option" type="button" data-lang="ru" role="option">
+          <svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><use href="#flag-ru"/></svg>
+          <span class="lang-name">Русский</span>
+          <span class="lang-code">RU</span>
+          <svg class="lang-check" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+        </button>
+        <button class="lang-option" type="button" data-lang="de" role="option">
+          <svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><use href="#flag-de"/></svg>
+          <span class="lang-name">Deutsch</span>
+          <span class="lang-code">DE</span>
+          <svg class="lang-check" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+        </button>
+        <button class="lang-option" type="button" data-lang="en" role="option">
+          <svg class="flag-icon" viewBox="0 0 24 16" aria-hidden="true"><use href="#flag-gb"/></svg>
+          <span class="lang-name">English</span>
+          <span class="lang-code">EN</span>
+          <svg class="lang-check" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>
+        </button>
+      </div>
+    </div>
+    <button class="library-btn" id="btnHelp" type="button" aria-label="Помощь" title="Помощь">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/>
+        <path d="M12 17h.01"/>
+      </svg>
+      <span id="btnHelpLabel">Помощь</span>
+    </button>
+    <button class="library-btn" id="btnLibrary" type="button" aria-label="Библиотека" title="Библиотека">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1"/>
+        <rect x="14" y="3" width="7" height="7" rx="1"/>
+        <rect x="14" y="14" width="7" height="7" rx="1"/>
+        <rect x="3" y="14" width="7" height="7" rx="1"/>
+      </svg>
+      <span id="btnLibraryLabel">Библиотека</span>
+    </button>
+    <button class="library-btn" id="btnFacade" type="button" aria-label="Фасад" title="Фасад">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 12h4M10 8h4M14 21v-3a2 2 0 0 0-4 0v3"/>
+        <path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/>
+        <path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>
+      </svg>
+      <span id="btnFacadeLabel">Фасад</span>
+    </button>
+    <button class="open-btn" type="button" data-open>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M5 12h14M12 5v14"/>
+      </svg>
+      <span id="openButtonLabel">Открыть модель</span>
+    </button>
+  </div>
+</header>
+
+<section class="library-overlay" id="libraryOverlay" aria-hidden="true">
+  <div class="library-window" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+    <header class="library-head">
+      <div class="library-heading">
+        <p class="library-eyebrow">DAE Studio · Projects</p>
+        <h2 id="libraryTitle">Библиотека проектов</h2>
+        <p class="library-subtitle" id="librarySubtitle">Выберите проект — модель загрузится в просмотрщик.</p>
+      </div>
+      <div class="library-head-actions">
+        <button class="library-lock-action" id="btnLibraryLock" type="button" hidden>Lock</button>
+        <button class="library-close" id="btnLibraryClose" type="button" aria-label="Закрыть библиотеку">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="library-lock" id="libraryLock">
+      <span class="library-lock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="16" r="1"/>
+          <rect x="3" y="10" width="18" height="12" rx="2"/>
+          <path d="M7 10V7a5 5 0 0 1 10 0v3"/>
+        </svg>
+      </span>
+      <h3 id="libraryLockTitle">Проекты под паролем</h3>
+      <p id="libraryLockText">Введите пароль, чтобы открыть библиотеку проектов.</p>
+      <form class="library-lock-row" id="libraryUnlockForm" autocomplete="off">
+        <input class="library-password" id="libraryPassword" type="password" placeholder="Пароль" autocomplete="current-password" spellcheck="false" aria-label="Пароль" />
+        <button class="library-unlock" id="libraryUnlockButton" type="submit">Открыть</button>
+      </form>
+      <label class="library-remember">
+        <input type="checkbox" id="libraryRemember" />
+        <span id="libraryRememberLabel">Запомнить на этом компьютере</span>
+      </label>
+      <p class="library-lock-error" id="libraryLockError" hidden>Неверный пароль</p>
+    </div>
+    <div class="library-grid" id="libraryGrid" hidden></div>
+    <div class="library-empty" id="libraryEmpty" hidden>
+      <strong id="libraryEmptyTitle">Пока нет проектов</strong>
+      <span id="libraryEmptyText">Добавьте папки с DAE и текстурами в Projects.</span>
+    </div>
+  </div>
+</section>
+
+<section class="facade-overlay" id="facadeOverlay" aria-hidden="true">
+  <div class="facade-window" role="dialog" aria-modal="true" aria-labelledby="facadeTitle">
+    <header class="library-head">
+      <div class="library-heading">
+        <p class="library-eyebrow">DAE Studio · Facade</p>
+        <h2 id="facadeTitle">Библиотека фасада</h2>
+        <p class="library-subtitle" id="facadeSubtitle">Выберите элемент, затем укажите ряд на стене.</p>
+      </div>
+      <button class="library-close" id="btnFacadeClose" type="button" aria-label="Закрыть библиотеку фасада">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="facade-grid" id="facadeGrid"></div>
+  </div>
+</section>
+
+<div class="facade-offset-overlay" id="facadeOffsetOverlay" hidden>
+  <form class="facade-offset-window" id="facadeOffsetForm">
+    <p class="library-eyebrow" id="facadeOffsetEyebrow">DAE Studio · Facade</p>
+    <h3 id="facadeOffsetTitle">Отступ от бетона</h3>
+    <p id="facadeOffsetText">Нижняя кромка листов поднимется на этот отступ от ближайшей бетонной поверхности.</p>
+    <div class="facade-offset-row">
+      <input class="facade-offset-input" id="facadeOffsetInput" type="number" min="0" max="2000" step="5" value="70" inputmode="numeric" />
+      <span class="facade-offset-unit" id="facadeOffsetUnit">мм</span>
+    </div>
+    <div class="facade-offset-actions">
+      <button class="facade-offset-cancel" id="facadeOffsetCancel" type="button">Отмена</button>
+      <button class="facade-offset-apply" id="facadeOffsetApply" type="submit">Начать</button>
+    </div>
+  </form>
+</div>
+
+<section class="help-overlay" id="helpOverlay" aria-hidden="true">
+  <div class="help-window" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <header class="help-head">
+      <div>
+        <p class="library-eyebrow" id="helpEyebrow">DAE Studio · Help</p>
+        <h2 id="helpTitle">Управление</h2>
+        <p class="help-subtitle" id="helpSubtitle">Жесты, клавиши и режимы просмотрщика.</p>
+      </div>
+      <button class="library-close" id="btnHelpClose" type="button" aria-label="Закрыть помощь">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="help-body" id="helpBody"></div>
+    <footer class="help-foot">
+      <button class="help-done" id="btnHelpDone" type="button">Понятно</button>
+    </footer>
+  </div>
+</section>
+
+<div class="facade-hud" id="facadeHud" aria-hidden="true">
+  <span class="facade-hud-dot" aria-hidden="true"></span>
+  <span class="facade-hud-text" id="facadeHudText">Кликните первую точку ряда</span>
+  <span class="facade-hud-meta" id="facadeHudMeta">Отступ 70 мм · Esc — выйти</span>
+  <button class="facade-hud-btn" id="btnFacadeSheets" type="button">Листы</button>
+</div>
+
+<section class="empty" id="emptyState">
+  <div class="empty-inner">
+    <div class="empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+        <path d="M50 8 88 29v42L50 92 12 71V29L50 8Z" opacity=".9"/>
+        <path d="M12 29 50 50l38-21M50 50v42" opacity=".55"/>
+        <path d="M31 19.5 69 40.5v21L50 72 31 61.5v-42Z" opacity=".32"/>
+      </svg>
+    </div>
+    <p class="eyebrow">3D preview / DAE + textures</p>
+    <h1>Ваша модель<br>в лучшем <em>свете</em></h1>
+    <p class="lede">Откройте папку с <b>.dae</b> и текстурами — она подхватит всё сама. Или перетащите файлы в окно.</p>
+    <div class="empty-actions">
+      <button class="btn-primary" type="button" data-open-folder>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>
+        </svg>
+        <span id="openFolderLabel">Открыть папку</span>
+      </button>
+      <button class="btn-ghost" type="button" data-open>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/>
+          <path d="M14 2v5a1 1 0 0 0 1 1h5"/>
+        </svg>
+        <span id="chooseFilesLabel">Выбрать файлы</span>
+      </button>
+    </div>
+    <p class="micro">DAE · PNG · JPG · WEBP · TGA <span>до 500 МБ</span></p>
+  </div>
+</section>
+
+<nav class="rail" aria-label="Управление превью">
+  <button class="tool" id="btnElements" type="button" data-label="Элементы · E" aria-label="Элементы модели" title="Элементы (E)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
+      <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
+      <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
+    </svg>
+  </button>
+  <button class="tool" id="btnHideMode" type="button" data-label="Скрывать кликом · H" aria-label="Режим скрытия элементов" title="Скрывать кликом (H)" aria-pressed="false" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/>
+      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+      <path d="m2 2 20 20"/>
+    </svg>
+  </button>
+  <button class="tool" id="btnReset" type="button" data-label="Вписать модель · R" aria-label="Вписать модель" title="Вписать модель (R)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+      <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+      <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+    </svg>
+  </button>
+  <button class="tool active" id="btnRotate" type="button" data-label="Автоповорот · Space" aria-label="Автоповорот" title="Автоповорот (Space)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+      <path d="M21 3v5h-5"/>
+    </svg>
+  </button>
+  <button class="tool" id="btnWire" type="button" data-label="Каркас · W" aria-label="Каркас" title="Каркас (W)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+      <path d="m3.3 7 8.7 5 8.7-5"/>
+      <path d="M12 22V12"/>
+    </svg>
+  </button>
+  <button class="tool active" id="btnGrid" type="button" data-label="Сетка · G" aria-label="Сетка" title="Сетка (G)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2"/>
+      <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
+    </svg>
+  </button>
+  <button class="tool" id="btnRuler" type="button" data-label="Линейка · M" aria-label="Линейка" title="Линейка (M)" aria-pressed="false" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/>
+      <path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>
+    </svg>
+  </button>
+  <button class="tool tool-walk" id="btnWalk" type="button" data-label="Режим ходьбы · F" aria-label="Режим ходьбы" title="Режим ходьбы (F)" aria-pressed="false" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 8v6"/>
+      <path d="m16 21-.59-1.27A32.6 32.6 0 0 0 12 14a32.6 32.6 0 0 0-3.41 5.73L8 21"/>
+      <path d="M5 6s3.5 2 7 2 7-2 7-2"/>
+      <circle cx="12" cy="4" r="1" fill="currentColor"/>
+    </svg>
+  </button>
+  <button class="tool" id="btnShot" type="button" data-label="Скачать превью · P" aria-label="Скачать превью" title="Скачать превью (P)" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/>
+      <circle cx="12" cy="13" r="3"/>
+    </svg>
+  </button>
+</nav>
+
+<aside class="elements-panel" id="elementsPanel" aria-label="Элементы модели" aria-hidden="true">
+  <header class="elements-head">
+    <div class="elements-heading">
+      <p class="elements-eyebrow">Сцена</p>
+      <div class="elements-title-row">
+        <h2>Элементы</h2>
+        <span class="elements-count" id="elementsCount">0</span>
+      </div>
+      <p class="elements-meta" id="elementsMeta">—</p>
+    </div>
+    <button class="panel-icon-btn" id="btnCloseElements" type="button" aria-label="Закрыть список элементов">
+      <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </header>
+
+  <div class="elements-search-row">
+    <label class="elements-search">
+      <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="elementsSearch" type="search" placeholder="Найти элемент" aria-label="Поиск по элементам" autocomplete="off" spellcheck="false">
+    </label>
+  </div>
+
+  <div class="elements-body">
+    <div class="elements-list" id="elementsList" role="list"></div>
+    <p class="elements-empty" id="elementsEmpty" hidden>Ничего не найдено</p>
+  </div>
+
+  <footer class="elements-foot">
+    <span class="elements-group-note" id="elementsGroupNote">по типам</span>
+    <button class="elements-text-btn" id="btnShowAllElements" type="button" disabled>Показать всё</button>
+  </footer>
+</aside>
+
+<aside class="facade-elements-panel" id="facadeElementsPanel" aria-label="Элементы фасада" aria-hidden="true">
+  <header class="facade-elements-head">
+    <div class="facade-elements-heading">
+      <p class="facade-elements-eyebrow" id="facadeElementsEyebrow">Фасад</p>
+      <div class="facade-elements-title-row">
+        <h2 id="facadeElementsTitle">Элементы фасада</h2>
+        <span class="facade-elements-count" id="facadeElementsCount">0</span>
+      </div>
+      <p class="facade-elements-meta" id="facadeElementsMeta">—</p>
+    </div>
+    <button class="panel-icon-btn" id="btnCloseFacadeElements" type="button" aria-label="Закрыть элементы фасада">
+      <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </header>
+  <div class="facade-elements-body" id="facadeGroups"></div>
+</aside>
+
+<button class="facade-panel-chip" id="btnFacadePanelChip" type="button" aria-hidden="true" aria-label="Элементы фасада">
+  <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-layers"/></svg>
+  <span id="facadeChipLabel">Элементы фасада</span>
+  <b id="facadeChipCount">0</b>
+</button>
+
+<section class="facade-color-overlay" id="facadeColorOverlay" hidden aria-hidden="true">
+  <div class="facade-color-window" role="dialog" aria-modal="true" aria-labelledby="facadeColorTitle">
+    <header class="facade-color-head">
+      <div>
+        <p class="library-eyebrow" id="facadeColorEyebrow">DAE Studio · Metal</p>
+        <h3 id="facadeColorTitle">Цвет металла</h3>
+        <p class="facade-color-subtitle" id="facadeColorSubtitle">Стандартные цвета RAL или свой оттенок.</p>
+      </div>
+      <button class="library-close" id="btnFacadeColorClose" type="button" aria-label="Закрыть выбор цвета">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="facade-color-grid" id="facadeColorGrid"></div>
+    <div class="facade-custom-row">
+      <span class="facade-custom-label" id="facadeCustomLabel">Свой цвет</span>
+      <input class="facade-custom-input" id="facadeCustomColor" type="color" value="#c7d0da" aria-label="Свой цвет металла">
+      <button class="facade-custom-apply" id="btnFacadeCustomApply" type="button">Применить</button>
+    </div>
+  </div>
+</section>
+
+<div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
+  <span class="selection-dot" aria-hidden="true"></span>
+  <span class="selection-label" id="selectionName">—</span>
+  <button class="selection-hide" id="btnHideSelected" type="button">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye-off"/></svg>
+    <span id="hideSelectedLabel">Скрыть</span>
+  </button>
+  <button class="selection-close" id="btnClearSelection" type="button" aria-label="Снять выделение">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+  </button>
+</div>
+
+<svg class="beam-leaders" id="beamLeaders" aria-hidden="true"></svg>
+<div class="beam-badges" id="beamBadges" aria-hidden="true"></div>
+
+<div class="walk-crosshair" id="walkCrosshair" aria-hidden="true"></div>
+
+<div class="walk-hud" id="walkHud" aria-hidden="true">
+  <div class="walk-hud-copy">
+    <strong id="walkTitle">Режим ходьбы</strong>
+    <span id="walkHelp"><b>WASD</b> — идти · <b>Shift</b> — бег · <b>Мышь</b> — смотреть · <b>Esc</b> — выйти</span>
+    <span class="walk-lock-hint" id="walkLockHint">Кликните по сцене, чтобы захватить мышь</span>
+  </div>
+  <button class="walk-exit" id="btnWalkExit" type="button">Выйти</button>
+</div>
+
+<div class="ruler-labels" id="rulerLabels" aria-hidden="true"></div>
+
+<div class="ruler-hud" id="rulerHud" aria-hidden="true">
+  <div class="ruler-top">
+    <strong class="ruler-title" id="rulerTitle">Линейка</strong>
+    <div class="ruler-seg" id="rulerModes" role="group" aria-label="Режим измерения">
+      <button class="ruler-tab active" type="button" data-ruler-mode="points" aria-pressed="true">Точки</button>
+      <button class="ruler-tab" type="button" data-ruler-mode="beam" aria-pressed="false">Балка</button>
+      <button class="ruler-tab" type="button" data-ruler-mode="height" aria-pressed="false">Высота</button>
+      <button class="ruler-tab" type="button" data-ruler-mode="angle" aria-pressed="false">Угол</button>
+    </div>
+    <div class="ruler-seg ruler-units" id="rulerUnits" role="group" aria-label="Единицы измерения">
+      <button class="ruler-tab" type="button" data-ruler-unit="mm" aria-pressed="false">мм</button>
+      <button class="ruler-tab" type="button" data-ruler-unit="cm" aria-pressed="false">см</button>
+      <button class="ruler-tab active" type="button" data-ruler-unit="m" aria-pressed="true">м</button>
+    </div>
+    <button class="ruler-close" id="btnRulerClose" type="button" aria-label="Закрыть линейку">
+      <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </div>
+  <div class="ruler-bottom">
+    <div class="ruler-readout">
+      <strong class="ruler-value" id="rulerValue">—</strong>
+      <span class="ruler-components" id="rulerComponents"></span>
+      <span class="ruler-hint" id="rulerHint">Кликните по вершине или ребру</span>
+    </div>
+    <button class="ruler-clear" id="btnRulerClear" type="button">Сброс</button>
+  </div>
+</div>
+
+<aside class="filebar collapsed" aria-live="polite">
+  <div class="file-card">
+    <div class="file-head">
+      <span class="file-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+          <path d="m3.3 7 8.7 5 8.7-5"/>
+          <path d="M12 22V12"/>
+        </svg>
+      </span>
+      <span class="file-title">
+        <strong id="fileName">model.dae</strong>
+        <span id="fileSub">—</span>
+      </span>
+      <button class="file-toggle" id="btnFileToggle" type="button" aria-expanded="false" aria-label="Показать информацию о модели" title="Показать информацию о модели">
+        <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+    </div>
+    <div class="file-stats">
+      <span><b id="statTris">0</b> <span id="trisWord">треуг.</span></span>
+      <span><b id="statVerts">0</b> <span id="vertsWord">верт.</span></span>
+      <span><b id="statMeshes">0</b> <span id="meshWord">меш.</span></span>
+    </div>
+    <div class="file-dims">
+      <span id="dimensionsLabel">Габариты</span>
+      <b id="dimensions">—</b>
+    </div>
+    <div class="file-warning" id="fileWarning" hidden>
+      <span class="warning-dot" aria-hidden="true"></span>
+      <span class="warning-text" id="fileWarningText"></span>
+      <button class="warning-btn" id="btnFixMaterials" type="button" data-open-folder title="Выбрать папку с моделью и текстурами">Открыть папку</button>
+    </div>
+  </div>
+</aside>
+
+<div class="load-layer" id="loader" aria-hidden="true">
+  <div class="load-card" role="status" aria-live="polite">
+    <div class="ring" id="loaderRing"><span id="loaderPct">0%</span></div>
+    <p class="load-title">Открываем модель</p>
+    <p class="load-file" id="loaderFile">—</p>
+    <p class="load-status" id="loaderStatus">Чтение файла…</p>
+    <p class="load-note" id="loaderNote"></p>
+  </div>
+</div>
+
+<div class="drop-layer" aria-hidden="true">
+  <div class="drop-inner">
+    <div class="drop-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v12"/>
+        <path d="m17 8-5-5-5 5"/>
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      </svg>
+    </div>
+    <p>Отпустите, чтобы открыть</p>
+    <span>можно сразу с текстурами</span>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-dot" aria-hidden="true"></span>
+  <span class="toast-text" id="toastText"></span>
+  <button class="toast-action" id="toastAction" type="button" hidden></button>
+</div>
+
+<input type="file" id="fileInput" multiple hidden
+  accept=".dae,.png,.jpg,.jpeg,.webp,.avif,.bmp,.gif,.tga">
+<input type="file" id="folderInput" multiple webkitdirectory hidden>
+
+<div class="fatal" id="fatal" hidden>
+  <div>
+    <h1>3D не запустилось</h1>
+    <p>Похоже, браузер не поддерживает WebGL или он отключён. Попробуйте открыть страницу в свежем Chrome, Edge или Firefox.</p>
+  </div>
+</div>
+
+<script type="module" src="src/main.js?v=660e1f1e27"></script>
+</body>
+</html>
