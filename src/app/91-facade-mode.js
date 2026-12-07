@@ -1416,10 +1416,16 @@ function createFacadeRoof(startHit, endHit) {
   const purlins = state.facadePurlinTargets || [];
   if (purlins.length >= 4) {
     const widthHint = facadeRoofLocalWidthAxis(startHit);
-    if (widthHint && Math.abs(flat.dot(widthHint)) < flat.length() * 0.5) {
-      toast(t('facadeRoofWidthEdges'), 'warn', 3200);
-      resetFacadeRoofPlacement();
-      return;
+    if (widthHint) {
+      const widthSpan = Math.abs(flat.dot(widthHint));
+      const slopeAxis = new THREE.Vector3(-widthHint.z, 0, widthHint.x);
+      const slopeSpan = Math.abs(flat.dot(slopeAxis));
+      const sameLine = slopeSpan <= Math.max(1.5, widthSpan * 0.35);
+      if (widthSpan < flat.length() * 0.5 || !sameLine) {
+        toast(t('facadeRoofWidthEdges'), 'warn', 3200);
+        resetFacadeRoofPlacement();
+        return;
+      }
     }
   }
 
