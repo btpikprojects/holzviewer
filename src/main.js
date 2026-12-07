@@ -6360,14 +6360,16 @@ function pickFacadeRoofPoint(clientX, clientY) {
 
     const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
     // Reject a snap that jumped to another surface (for example a wall corner
-    // below the roof); points must stay on the face the user clicked.
+    // below the roof) or moved too far in world space at a zoomed-out view.
     const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
-    const point = snapOffset <= 0.35 ? snapped.point : rawHit.point.clone();
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
+    const point = useSnap ? snapped.point : rawHit.point.clone();
     return {
       point,
       normal,
       element,
-      kind: snapOffset <= 0.35 ? snapped.kind : 'surface',
+      kind: useSnap ? snapped.kind : 'surface',
       hit: resolved,
       beam: isBeam,
     };
@@ -8431,6 +8433,30 @@ function facadeRoofProfileSegment(profile, tClick) {
   };
 }
 
+function facadeRoofLocalWidthAxis(startHit) {
+  const purlins = state.facadePurlinTargets || [];
+  const element = startHit?.element;
+  if (element && purlins.includes(element) && element.object) {
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (!bbox.isEmpty()) {
+      const size = bbox.getSize(new THREE.Vector3());
+      const horizontal = [size.x, size.z].sort((a, b) => a - b);
+      if (horizontal[1] >= 1.2 && horizontal[0] <= 0.8) {
+        return size.x >= size.z
+          ? new THREE.Vector3(1, 0, 0)
+          : new THREE.Vector3(0, 0, 1);
+      }
+    }
+  }
+
+  const axis = state.facadePurlinAxis;
+  if (axis && Math.hypot(axis.x, axis.y) > 0.5) {
+    return new THREE.Vector3(axis.x, 0, axis.y).normalize();
+  }
+
+  return null;
+}
+
 function createFacadeRoofPurlinSolution(startHit, endHit) {
   const pointA = startHit.point.clone();
   const pointB = endHit.point.clone();
@@ -8439,9 +8465,9 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   if (flat.lengthSq() < 0.04) return null;
 
   let widthAxis = flat.clone().normalize();
-  const purlinAxis = state.facadePurlinAxis;
-  if (purlinAxis && Math.hypot(purlinAxis.x, purlinAxis.y) > 0.5) {
-    widthAxis = new THREE.Vector3(purlinAxis.x, 0, purlinAxis.y).normalize();
+  const localAxis = facadeRoofLocalWidthAxis(startHit);
+  if (localAxis) {
+    widthAxis.copy(localAxis);
     if (widthAxis.dot(flat) < 0) widthAxis.negate();
   }
 
@@ -8722,21 +8748,38 @@ function placeFacadeRoof(solution) {
 }
 
 function createFacadeRoof(startHit, endHit) {
+  const pointA = startHit.point.clone();
+  const pointB = endHit.point.clone();
+  const flat = new THREE.Vector3(pointB.x - pointA.x, 0, pointB.z - pointA.z);
+  if (flat.lengthSq() < 0.04) {
+    toast(t('facadeRoofBad'), 'warn', 2600);
+    resetFacadeRoofPlacement();
+    return;
+  }
+
+  const purlins = state.facadePurlinTargets || [];
+  if (purlins.length >= 4) {
+    const widthHint = facadeRoofLocalWidthAxis(startHit);
+    if (widthHint && Math.abs(flat.dot(widthHint)) < flat.length() * 0.5) {
+      toast(t('facadeRoofWidthEdges'), 'warn', 3200);
+      resetFacadeRoofPlacement();
+      return;
+    }
+  }
+
   const purlinSolution = createFacadeRoofPurlinSolution(startHit, endHit);
   if (purlinSolution) {
     placeFacadeRoof(purlinSolution);
     return;
   }
 
-  const pointA = startHit.point.clone();
-  const pointB = endHit.point.clone();
-  const widthVector = pointB.clone().sub(pointA);
-  if (widthVector.length() < 0.2) {
-    toast(t('facadeRoofBad'), 'warn', 2600);
+  if (purlins.length >= 4) {
+    toast(t('facadeRoofPurlinFailed'), 'warn', 3200);
     resetFacadeRoofPlacement();
     return;
   }
 
+  const widthVector = pointB.clone().sub(pointA);
   const rawDir = widthVector.clone().normalize();
   const eaveMid = pointA.clone().add(pointB).multiplyScalar(0.5);
   const roofNormal = facadeRoofNormalFromHits(startHit, endHit, eaveMid, rawDir, widthVector.length(), Math.min(pointA.y, pointB.y) - 0.5);

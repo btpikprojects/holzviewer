@@ -297,14 +297,16 @@ function pickFacadeRoofPoint(clientX, clientY) {
 
     const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
     // Reject a snap that jumped to another surface (for example a wall corner
-    // below the roof); points must stay on the face the user clicked.
+    // below the roof) or moved too far in world space at a zoomed-out view.
     const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
-    const point = snapOffset <= 0.35 ? snapped.point : rawHit.point.clone();
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
+    const point = useSnap ? snapped.point : rawHit.point.clone();
     return {
       point,
       normal,
       element,
-      kind: snapOffset <= 0.35 ? snapped.kind : 'surface',
+      kind: useSnap ? snapped.kind : 'surface',
       hit: resolved,
       beam: isBeam,
     };
