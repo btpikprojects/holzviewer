@@ -35,6 +35,26 @@ True ES modules live in:
 
 Viewer feature code is split into ordered source parts in `src/app/` and concatenated because it shares a large amount of state and rendering context. Further extraction can be done incrementally.
 
+## Importing projects (admin)
+
+Open the site with `?admin=1`, unlock the library, and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed.
+
+The token must be a fine-grained personal access token for `btpikprojects/holzviewer` with:
+
+- **Contents:** Read and write
+- **Metadata:** Read
+- **Pages:** Read (optional; without it the import falls back to the manual refresh button)
+
+The token is kept in memory only: it is not written to `localStorage`, `sessionStorage`, the URL, logs or the commit. Revoke it in GitHub after the import. An invalid or read-only token stops the import before any upload.
+
+Select a folder (or individual files). Only the selected main `.dae`/`.obj` is imported; other models are skipped with a warning. Duplicate basenames are refused, and missing textures are reported before publishing. Defaults:
+
+- at most 500 files;
+- at most 95 MB per encrypted blob;
+- a warning above 300 MB total and a refusal above 500 MB.
+
+Each import is one commit to `main`. The catalog is re-read at the base commit before merging, so an import published by another admin in the meantime is preserved. GitHub Pages then rebuilds; the card appears only after the build finishes (or after **Refresh library**), so a card never opens a 404. If the unlocked key no longer matches the library, the library locks instead of showing a catalog it cannot decrypt.
+
 ## Library security
 
 The library uses:
