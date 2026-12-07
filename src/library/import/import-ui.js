@@ -394,6 +394,28 @@ async function loadSavedToken() {
   }
 }
 
+/**
+ * Returns the active import token for another library action, such as a rename.
+ * It uses the same v2 auto copy as imports and never touches the dialog DOM.
+ */
+export async function ensureImportToken() {
+  if (savedToken) return savedToken;
+
+  const libraryKey = options.getKey?.() ?? null;
+  if (!libraryKey) {
+    throw new Error('Unlock the library before using the saved token.');
+  }
+
+  const record = await fetchAdminTokenRecord();
+  if (!record || !isAdminTokenRecord(record) || record.version !== 2 || !record.auto) {
+    throw new Error('Open Import and load the saved token with the admin passphrase first.');
+  }
+
+  savedToken = normalizeGitHubToken(await decryptAutoAdminToken(record, libraryKey));
+  tokenRecord = record;
+  return savedToken;
+}
+
 function updateTokenSaveState() {
   if (!elements) return;
   const typed = normalizeGitHubToken(elements.token.value);

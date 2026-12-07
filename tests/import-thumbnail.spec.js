@@ -6,7 +6,7 @@ test('creates a JPEG thumbnail for an import', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { createPlaceholderThumbnail } = await import('/src/library/import/import-thumbnail.js');
     const blob = await createPlaceholderThumbnail('Test');
-    const bitmap = await createImageBitmap(blob);
+    const bitmap = await globalThis.createImageBitmap(blob);
     return { type: blob.type, size: blob.size, width: bitmap.width, height: bitmap.height };
   });
 
@@ -59,7 +59,7 @@ test('renders the main model into a JPEG preview', async ({ page }) => {
     }
 
     const placeholder = await module.createPlaceholderThumbnail('Gable');
-    const bitmap = await createImageBitmap(thumbnail);
+    const bitmap = await globalThis.createImageBitmap(thumbnail);
     return {
       type: thumbnail.type,
       size: thumbnail.size,

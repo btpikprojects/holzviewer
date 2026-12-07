@@ -5,7 +5,7 @@ import {
   decryptAutoAdminToken,
   readAdminTokenRecord,
 } from '../src/library/import/admin-token.js';
-import { deriveKey } from '../src/security/crypto.js';
+import { decryptJson, deriveKey } from '../src/security/crypto.js';
 
 const password = process.env.LIBRARY_PASSWORD;
 const IMPORT_UI = '/src/library/import/import-ui.js';
@@ -317,9 +317,9 @@ test.describe('admin import with the unlocked library', () => {
  * GitHub API, so the full publish flow is covered without the real password.
  * ------------------------------------------------------------------------- */
 
-async function installSyntheticLibrary(page) {
+async function installSyntheticLibrary(page, projects = []) {
   await page.goto('/');
-  return page.evaluate(async ({ password, salt }) => {
+  return page.evaluate(async ({ password, salt, projects: seeded }) => {
     const cryptoModule = await import('/src/security/crypto.js');
     const encryption = {
       kdf: 'PBKDF2-SHA256',
@@ -336,7 +336,7 @@ async function installSyntheticLibrary(page) {
 
     const encryptedCatalog = await cryptoModule.encryptJson(
       key,
-      { version: 3, projects: [] },
+      { version: 3, projects: seeded },
       'library-catalog-v3',
     );
     const manifest = {
@@ -348,7 +348,7 @@ async function installSyntheticLibrary(page) {
       manifest,
       catalogBase64: cryptoModule.toBase64(encryptedCatalog.data),
     };
-  }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT });
+  }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT, projects });
 }
 
 async function installLibraryRoutes(page, library) {
@@ -1072,4 +1072,47 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#importTokenStatus')).toContainText('Unlock the library');
     expect(requests).toEqual([]);
   });
+});
+
+test('renames a library project permanently', async ({ page }) => {
+  test.setTimeout(120000);
+  const project = {
+    id: 'project-a',
+    name: 'Old name',
+    files: [],
+    thumbnail: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+  };
+  const library = await installSyntheticLibrary(page, [project]);
+  const github = await installLibraryRoutes(page, library);
+  const libraryKey = await libraryKeyForTest();
+  const { record } = await createAdminTokenRecord({
+    token: TEST_TOKEN,
+    passphrase: ADMIN_PASSPHRASE,
+    libraryKey,
+  });
+  github.adminTokenRecord = record;
+
+  await unlockSyntheticLibrary(page);
+  const card = page.locator('.project-card[data-project="project-a"]');
+  await expect(card).toContainText('Old name');
+  await card.locator('.project-rename').click();
+
+  const input = card.locator('.project-rename-input');
+  await expect(input).toBeVisible();
+  await input.fill('New name');
+  await input.press('Enter');
+
+  await expect(page.locator('.project-card')).toContainText('New name');
+  expect(github.treePaths).toContain('library/catalog.bin');
+  expect(github.treePaths).toContain('library/projects.json');
+
+  const committed = github.blobs.get(github.blobPaths.get('library/catalog.bin'));
+  const nextCatalog = await decryptJson(
+    libraryKey,
+    library.manifest.catalog.iv,
+    Buffer.from(committed, 'base64'),
+    'library-catalog-v3',
+  );
+  expect(nextCatalog.projects.find((item) => item.id === 'project-a').name).toBe('New name');
+  expect(library.manifest.catalog.iv).toBeTruthy();
 });

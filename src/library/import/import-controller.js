@@ -183,7 +183,7 @@ export async function importProjectToLibrary({
   );
 }
 
-async function readManifest(api, commitSha) {
+export async function readManifest(api, commitSha) {
   const bytes = await api.getFile(PROJECTS_PATH, commitSha);
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -195,7 +195,7 @@ async function readManifest(api, commitSha) {
   }
 }
 
-async function readCatalog(api, commitSha, manifest, key) {
+export async function readCatalog(api, commitSha, manifest, key) {
   if (!manifest?.catalog?.iv) {
     throw new LibraryImportError(
       'GITHUB_ERROR',

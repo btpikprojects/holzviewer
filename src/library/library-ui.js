@@ -15,9 +15,12 @@ import { pruneCache } from './cache.js';
 import { loadProjectFiles } from './project-loader.js';
 import {
   closeImportDialog,
+  ensureImportToken,
   initLibraryImport,
   openImportDialog,
 } from './import/import-ui.js';
+import { createGitHubImportClient } from './import/github-api.js';
+import { renameLibraryProject } from './rename-project.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const IMPORT_BUTTON_ID = 'btnImportProject';
@@ -99,11 +102,12 @@ function renderLibrary(projects) {
   }
 
   for (const project of projects) {
-    const card = document.createElement('button');
-    card.type = 'button';
+    const card = document.createElement('div');
     card.className = 'project-card';
     card.dataset.project = project.id || project.name;
     card.title = project.name;
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', project.name);
 
     const thumb = document.createElement('span');
@@ -145,7 +149,20 @@ function renderLibrary(projects) {
     const nameRow = document.createElement('span');
     nameRow.className = 'project-name';
     const name = document.createElement('span');
+    name.className = 'project-name-text';
     name.textContent = project.name;
+
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.className = 'project-rename';
+    rename.title = 'Rename project';
+    rename.setAttribute('aria-label', `Rename ${project.name}`);
+    rename.append(pencilIcon());
+    rename.addEventListener('click', (event) => {
+      event.stopPropagation();
+      beginRename(card, project);
+    });
+
     const arrow = document.createElementNS(SVG_NAMESPACE, 'svg');
     arrow.setAttribute('viewBox', '0 0 24 24');
     arrow.setAttribute('fill', 'none');
@@ -157,11 +174,113 @@ function renderLibrary(projects) {
     const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
     arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
     arrow.append(arrowPath);
-    nameRow.append(name, arrow);
+    nameRow.append(name, rename, arrow);
 
     card.append(thumb, nameRow);
-    card.addEventListener('click', () => loadLibraryProject(card, project));
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('.project-rename, .project-rename-input')) return;
+      loadLibraryProject(card, project);
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      loadLibraryProject(card, project);
+    });
     dom.libraryGrid.append(card);
+  }
+}
+
+function pencilIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NAMESPACE, 'path');
+  path.setAttribute('d', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z');
+  svg.append(path);
+  return svg;
+}
+
+function beginRename(card, project) {
+  if (card.querySelector('.project-rename-input')) return;
+  const nameRow = card.querySelector('.project-name');
+  if (!nameRow) return;
+
+  const input = document.createElement('input');
+  input.className = 'project-rename-input';
+  input.value = project.name;
+  input.maxLength = 80;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('aria-label', 'New project name');
+  nameRow.replaceChildren(input);
+  input.focus();
+  input.select();
+  input.addEventListener('click', (event) => event.stopPropagation());
+
+  let done = false;
+  input.addEventListener('blur', () => {
+    if (done || input.dataset.busy) return;
+    done = true;
+    renderLibrary(state.libraryProjects);
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      done = true;
+      renderLibrary(state.libraryProjects);
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    input.dataset.busy = '1';
+    done = true;
+    void commitRename(project, input.value, input);
+  });
+}
+
+async function commitRename(project, value, input) {
+  const name = String(value || '').trim();
+  input.disabled = true;
+  if (!name || name === project.name) {
+    renderLibrary(state.libraryProjects);
+    return;
+  }
+
+  const key = state.libraryKey;
+  if (!key) {
+    renderLibrary(state.libraryProjects);
+    toast('Unlock the library before renaming a project.', 'warn', 5000);
+    return;
+  }
+
+  try {
+    const token = await ensureImportToken();
+    const api = createGitHubImportClient({ token });
+    const result = await renameLibraryProject({
+      projectId: project.id,
+      name,
+      key,
+      api,
+    });
+
+    state.libraryCatalog = result.catalog;
+    state.libraryProjects = Array.isArray(result.catalog.projects) ? result.catalog.projects : [];
+    renderLibrary(state.libraryProjects);
+    toast(
+      'Project renamed. GitHub Pages will show the new name after the rebuild.',
+      'ok',
+      5200,
+    );
+  } catch (error) {
+    console.warn('Project rename failed', error);
+    renderLibrary(state.libraryProjects);
+    toast(error?.message || 'The project could not be renamed.', 'warn', 6000);
   }
 }
 
