@@ -183,6 +183,31 @@ export function createGitHubImportClient({
     });
   }
 
+  /**
+   * Commits one file on top of the current branch. A concurrent writer makes
+   * the ref update conflict, so the whole blob/tree/commit sequence is rebuilt
+   * from the fresh base and retried.
+   */
+  async function commitFile(path, base64, message) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const base = await getBase();
+      const sha = await createBlob(base64);
+      const tree = await createTree(base.treeSha, [{ path, sha }]);
+      const commit = await createCommit({ message, tree, parents: [base.commitSha] });
+      try {
+        await updateRef(commit);
+        return commit;
+      } catch (error) {
+        if (error?.code === 'REF_CONFLICT' && attempt < 3) continue;
+        throw error;
+      }
+    }
+    throw new LibraryImportError(
+      'REF_CONFLICT',
+      'The branch changed while the token was being saved.',
+    );
+  }
+
   function getPagesBuild() {
     return request(`${repository}/pages/builds/latest`, { allowNotFound: true });
   }
@@ -198,6 +223,7 @@ export function createGitHubImportClient({
     createTree,
     createCommit,
     updateRef,
+    commitFile,
     getPagesBuild,
   };
 }

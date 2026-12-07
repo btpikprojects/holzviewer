@@ -301,3 +301,41 @@ test('never includes the token in error messages or details', async () => {
     return true;
   });
 });
+
+test('commitFile retries the whole sequence on a ref conflict', async () => {
+  const { calls, fetchImpl } = createFetch(
+    jsonResponse(200, { object: { sha: 'base-1' } }),
+    jsonResponse(200, { sha: 'base-1', tree: { sha: 'tree-1' } }),
+    jsonResponse(201, { sha: 'blob-1' }),
+    jsonResponse(201, { sha: 'new-tree-1' }),
+    jsonResponse(201, { sha: 'commit-1' }),
+    jsonResponse(409, { message: 'Update is not a fast forward' }),
+    jsonResponse(200, { object: { sha: 'base-2' } }),
+    jsonResponse(200, { sha: 'base-2', tree: { sha: 'tree-2' } }),
+    jsonResponse(201, { sha: 'blob-2' }),
+    jsonResponse(201, { sha: 'new-tree-2' }),
+    jsonResponse(201, { sha: 'commit-2' }),
+    jsonResponse(200, { object: { sha: 'commit-2' } }),
+  );
+  const client = clientWith(fetchImpl);
+
+  const sha = await client.commitFile(
+    'library/admin-token.json',
+    'AQID',
+    'Store encrypted import token',
+  );
+
+  assert.equal(sha, 'commit-2');
+  assert.equal(calls.length, 12);
+  assert.deepEqual(bodyOf(calls[4]), {
+    message: 'Store encrypted import token',
+    tree: 'new-tree-1',
+    parents: ['base-1'],
+  });
+  assert.deepEqual(bodyOf(calls[8]), { content: 'AQID', encoding: 'base64' });
+  assert.deepEqual(bodyOf(calls[10]), {
+    message: 'Store encrypted import token',
+    tree: 'new-tree-2',
+    parents: ['base-2'],
+  });
+});
