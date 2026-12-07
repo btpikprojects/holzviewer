@@ -4,11 +4,15 @@ import {
   missingTextureNames,
 } from './import-files.js';
 import { createGitHubImportClient } from './github-api.js';
-import { createProjectThumbnail } from './import-thumbnail.js';
+import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
+import { importProjectToLibrary } from './import-controller.js';
+import { createImportWorkerPool } from './import-worker-client.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const TEXT_SCAN_LIMIT = 64 * 1024 * 1024;
 const NAME_PREVIEW_DELAY = 350;
+const PAGES_POLL_INTERVAL = 5000;
+const PAGES_POLL_LIMIT = 2 * 60 * 1000;
 
 let options = {};
 let initialized = false;
@@ -24,6 +28,11 @@ let previewFailed = false;
 let thumbnailBlob = null;
 let nameTouched = false;
 let nameTimer = null;
+let pool = null;
+let controller = null;
+let publish = null;
+let busy = false;
+let runId = 0;
 
 /**
  * The import UI is only reachable with `?admin=1` in the URL. It is a hidden
@@ -59,6 +68,7 @@ export function openImportDialog() {
 }
 
 export function closeImportDialog() {
+  stopImport();
   clearToken();
   resetImportState();
   if (!elements) return;
@@ -68,6 +78,24 @@ export function closeImportDialog() {
 }
 
 /* ---------- state ---------- */
+
+function stopImport() {
+  runId += 1;
+  try {
+    controller?.abort();
+  } catch {
+    // The controller may already be aborted.
+  }
+  controller = null;
+  try {
+    pool?.terminate();
+  } catch {
+    // The worker pool may already be terminated.
+  }
+  pool = null;
+  publish = null;
+  busy = false;
+}
 
 function resetImportState() {
   files = [];
@@ -89,6 +117,11 @@ function resetImportState() {
   elements.confirm.checked = false;
   elements.folder.value = '';
   elements.files.value = '';
+  elements.progress.hidden = true;
+  elements.commit.hidden = true;
+  elements.commit.removeAttribute('href');
+  elements.refresh.hidden = true;
+  elements.cancel.hidden = true;
   setStatus('');
   render();
 }
@@ -111,6 +144,7 @@ function projectName() {
 }
 
 function canStart() {
+  if (busy) return false;
   if (!elements || !analysis || !analysis.canImport) return false;
   if (analysis.errors.length) return false;
   if (!projectName()) return false;
@@ -278,28 +312,180 @@ async function checkToken() {
 
 /* ---------- start ---------- */
 
-/**
- * Publishing is wired in the follow-up task. Until then the prepared request is
- * handed to `onPublish` when the host provides one, and nothing leaves the page.
- */
-function startImport() {
+/* ---------- publish ---------- */
+
+async function startImport() {
   if (!canStart()) return;
 
-  const request = {
-    analysis,
-    files,
-    projectName: projectName(),
-    thumbnailBlob,
-    token,
-    key: options.getKey?.() ?? null,
-    manifest: options.getManifest?.() ?? null,
-  };
-
-  if (typeof options.onPublish === 'function') {
-    options.onPublish(request);
+  const key = options.getKey?.() ?? null;
+  if (!key) {
+    setStatus('Unlock the library before importing.');
     return;
   }
-  setStatus('Publishing is not wired yet.');
+
+  const run = ++runId;
+  const abort = new AbortController();
+  const workerPool = createImportWorkerPool({ key });
+  controller = abort;
+  pool = workerPool;
+  publish = null;
+  busy = true;
+
+  elements.start.disabled = true;
+  elements.cancel.hidden = false;
+  elements.refresh.hidden = true;
+  elements.commit.hidden = true;
+  elements.progress.hidden = false;
+  renderProgress({ phase: 'verify' });
+  setStatus('Checking the GitHub token…');
+
+  try {
+    const api = createGitHubImportClient({ token });
+    await api.verify();
+    if (run !== runId) return;
+
+    const blob = thumbnailBlob
+      || await createPlaceholderThumbnail(projectName() || 'Project');
+    if (run !== runId) return;
+
+    const result = await importProjectToLibrary({
+      analysis,
+      projectName: projectName(),
+      key,
+      api,
+      encryptFile: workerPool.encryptFile,
+      thumbnailBlob: blob,
+      onProgress: (progress) => {
+        if (run !== runId) return;
+        if (progress.phase === 'commit') elements.cancel.hidden = true;
+        renderProgress(progress);
+      },
+      signal: abort.signal,
+    });
+    if (run !== runId) return;
+
+    workerPool.terminate();
+    pool = null;
+    publish = { api, result };
+    elements.cancel.hidden = true;
+    elements.commit.href = result.commitUrl;
+    elements.commit.hidden = false;
+    setStatus('Published. Waiting for GitHub Pages to rebuild…');
+    renderProgress({ phase: 'pages' });
+    void waitForPages(run, api, result, abort.signal);
+  } catch (error) {
+    if (run !== runId) return;
+    renderProgress({ phase: 'error' });
+    settleFailure(run, error);
+  }
+}
+
+function settleFailure(run, error) {
+  if (run !== runId) return;
+  try {
+    pool?.terminate();
+  } catch {
+    // Ignore a pool that is already gone.
+  }
+  pool = null;
+  busy = false;
+  elements.cancel.hidden = true;
+  elements.start.disabled = !canStart();
+  setStatus(error?.name === 'AbortError'
+    ? 'Import cancelled.'
+    : importErrorMessage(error));
+}
+
+async function waitForPages(run, api, result, signal) {
+  const deadline = Date.now() + PAGES_POLL_LIMIT;
+
+  while (Date.now() < deadline) {
+    if (run !== runId || signal.aborted) return;
+
+    try {
+      const build = await api.getPagesBuild();
+      if (!build) break;
+      if (build.status === 'built') {
+        await refreshAfterImport(run, result);
+        return;
+      }
+      if (build.status === 'errored' || build.status === 'cancelled') break;
+    } catch {
+      // Without `Pages: Read` the build cannot be polled; use the manual refresh.
+      break;
+    }
+
+    setStatus('Published. GitHub Pages is rebuilding…');
+    await delay(PAGES_POLL_INTERVAL);
+  }
+
+  if (run !== runId) return;
+  elements.refresh.hidden = false;
+  setStatus('Published. Use "Refresh library" when GitHub Pages has finished.');
+}
+
+async function refreshAfterImport(run, result) {
+  if (run !== runId) return;
+
+  renderProgress({ phase: 'refresh' });
+  setStatus('GitHub Pages is live. Reloading the library…');
+
+  try {
+    const projects = typeof options.onImported === 'function'
+      ? await options.onImported(result)
+      : null;
+    if (run !== runId) return;
+
+    if (Array.isArray(projects)) {
+      const imported = projects.some((project) => project.id === result.project.id);
+      if (!imported) {
+        elements.refresh.hidden = false;
+        setStatus('GitHub Pages has not published the project yet. Try again in a moment.');
+        return;
+      }
+    }
+
+    closeImportDialog();
+  } catch (error) {
+    if (run !== runId) return;
+    elements.refresh.hidden = false;
+    renderProgress({ phase: 'error' });
+    setStatus(importErrorMessage(error));
+  }
+}
+
+function importErrorMessage(error) {
+  const message = String(error?.message || 'The import failed.');
+  return token ? message.split(token).join('[redacted]') : message;
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function renderProgress({ phase, current = 0, total = 1, file = '' } = {}) {
+  if (!elements) return;
+
+  const safeTotal = Math.max(1, Number(total) || 1);
+  const safeCurrent = Math.min(Math.max(0, Number(current) || 0), safeTotal);
+  elements.progressBar.max = safeTotal;
+  elements.progressBar.value = safeCurrent;
+
+  const labels = {
+    verify: 'Verifying the token…',
+    encrypt: 'Encrypting',
+    upload: 'Uploading',
+    commit: 'Committing',
+    pages: 'Waiting for GitHub Pages…',
+    refresh: 'Reloading the library…',
+    error: 'Import stopped.',
+  };
+
+  let label = labels[phase] || 'Preparing the import…';
+  if ((phase === 'encrypt' || phase === 'upload') && safeCurrent > 0) {
+    label = `${labels[phase]} ${safeCurrent}/${safeTotal}${file ? ` · ${file}` : ''}`;
+  }
+  elements.progressLabel.textContent = label;
 }
 
 /* ---------- rendering ---------- */
@@ -455,6 +641,12 @@ function ensureDialog() {
     confirmRow: root.querySelector('#importConfirmRow'),
     confirm: root.querySelector('#importConfirm'),
     status: root.querySelector('#importStatus'),
+    progress: root.querySelector('#importProgress'),
+    progressBar: root.querySelector('#importProgressBar'),
+    progressLabel: root.querySelector('#importProgressLabel'),
+    cancel: root.querySelector('#btnImportCancel'),
+    commit: root.querySelector('#importCommit'),
+    refresh: root.querySelector('#btnImportRefresh'),
     start: root.querySelector('#btnImportStart'),
   };
 
@@ -680,9 +872,51 @@ function buildFooter() {
 
   confirmRow.append(confirm, confirmText);
 
+  const progress = document.createElement('div');
+  progress.id = 'importProgress';
+  progress.className = 'import-progress';
+  progress.hidden = true;
+
+  const progressBar = document.createElement('progress');
+  progressBar.id = 'importProgressBar';
+  progressBar.className = 'import-progress-bar';
+  progressBar.max = 1;
+  progressBar.value = 0;
+
+  const progressLabel = document.createElement('span');
+  progressLabel.id = 'importProgressLabel';
+  progressLabel.className = 'import-progress-label';
+
+  progress.append(progressBar, progressLabel);
+
   const status = document.createElement('p');
   status.id = 'importStatus';
   status.className = 'import-status';
+
+  const actions = document.createElement('div');
+  actions.className = 'import-actions';
+
+  const commit = document.createElement('a');
+  commit.id = 'importCommit';
+  commit.className = 'import-commit';
+  commit.hidden = true;
+  commit.target = '_blank';
+  commit.rel = 'noopener noreferrer';
+  commit.textContent = 'View the commit';
+
+  const refresh = document.createElement('button');
+  refresh.id = 'btnImportRefresh';
+  refresh.type = 'button';
+  refresh.className = 'import-button';
+  refresh.textContent = 'Refresh library';
+  refresh.hidden = true;
+
+  const cancel = document.createElement('button');
+  cancel.id = 'btnImportCancel';
+  cancel.type = 'button';
+  cancel.className = 'import-button import-cancel';
+  cancel.textContent = 'Cancel';
+  cancel.hidden = true;
 
   const start = document.createElement('button');
   start.id = 'btnImportStart';
@@ -691,7 +925,8 @@ function buildFooter() {
   start.textContent = 'Start import';
   start.disabled = true;
 
-  foot.append(confirmRow, status, start);
+  actions.append(commit, refresh, cancel, start);
+  foot.append(confirmRow, progress, status, actions);
   return foot;
 }
 
@@ -753,5 +988,23 @@ function bindDialogEvents() {
   });
 
   elements.confirm.addEventListener('change', updateStartState);
-  elements.start.addEventListener('click', startImport);
+  elements.start.addEventListener('click', () => {
+    void startImport();
+  });
+  elements.cancel.addEventListener('click', () => {
+    stopImport();
+    elements.cancel.hidden = true;
+    elements.start.disabled = !canStart();
+    renderProgress({ phase: 'error' });
+    setStatus('Import cancelled.');
+  });
+  elements.refresh.addEventListener('click', () => {
+    if (!publish) return;
+    const run = runId;
+    const result = publish.result;
+    elements.refresh.disabled = true;
+    void refreshAfterImport(run, result).finally(() => {
+      elements.refresh.disabled = false;
+    });
+  });
 }

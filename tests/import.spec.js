@@ -5,6 +5,9 @@ const password = process.env.LIBRARY_PASSWORD;
 const IMPORT_UI = '/src/library/import/import-ui.js';
 const GABLE = ['tests/fixtures/gable/gable.obj', 'tests/fixtures/gable/gable.mtl'];
 const SECRET = 'github_pat_test_secret_value';
+const ORIGIN = 'http://127.0.0.1:8123';
+const TEST_PASSWORD = 'import-test-password';
+const TEST_TOKEN = 'github_pat_import_test_token';
 
 /**
  * The app locks the library (and therefore closes the import dialog) while it
@@ -288,5 +291,293 @@ test.describe('admin import with the unlocked library', () => {
     await expect(page.locator('#btnImportProject')).toBeHidden();
     await expect(page.locator('#importDialog')).toBeHidden();
     await expect(page.locator('#importToken')).toHaveValue('');
+  });
+});
+
+/* ------------------------------------------------------------------------- *
+ * Publishing tests
+ *
+ * These create a synthetic encrypted library in the browser and mock the
+ * GitHub API, so the full publish flow is covered without the real password.
+ * ------------------------------------------------------------------------- */
+
+async function installSyntheticLibrary(page) {
+  await page.goto('/');
+  return page.evaluate(async (testPassword) => {
+    const cryptoModule = await import('/src/security/crypto.js');
+    const encryption = {
+      kdf: 'PBKDF2-SHA256',
+      iterations: 600000,
+      salt: cryptoModule.toBase64(cryptoModule.randomBytes(16)),
+    };
+    const key = await cryptoModule.deriveKey(testPassword, encryption);
+    const check = await cryptoModule.encryptBytes(
+      key,
+      cryptoModule.textBytes('holzviewer-check-v1'),
+      'library-check',
+    );
+    encryption.check = { iv: check.iv, data: cryptoModule.toBase64(check.data) };
+
+    const encryptedCatalog = await cryptoModule.encryptJson(
+      key,
+      { version: 3, projects: [] },
+      'library-catalog-v3',
+    );
+    const manifest = {
+      version: 3,
+      encryption,
+      catalog: { path: 'library/catalog.bin', iv: encryptedCatalog.iv },
+    };
+    return {
+      manifest,
+      catalogBase64: cryptoModule.toBase64(encryptedCatalog.data),
+    };
+  }, TEST_PASSWORD);
+}
+
+async function installLibraryRoutes(page, library) {
+  const state = {
+    commitSha: 'base-commit-0001',
+    treeSha: 'base-tree-0001',
+    sequence: 0,
+    blobs: new Map(),
+    blobPaths: new Map(),
+    pendingTree: [],
+    requests: [],
+    blobPayloads: [],
+    rawBodies: [],
+    treePaths: [],
+    pagesStatus: 'building',
+    verifyStatus: 200,
+    setPages(status) {
+      this.pagesStatus = status;
+    },
+    count(method, suffix) {
+      return this.requests.filter((entry) => (
+        entry.method === method && entry.path.endsWith(suffix)
+      )).length;
+    },
+  };
+
+  const cors = {
+    'access-control-allow-origin': ORIGIN,
+    'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, accept, x-github-api-version',
+    'access-control-max-age': '600',
+  };
+
+  const json = (route, status, body) => route.fulfill({
+    status,
+    headers: { ...cors, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  await page.route(/http:\/\/127\.0\.0\.1:8123\/library\/p-[0-9a-f]+\/.+\.bin$/, (route) => {
+    const pathname = decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\//, '');
+    const sha = state.blobPaths.get(pathname);
+    const base64 = sha ? state.blobs.get(sha) : null;
+    if (!base64) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
+      body: Buffer.from(base64, 'base64'),
+    });
+  });
+
+  await page.route(`${ORIGIN}/library/projects.json`, (route) => route.fulfill({
+    status: 200,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    body: JSON.stringify(library.manifest),
+  }));
+
+  await page.route(`${ORIGIN}/library/catalog.bin`, (route) => route.fulfill({
+    status: 200,
+    headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
+    body: Buffer.from(library.catalogBase64, 'base64'),
+  }));
+
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors, body: '' });
+      return;
+    }
+
+    const path = new URL(request.url()).pathname;
+    const body = method === 'GET' ? null : request.postDataJSON();
+    const prefix = '/repos/btpikprojects/holzviewer';
+    state.requests.push({ method, path, body });
+
+    if (path === prefix && method === 'GET') {
+      if (state.verifyStatus !== 200) {
+        await json(route, state.verifyStatus, { message: 'Bad credentials' });
+        return;
+      }
+      await json(route, 200, {
+        full_name: 'btpikprojects/holzviewer',
+        permissions: { push: true },
+      });
+      return;
+    }
+
+    if (path === `${prefix}/git/ref/heads/main` && method === 'GET') {
+      await json(route, 200, { object: { sha: state.commitSha } });
+      return;
+    }
+
+    if (path.startsWith(`${prefix}/git/commits/`) && method === 'GET') {
+      await json(route, 200, { sha: state.commitSha, tree: { sha: state.treeSha } });
+      return;
+    }
+
+    if (path === `${prefix}/contents/library/projects.json` && method === 'GET') {
+      await json(route, 200, {
+        content: Buffer.from(JSON.stringify(library.manifest), 'utf8').toString('base64'),
+        encoding: 'base64',
+      });
+      return;
+    }
+
+    if (path === `${prefix}/contents/library/catalog.bin` && method === 'GET') {
+      await json(route, 200, { content: library.catalogBase64, encoding: 'base64' });
+      return;
+    }
+
+    if (path === `${prefix}/git/blobs` && method === 'POST') {
+      const sha = `blob-${state.sequence += 1}`;
+      state.blobs.set(sha, body.content);
+      state.blobPayloads.push(body.content);
+      state.rawBodies.push(request.postData() || '');
+      await json(route, 201, { sha });
+      return;
+    }
+
+    if (path === `${prefix}/git/trees` && method === 'POST') {
+      const sha = `tree-${state.sequence += 1}`;
+      state.pendingTree = body.tree;
+      state.treePaths.push(...body.tree.map((entry) => entry.path));
+      await json(route, 201, { sha });
+      return;
+    }
+
+    if (path === `${prefix}/git/commits` && method === 'POST') {
+      await json(route, 201, { sha: `commit-${state.sequence += 1}` });
+      return;
+    }
+
+    if (path === `${prefix}/git/refs/heads/main` && method === 'PATCH') {
+      state.commitSha = body.sha;
+      state.treeSha = `tree-of-${body.sha}`;
+      for (const entry of state.pendingTree) {
+        const base64 = state.blobs.get(entry.sha);
+        if (!base64) continue;
+        state.blobPaths.set(entry.path, entry.sha);
+        if (entry.path === 'library/projects.json') {
+          library.manifest = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'));
+        } else if (entry.path === 'library/catalog.bin') {
+          library.catalogBase64 = base64;
+        }
+      }
+      state.pendingTree = [];
+      await json(route, 200, { object: { sha: body.sha } });
+      return;
+    }
+
+    if (path === `${prefix}/pages/builds/latest` && method === 'GET') {
+      if (state.pagesStatus === 'missing') {
+        await json(route, 404, { message: 'Not Found' });
+      } else {
+        await json(route, 200, { status: state.pagesStatus });
+      }
+      return;
+    }
+
+    await json(route, 404, { message: `Unhandled ${method} ${path}` });
+  });
+
+  return state;
+}
+
+async function unlockSyntheticLibrary(page) {
+  await page.goto('/?admin=1');
+  await waitForLibrary(page);
+  await page.locator('#libraryPassword').fill(TEST_PASSWORD);
+  await page.locator('#libraryUnlockButton').click();
+  await expect(page.locator('#libraryGrid')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#btnImportProject')).toBeVisible();
+}
+
+async function prepareImport(page) {
+  await page.locator('#btnImportProject').click();
+  await expect(page.locator('#importDialog')).toBeVisible();
+  await page.locator('#importToken').fill(TEST_TOKEN);
+  await page.locator('#importFiles').setInputFiles(GABLE);
+  await page.locator('#importName').fill('Gable');
+  await expect(page.locator('#btnImportStart')).toBeEnabled();
+}
+
+test.describe('admin import publishing', () => {
+  test('publishes encrypted blobs and adds the card after Pages', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    await unlockSyntheticLibrary(page);
+    await prepareImport(page);
+
+    await page.locator('#btnImportStart').click();
+    await expect(page.locator('#importStatus')).toContainText(/Published|rebuild/i, {
+      timeout: 60000,
+    });
+    await expect(page.locator('#importCommit')).toBeVisible();
+    await expect(page.locator('#libraryGrid')).not.toContainText('Gable');
+
+    expect(github.treePaths).toContain('library/catalog.bin');
+    expect(github.treePaths).toContain('library/projects.json');
+    expect(github.treePaths.some((path) => /^library\/p-[0-9a-f]+\/000\.bin$/.test(path)))
+      .toBe(true);
+    expect(github.blobPayloads.length).toBeGreaterThanOrEqual(4);
+
+    for (const payload of github.blobPayloads) {
+      expect(Buffer.from(payload, 'base64').includes(Buffer.from('mtllib'))).toBe(false);
+    }
+    for (const raw of github.rawBodies) expect(raw).not.toContain(TEST_TOKEN);
+
+    github.setPages('built');
+    await expect(page.locator('#libraryGrid')).toContainText('Gable', { timeout: 30000 });
+    await expect(page.locator('#importDialog')).toBeHidden();
+  });
+
+  test('an invalid token stops before any blob or commit request', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    github.verifyStatus = 401;
+    await unlockSyntheticLibrary(page);
+    await prepareImport(page);
+
+    await page.locator('#btnImportStart').click();
+    await expect(page.locator('#importStatus')).toContainText('invalid', { timeout: 30000 });
+    expect(github.count('POST', '/git/blobs')).toBe(0);
+    expect(github.count('PATCH', '/git/refs/heads/main')).toBe(0);
+    await expect(page.locator('#btnImportStart')).toBeEnabled();
+  });
+
+  test('falls back to a manual library refresh when Pages cannot be polled', async ({ page }) => {
+    test.setTimeout(120000);
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    github.setPages('missing');
+    await unlockSyntheticLibrary(page);
+    await prepareImport(page);
+
+    await page.locator('#btnImportStart').click();
+    await expect(page.locator('#btnImportRefresh')).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('#libraryGrid')).not.toContainText('Gable');
+
+    github.setPages('built');
+    await page.locator('#btnImportRefresh').click();
+    await expect(page.locator('#libraryGrid')).toContainText('Gable', { timeout: 30000 });
+    await expect(page.locator('#importDialog')).toBeHidden();
   });
 });

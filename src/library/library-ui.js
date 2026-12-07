@@ -230,6 +230,40 @@ async function loadLibraryProject(card, project) {
   }
 }
 
+/**
+ * Re-reads the public library after an import. The server copy is authoritative:
+ * the catalog is fetched and decrypted with the in-memory key so the card only
+ * appears once GitHub Pages actually serves the new blobs. A key that no longer
+ * matches locks the library instead of rendering a catalog it cannot open.
+ */
+export async function refreshLibraryFromServer() {
+  const manifest = await fetchManifest();
+  let catalog = null;
+  let projects = Array.isArray(manifest.projects) ? manifest.projects : [];
+
+  if (manifest.encryption) {
+    if (!state.libraryKey) throw new Error('The library key is not available.');
+
+    if (!(await verifyKey(state.libraryKey, manifest.encryption))) {
+      await lockLibrary();
+      throw new Error('The unlocked key no longer matches the library.');
+    }
+
+    if (isEncryptedCatalog(manifest)) {
+      catalog = await decryptCatalogWithKey(manifest, state.libraryKey);
+      projects = Array.isArray(catalog.projects) ? catalog.projects : [];
+    }
+  }
+
+  state.libraryManifest = manifest;
+  state.libraryCatalog = catalog;
+  state.libraryProjects = projects;
+
+  renderLibrary(projects);
+  showLibraryContent();
+  return projects;
+}
+
 async function openLibrary() {
   if (state.walkMode || state.libraryLoading) return;
 
@@ -307,15 +341,14 @@ export function initLibrary(instance) {
     unlockLibrary,
     lockLibrary,
     fetchManifest,
+    refreshLibraryFromServer,
     syncImportButton,
   };
 
   initLibraryImport({
     getKey: () => state.libraryKey,
     getManifest: () => state.libraryManifest,
-    onImported: () => {
-      // Publishing is wired in the follow-up task; the library is refreshed there.
-    },
+    onImported: () => refreshLibraryFromServer(),
   });
   createImportButton();
   syncImportButton();
