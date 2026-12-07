@@ -1,0 +1,208 @@
+import { fromBase64 } from '../../security/crypto.js';
+import { LibraryImportError } from './import-errors.js';
+
+export const GITHUB_OWNER = 'btpikprojects';
+export const GITHUB_REPO = 'holzviewer';
+
+const API_ROOT = 'https://api.github.com';
+const GITHUB_ACCEPT = 'application/vnd.github+json';
+const API_VERSION = '2022-11-28';
+
+const STATUS_ERRORS = {
+  401: ['TOKEN_INVALID', 'The GitHub token is invalid or has expired.'],
+  403: ['TOKEN_FORBIDDEN', 'The GitHub token cannot write to this repository.'],
+  404: ['REPO_NOT_FOUND', 'The GitHub repository, branch or file was not found.'],
+  409: ['REF_CONFLICT', 'The branch changed while the import was being published.'],
+  413: ['FILE_TOO_LARGE', 'The file is too large for the GitHub contents API.'],
+  429: ['RATE_LIMIT', 'The GitHub API rate limit was exceeded. Try again later.'],
+};
+
+export function createGitHubImportClient({
+  token,
+  fetchImpl = fetch,
+  owner = GITHUB_OWNER,
+  repo = GITHUB_REPO,
+  branch = 'main',
+} = {}) {
+  if (typeof token !== 'string' || !token.trim()) {
+    throw new LibraryImportError('TOKEN_INVALID', 'A GitHub token is required.');
+  }
+  if (typeof fetchImpl !== 'function') {
+    throw new LibraryImportError('GITHUB_ERROR', 'No fetch implementation is available.');
+  }
+
+  const repository = `/repos/${owner}/${repo}`;
+
+  async function request(path, { method = 'GET', body, allowNotFound = false } = {}) {
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: GITHUB_ACCEPT,
+      'X-GitHub-Api-Version': API_VERSION,
+    };
+    const init = { method, headers };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+
+    let response;
+    try {
+      response = await fetchImpl(`${API_ROOT}${path}`, init);
+    } catch (error) {
+      if (error instanceof LibraryImportError) throw error;
+      throw new LibraryImportError('GITHUB_ERROR', 'Could not reach the GitHub API.', {
+        cause: redact(error?.message, token),
+      });
+    }
+
+    const data = await readJson(response);
+    const ok = typeof response?.ok === 'boolean'
+      ? response.ok
+      : isSuccessStatus(response?.status);
+
+    if (!ok) {
+      if (allowNotFound && response?.status === 404) return null;
+      throw statusError(response?.status, data);
+    }
+    return data;
+  }
+
+  function statusError(status, data) {
+    const numericStatus = Number(status);
+    const known = STATUS_ERRORS[numericStatus];
+    const code = known ? known[0] : 'GITHUB_ERROR';
+    const message = known
+      ? known[1]
+      : `The GitHub API request failed with status ${status}.`;
+    const details = { status: numericStatus };
+    if (typeof data?.message === 'string' && data.message) {
+      details.githubMessage = redact(data.message, token);
+    }
+    return new LibraryImportError(code, message, details);
+  }
+
+  async function verify() {
+    const data = await request(repository);
+    const permissions = data?.permissions || {};
+    if (!permissions.push && !permissions.admin && !permissions.maintain) {
+      throw new LibraryImportError(
+        'TOKEN_FORBIDDEN',
+        'The GitHub token does not have write access to this repository.',
+        { owner, repo },
+      );
+    }
+    return data;
+  }
+
+  async function getBase() {
+    const ref = await request(`${repository}/git/ref/heads/${branch}`);
+    const commitSha = ref?.object?.sha;
+    if (typeof commitSha !== 'string' || !commitSha) {
+      throw new LibraryImportError('GITHUB_ERROR', 'GitHub did not return a base commit.');
+    }
+
+    const commit = await request(`${repository}/git/commits/${commitSha}`);
+    const treeSha = commit?.tree?.sha;
+    if (typeof treeSha !== 'string' || !treeSha) {
+      throw new LibraryImportError('GITHUB_ERROR', 'GitHub did not return a base tree.');
+    }
+
+    return { commitSha, treeSha };
+  }
+
+  async function getFile(path, ref) {
+    const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+    const data = await request(`${repository}/contents/${path}${query}`);
+    if (typeof data?.content !== 'string' || !data.content) {
+      throw new LibraryImportError(
+        'FILE_TOO_LARGE',
+        `The file "${path}" is too large for the GitHub contents API.`,
+        { path },
+      );
+    }
+    return fromBase64(data.content.replace(/\s+/g, ''));
+  }
+
+  async function createBlob(base64) {
+    const data = await request(`${repository}/git/blobs`, {
+      method: 'POST',
+      body: { content: base64, encoding: 'base64' },
+    });
+    return requireSha(data, 'blob');
+  }
+
+  async function createTree(baseTree, entries) {
+    const tree = Array.from(entries || [], (entry) => ({
+      path: entry.path,
+      mode: '100644',
+      type: 'blob',
+      sha: entry.sha,
+    }));
+    const data = await request(`${repository}/git/trees`, {
+      method: 'POST',
+      body: { base_tree: baseTree, tree },
+    });
+    return requireSha(data, 'tree');
+  }
+
+  async function createCommit({ message, tree, parents }) {
+    const data = await request(`${repository}/git/commits`, {
+      method: 'POST',
+      body: { message, tree, parents },
+    });
+    return requireSha(data, 'commit');
+  }
+
+  function updateRef(sha) {
+    return request(`${repository}/git/refs/heads/${branch}`, {
+      method: 'PATCH',
+      body: { sha, force: false },
+    });
+  }
+
+  function getPagesBuild() {
+    return request(`${repository}/pages/builds/latest`, { allowNotFound: true });
+  }
+
+  return {
+    owner,
+    repo,
+    branch,
+    verify,
+    getBase,
+    getFile,
+    createBlob,
+    createTree,
+    createCommit,
+    updateRef,
+    getPagesBuild,
+  };
+}
+
+function requireSha(data, kind) {
+  if (typeof data?.sha !== 'string' || !data.sha) {
+    throw new LibraryImportError('GITHUB_ERROR', `GitHub did not return a ${kind} sha.`);
+  }
+  return data.sha;
+}
+
+async function readJson(response) {
+  if (typeof response?.json === 'function') {
+    try {
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
+  return response?.json ?? null;
+}
+
+function isSuccessStatus(status) {
+  return Number(status) >= 200 && Number(status) < 300;
+}
+
+function redact(value, secret) {
+  if (typeof value !== 'string' || !value) return '';
+  if (!secret) return value;
+  return value.split(secret).join('[redacted]');
+}
