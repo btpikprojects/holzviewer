@@ -6,11 +6,14 @@ test('creates a JPEG thumbnail for an import', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { createPlaceholderThumbnail } = await import('/src/library/import/import-thumbnail.js');
     const blob = await createPlaceholderThumbnail('Test');
-    return { type: blob.type, size: blob.size };
+    const bitmap = await createImageBitmap(blob);
+    return { type: blob.type, size: blob.size, width: bitmap.width, height: bitmap.height };
   });
 
   expect(result.type).toBe('image/jpeg');
   expect(result.size).toBeGreaterThan(1000);
+  expect(result.width).toBe(800);
+  expect(result.height).toBe(500);
 });
 
 test('renders the main model into a JPEG preview', async ({ page }) => {
@@ -56,9 +59,12 @@ test('renders the main model into a JPEG preview', async ({ page }) => {
     }
 
     const placeholder = await module.createPlaceholderThumbnail('Gable');
+    const bitmap = await createImageBitmap(thumbnail);
     return {
       type: thumbnail.type,
       size: thumbnail.size,
+      width: bitmap.width,
+      height: bitmap.height,
       contexts,
       isPlaceholder: await toBase64(thumbnail) === await toBase64(placeholder),
     };
@@ -66,6 +72,8 @@ test('renders the main model into a JPEG preview', async ({ page }) => {
 
   expect(result.type).toBe('image/jpeg');
   expect(result.size).toBeGreaterThan(1000);
+  expect(result.width).toBe(800);
+  expect(result.height).toBe(500);
   expect(result.contexts).toContain('webgl2');
   if (webgl) expect(result.isPlaceholder).toBe(false);
 });

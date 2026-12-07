@@ -7,8 +7,8 @@ import {
   TGALoader,
 } from '../../core/three.js';
 
-const THUMBNAIL_WIDTH = 640;
-const THUMBNAIL_HEIGHT = 360;
+const THUMBNAIL_WIDTH = 800;
+const THUMBNAIL_HEIGHT = 500;
 const JPEG_QUALITY = 0.85;
 const ASSET_WAIT_MS = 15000;
 const PLACEHOLDER_FONT = '"Manrope Variable", "Segoe UI", system-ui, sans-serif';
@@ -21,7 +21,7 @@ let missingTextureUrl = null;
  * Draws a static card image for a project: dark gradient, subtle grid, accent
  * marks and the project name. Used whenever the 3D preview is not available.
  */
-export async function createPlaceholderThumbnail(projectName, { width = 640, height = 360 } = {}) {
+export async function createPlaceholderThumbnail(projectName, { width = 800, height = 500 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width));
   canvas.height = Math.max(1, Math.round(height));
@@ -59,7 +59,8 @@ export async function createProjectThumbnail({
         timer = setTimeout(() => reject(new Error('The 3D thumbnail render timed out.')), limit);
       }),
     ]);
-  } catch {
+  } catch (error) {
+    console.warn('Thumbnail render failed', error);
     return await createPlaceholderThumbnail(label);
   } finally {
     if (timer !== null) clearTimeout(timer);
@@ -183,6 +184,60 @@ function canvasToJpeg(canvas) {
       else reject(new Error('The thumbnail canvas could not be encoded as JPEG.'));
     }, 'image/jpeg', JPEG_QUALITY);
   });
+}
+
+/**
+ * Recreates the viewer's dark radial backdrop behind the transparent model
+ * render, including the blue and green ambient glows from the page CSS.
+ */
+function createStudioBackground(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('A 2D canvas is required to draw the thumbnail background.');
+
+  context.save();
+  context.translate(width * 0.5, height * 0.22);
+  context.scale(width * (1200 / 1280), height * (820 / 800));
+  const backdrop = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+  backdrop.addColorStop(0, '#18202c');
+  backdrop.addColorStop(0.47, '#0b0f16');
+  backdrop.addColorStop(1, '#060708');
+  context.fillStyle = backdrop;
+  context.fillRect(-10, -10, 20, 20);
+  context.restore();
+
+  drawRadialGlow(context, width * 0.57, height * 0.25, width * 0.38, height * 0.3, [
+    [0, 'rgba(103, 139, 255, .2)'],
+    [1, 'rgba(103, 139, 255, 0)'],
+  ]);
+  drawRadialGlow(context, width * 0.34, height * 0.34, width * 0.3, height * 0.24, [
+    [0, 'rgba(215, 255, 99, .07)'],
+    [1, 'rgba(215, 255, 99, 0)'],
+  ]);
+
+  const vignette = context.createRadialGradient(
+    width / 2, height * 0.42, Math.min(width, height) * 0.2,
+    width / 2, height * 0.42, Math.max(width, height) * 0.8,
+  );
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, .28)');
+  context.fillStyle = vignette;
+  context.fillRect(0, 0, width, height);
+
+  return canvas;
+}
+
+function drawRadialGlow(context, x, y, radiusX, radiusY, stops) {
+  context.save();
+  context.translate(x, y);
+  context.scale(radiusX, radiusY);
+  const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (const [offset, color] of stops) gradient.addColorStop(offset, color);
+  context.fillStyle = gradient;
+  context.fillRect(-10, -10, 20, 20);
+  context.restore();
 }
 
 function baseName(path) {
@@ -315,14 +370,17 @@ function createRenderSession({ files, mainModel }) {
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       preserveDrawingBuffer: true,
-      alpha: false,
+      alpha: true,
     });
     session.renderer = renderer;
     renderer.setPixelRatio(1);
     renderer.setSize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1118);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const room = new RoomEnvironment();
@@ -331,19 +389,39 @@ function createRenderSession({ files, mainModel }) {
     session.room = room;
     session.renderTarget = renderTarget;
     scene.environment = renderTarget.texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.4;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x1b2230, 0.35));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
-    keyLight.position.set(1, 0.68, 1.15).multiplyScalar(10);
+    const { camera, radius } = frameObject(object);
+
+    const keyTarget = new THREE.Object3D();
+    keyTarget.position.set(0, 0, 0);
+    scene.add(keyTarget);
+
+    scene.add(new THREE.HemisphereLight(0xaec6ff, 0x090a0d, 0.34));
+
+    const keyLight = new THREE.DirectionalLight(0xfff2e2, 2.0);
+    keyLight.target = keyTarget;
+    keyLight.position.set(-radius * 1.8, radius * 2.1, radius * 1.9);
     scene.add(keyLight);
 
-    const camera = frameObject(object);
+    const fillLight = new THREE.DirectionalLight(0x7fa8ff, 0.8);
+    fillLight.position.set(radius * 3.1, radius * 1.4, radius * 2.1);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xbfe3ff, 1.45);
+    rimLight.position.set(-radius * 2.8, radius * 2.1, -radius * 3.3);
+    scene.add(rimLight);
+
     scene.add(object);
     renderer.render(scene, camera);
     throwIfClosed();
 
-    return await canvasToJpeg(renderer.domElement);
+    const canvas = createStudioBackground(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('A 2D canvas is required to compose the thumbnail.');
+    context.drawImage(renderer.domElement, 0, 0);
+
+    return await canvasToJpeg(canvas);
   })();
 
   const dispose = () => {
@@ -543,7 +621,7 @@ function frameObject(object) {
   camera.position.copy(direction).multiplyScalar(distance);
   camera.lookAt(0, 0, 0);
   camera.updateProjectionMatrix();
-  return camera;
+  return { camera, radius };
 }
 
 function disposeObject(root) {
