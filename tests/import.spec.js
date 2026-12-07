@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { createAdminTokenRecord, readAdminTokenRecord } from '../src/library/import/admin-token.js';
+import {
+  createAdminTokenRecord,
+  decryptAutoAdminToken,
+  readAdminTokenRecord,
+} from '../src/library/import/admin-token.js';
+import { deriveKey } from '../src/security/crypto.js';
 
 const password = process.env.LIBRARY_PASSWORD;
 const IMPORT_UI = '/src/library/import/import-ui.js';
@@ -8,6 +13,7 @@ const GABLE = ['tests/fixtures/gable/gable.obj', 'tests/fixtures/gable/gable.mtl
 const SECRET = 'github_pat_test_secret_value';
 const ORIGIN = 'http://127.0.0.1:8123';
 const TEST_PASSWORD = 'import-test-password';
+const TEST_LIBRARY_SALT = 'AAAAAAAAAAAAAAAAAAAAAA==';
 const TEST_TOKEN = 'github_pat_import_test_token';
 
 /**
@@ -304,14 +310,14 @@ test.describe('admin import with the unlocked library', () => {
 
 async function installSyntheticLibrary(page) {
   await page.goto('/');
-  return page.evaluate(async (testPassword) => {
+  return page.evaluate(async ({ password, salt }) => {
     const cryptoModule = await import('/src/security/crypto.js');
     const encryption = {
       kdf: 'PBKDF2-SHA256',
       iterations: 600000,
-      salt: cryptoModule.toBase64(cryptoModule.randomBytes(16)),
+      salt,
     };
-    const key = await cryptoModule.deriveKey(testPassword, encryption);
+    const key = await cryptoModule.deriveKey(password, encryption);
     const check = await cryptoModule.encryptBytes(
       key,
       cryptoModule.textBytes('holzviewer-check-v1'),
@@ -333,7 +339,7 @@ async function installSyntheticLibrary(page) {
       manifest,
       catalogBase64: cryptoModule.toBase64(encryptedCatalog.data),
     };
-  }, TEST_PASSWORD);
+  }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT });
 }
 
 async function installLibraryRoutes(page, library) {
@@ -611,6 +617,10 @@ const ADMIN_CORS = {
   'access-control-max-age': '600',
 };
 
+async function libraryKeyForTest() {
+  return deriveKey(TEST_PASSWORD, { salt: TEST_LIBRARY_SALT, iterations: 600000 });
+}
+
 async function routeSavedToken(page, record) {
   await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => route.fulfill({
     status: 200,
@@ -640,9 +650,11 @@ async function routeTokenVerify(page, requests) {
 
 test.describe('admin saved token', () => {
   test('loads a saved token without putting it in the DOM', async ({ page }) => {
+    const libraryKey = await libraryKeyForTest();
     const { record } = await createAdminTokenRecord({
       token: TEST_TOKEN,
       passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
     });
     await routeSavedToken(page, record);
     const requests = [];
@@ -663,10 +675,60 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#importDialog')).not.toContainText(TEST_TOKEN);
   });
 
-  test('a wrong passphrase does not load the token or call GitHub', async ({ page }) => {
+  test('loads automatically with the library key and no passphrase', async ({ page }) => {
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    const libraryKey = await libraryKeyForTest();
     const { record } = await createAdminTokenRecord({
       token: TEST_TOKEN,
       passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
+    });
+    github.adminTokenRecord = record;
+    const requests = [];
+    await routeTokenVerify(page, requests);
+
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+    await expect(page.locator('#importToken')).toHaveValue('');
+    await page.locator('#importTokenCheck').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('btpikprojects/holzviewer');
+    expect(requests).toContain(`Bearer ${TEST_TOKEN}`);
+  });
+
+  test('a wrong library key falls back to the passphrase', async ({ page }) => {
+    const library = await installSyntheticLibrary(page);
+    const github = await installLibraryRoutes(page, library);
+    const otherKey = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    );
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+      libraryKey: otherKey,
+    });
+    github.adminTokenRecord = record;
+
+    await unlockSyntheticLibrary(page);
+    await page.locator('#btnImportProject').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('library key');
+
+    await page.locator('#importPassphrase').fill(ADMIN_PASSPHRASE);
+    await page.locator('#btnImportTokenLoad').click();
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
+    await expect(page.locator('#importToken')).toHaveValue('');
+  });
+
+  test('a wrong passphrase does not load the token or call GitHub', async ({ page }) => {
+    const libraryKey = await libraryKeyForTest();
+    const { record } = await createAdminTokenRecord({
+      token: TEST_TOKEN,
+      passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
     });
     await routeSavedToken(page, record);
     const requests = [];
@@ -679,62 +741,6 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#importTokenStatus')).toContainText('Wrong admin passphrase');
     await expect(page.locator('#importToken')).toHaveValue('');
     expect(requests).toEqual([]);
-  });
-
-  test('a cached key loads the token without the passphrase', async ({ page }) => {
-    const { record } = await createAdminTokenRecord({
-      token: TEST_TOKEN,
-      passphrase: ADMIN_PASSPHRASE,
-    });
-    await routeSavedToken(page, record);
-
-    await page.goto('/?admin=1');
-    await waitForLibrary(page);
-    await page.evaluate(async ({ saved, passphrase }) => {
-      const { deriveKey } = await import('/src/security/crypto.js');
-      const store = await import('/src/library/import/admin-token-store.js');
-      const key = await deriveKey(passphrase, {
-        salt: saved.salt,
-        iterations: saved.iterations,
-      });
-      await store.saveCachedAdminTokenKey(key, saved.salt);
-    }, { saved: record, passphrase: ADMIN_PASSPHRASE });
-
-    await page.evaluate(async (moduleUrl) => {
-      const module = await import(moduleUrl);
-      module.initLibraryImport({ getKey: () => null, getManifest: () => null });
-      module.openImportDialog();
-    }, IMPORT_UI);
-
-    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
-    await expect(page.locator('#importToken')).toHaveValue('');
-  });
-
-  test('a key cached for another salt does not load the token', async ({ page }) => {
-    const { record } = await createAdminTokenRecord({
-      token: TEST_TOKEN,
-      passphrase: ADMIN_PASSPHRASE,
-    });
-    await routeSavedToken(page, record);
-
-    await page.goto('/?admin=1');
-    await waitForLibrary(page);
-    await page.evaluate(async () => {
-      const { deriveKey } = await import('/src/security/crypto.js');
-      const store = await import('/src/library/import/admin-token-store.js');
-      const staleSalt = 'c3RhbGUtc2FsdA==';
-      const key = await deriveKey('stale passphrase', { salt: staleSalt, iterations: 600000 });
-      await store.saveCachedAdminTokenKey(key, staleSalt);
-    });
-
-    await page.evaluate(async (moduleUrl) => {
-      const module = await import(moduleUrl);
-      module.initLibraryImport({ getKey: () => null, getManifest: () => null });
-      module.openImportDialog();
-    }, IMPORT_UI);
-
-    await expect(page.locator('#importTokenStatus')).toContainText('Enter the admin passphrase');
-    await expect(page.locator('#importToken')).toHaveValue('');
   });
 
   test('a missing token file opens the first-time flow without an error', async ({ page }) => {
@@ -753,6 +759,7 @@ test.describe('admin saved token', () => {
     test.setTimeout(120000);
     const library = await installSyntheticLibrary(page);
     const github = await installLibraryRoutes(page, library);
+    const libraryKey = await libraryKeyForTest();
     await unlockSyntheticLibrary(page);
     await page.locator('#btnImportProject').click();
     await expect(page.locator('#importDialog')).toBeVisible();
@@ -770,8 +777,11 @@ test.describe('admin saved token', () => {
     const text = Buffer.from(committed, 'base64').toString('utf8');
     expect(text).not.toContain(TEST_TOKEN);
     expect(text).not.toContain(ADMIN_PASSPHRASE);
-    const { token } = await readAdminTokenRecord(JSON.parse(text), ADMIN_PASSPHRASE);
-    expect(token).toBe(TEST_TOKEN);
+    const record = JSON.parse(text);
+    expect(record.version).toBe(2);
+    expect(record.auto).toBeTruthy();
+    expect((await readAdminTokenRecord(record, ADMIN_PASSPHRASE)).token).toBe(TEST_TOKEN);
+    expect(await decryptAutoAdminToken(record, libraryKey)).toBe(TEST_TOKEN);
     await expect(page.locator('#importToken')).toHaveValue('');
 
     const leak = await page.evaluate(async () => {
@@ -842,7 +852,7 @@ test.describe('admin saved token', () => {
     expect(github.treePaths.filter((path) => path === 'library/admin-token.json')).toHaveLength(1);
   });
 
-  test('reload auto-loads with the cached key', async ({ page }) => {
+  test('reload auto-loads with the library key', async ({ page }) => {
     test.setTimeout(120000);
     const library = await installSyntheticLibrary(page);
     const github = await installLibraryRoutes(page, library);
@@ -864,7 +874,7 @@ test.describe('admin saved token', () => {
     expect(github.adminTokenRecord).toBeTruthy();
   });
 
-  test('forget removes the browser key but keeps the repository copy', async ({ page }) => {
+  test('unload clears the tab but keeps the repository copy', async ({ page }) => {
     test.setTimeout(120000);
     const library = await installSyntheticLibrary(page);
     const github = await installLibraryRoutes(page, library);
@@ -878,11 +888,11 @@ test.describe('admin saved token', () => {
     await expect(page.locator('#importTokenStatus')).toContainText('Token saved to the repository');
 
     await page.locator('#btnImportTokenForget').click();
-    await expect(page.locator('#importTokenStatus')).toContainText('forgotten');
+    await expect(page.locator('#importTokenStatus')).toContainText('unloaded');
 
     await page.locator('#btnImportClose').click();
     await page.locator('#btnImportProject').click();
-    await expect(page.locator('#importTokenStatus')).toContainText('Enter the admin passphrase');
+    await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
     expect(github.adminTokenRecord).toBeTruthy();
   });
 
@@ -914,13 +924,16 @@ test.describe('admin saved token', () => {
   });
 
   test('a failed reload clears the previously loaded token', async ({ page }) => {
+    const libraryKey = await libraryKeyForTest();
     const first = await createAdminTokenRecord({
       token: TEST_TOKEN,
       passphrase: ADMIN_PASSPHRASE,
+      libraryKey,
     });
     const second = await createAdminTokenRecord({
       token: 'github_pat_second_token',
       passphrase: 'second admin passphrase',
+      libraryKey,
     });
     await routeSavedToken(page, first.record);
     const requests = [];
@@ -954,9 +967,11 @@ test.describe('admin saved token', () => {
     test.setTimeout(120000);
     const library = await installSyntheticLibrary(page);
     const github = await installLibraryRoutes(page, library);
+    const delayedKey = await libraryKeyForTest();
     const { record } = await createAdminTokenRecord({
       token: 'github_pat_old_token',
       passphrase: ADMIN_PASSPHRASE,
+      libraryKey: delayedKey,
     });
     await page.route(/\/library\/admin-token\.json(\?.*)?$/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 2000));

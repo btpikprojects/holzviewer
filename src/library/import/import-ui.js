@@ -8,16 +8,11 @@ import {
   ADMIN_TOKEN_PATH,
   MIN_ADMIN_PASSPHRASE_LENGTH,
   createAdminTokenRecord,
-  decryptAdminTokenRecord,
+  decryptAutoAdminToken,
   fetchAdminTokenRecord,
   isAdminTokenRecord,
   readAdminTokenRecord,
 } from './admin-token.js';
-import {
-  clearCachedAdminTokenKey,
-  loadCachedAdminTokenKey,
-  saveCachedAdminTokenKey,
-} from './admin-token-store.js';
 import { textBytes, toBase64 } from '../../security/crypto.js';
 import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
 import { importProjectToLibrary } from './import-controller.js';
@@ -354,44 +349,54 @@ async function loadSavedToken() {
   }
 
   tokenRecord = record;
-  elements.loadSaved.hidden = !record;
   elements.passphraseConfirm.hidden = Boolean(record);
   updateTokenSaveState();
   if (!record) {
     savedToken = '';
+    elements.loadSaved.hidden = true;
     setTokenStatus('No saved token yet. Paste one to save it encrypted.', '');
     return;
   }
 
   const passphrase = elements.passphrase.value;
-  let key = await loadCachedAdminTokenKey(record.salt);
-  if (run !== tokenRun) return;
+  const libraryKey = options.getKey?.() ?? null;
 
-  if (!key && !passphrase) {
+  if (record.version === 2 && record.auto && libraryKey) {
+    try {
+      const value = await decryptAutoAdminToken(record, libraryKey);
+      if (run !== tokenRun) return;
+      savedToken = normalizeGitHubToken(value);
+      elements.loadSaved.hidden = true;
+      setTokenStatus('Saved token loaded.', 'ok');
+      return;
+    } catch {
+      if (run !== tokenRun) return;
+      savedToken = '';
+      if (!passphrase) {
+        elements.loadSaved.hidden = false;
+        setTokenStatus(
+          'The token could not be decrypted with this library key. Enter the admin passphrase.',
+          '',
+        );
+        return;
+      }
+    }
+  }
+
+  elements.loadSaved.hidden = false;
+  if (!passphrase) {
     setTokenStatus('The saved token is protected. Enter the admin passphrase.', '');
     return;
   }
 
   try {
-    let value;
-    if (key) {
-      value = await decryptAdminTokenRecord(record, key);
-    } else {
-      const read = await readAdminTokenRecord(record, passphrase);
-      key = read.key;
-      value = read.token;
-    }
+    const read = await readAdminTokenRecord(record, passphrase);
     if (run !== tokenRun) return;
-
-    savedToken = normalizeGitHubToken(value);
-    if (elements.remember.checked) await saveCachedAdminTokenKey(key, record.salt);
-    if (run !== tokenRun) return;
+    savedToken = normalizeGitHubToken(read.token);
     setTokenStatus('Saved token loaded.', 'ok');
   } catch {
     if (run !== tokenRun) return;
     savedToken = '';
-    await clearCachedAdminTokenKey();
-    if (run !== tokenRun) return;
     setTokenStatus('Wrong admin passphrase or the saved token is damaged.', 'error');
   }
 }
@@ -427,6 +432,12 @@ async function saveAdminToken() {
     return;
   }
 
+  const libraryKey = options.getKey?.() ?? null;
+  if (!libraryKey) {
+    setTokenStatus('Unlock the library before saving the token.', 'error');
+    return;
+  }
+
   if (tokenRecord && isAdminTokenRecord(tokenRecord)) {
     try {
       await readAdminTokenRecord(tokenRecord, passphrase);
@@ -448,7 +459,7 @@ async function saveAdminToken() {
     const api = createGitHubImportClient({ token: typed });
     await api.verify();
 
-    const { record, key } = await createAdminTokenRecord({ token: typed, passphrase });
+    const { record } = await createAdminTokenRecord({ token: typed, passphrase, libraryKey });
     const base64 = toBase64(textBytes(JSON.stringify(record, null, 2)));
     await api.commitFile(ADMIN_TOKEN_PATH, base64, 'Store encrypted import token');
 
@@ -458,9 +469,7 @@ async function saveAdminToken() {
     elements.passphrase.value = '';
     elements.passphraseConfirm.value = '';
     elements.passphraseConfirm.hidden = true;
-    elements.loadSaved.hidden = false;
-    if (elements.remember.checked) await saveCachedAdminTokenKey(key, record.salt);
-    else await clearCachedAdminTokenKey();
+    elements.loadSaved.hidden = true;
 
     setTokenStatus('Token saved to the repository.', 'ok');
   } catch (error) {
@@ -474,14 +483,13 @@ async function saveAdminToken() {
 async function forgetSavedToken() {
   tokenRun += 1;
   savedToken = '';
-  tokenRecord = null;
   token = '';
-  await clearCachedAdminTokenKey();
   elements.token.value = '';
   elements.passphrase.value = '';
   elements.passphraseConfirm.value = '';
-  elements.passphraseConfirm.hidden = false;
-  setTokenStatus('Saved token forgotten on this browser. The encrypted copy stays in the repository.', '');
+  elements.passphraseConfirm.hidden = Boolean(tokenRecord);
+  elements.loadSaved.hidden = false;
+  setTokenStatus('Token unloaded from this tab. The encrypted copy stays in the repository.', '');
   updateTokenSaveState();
 }
 
@@ -841,7 +849,6 @@ function ensureDialog() {
     tokenStatus: root.querySelector('#importTokenStatus'),
     passphrase: root.querySelector('#importPassphrase'),
     passphraseConfirm: root.querySelector('#importPassphraseConfirm'),
-    remember: root.querySelector('#importRemember'),
     loadSaved: root.querySelector('#btnImportTokenLoad'),
     saveToken: root.querySelector('#btnImportTokenSave'),
     forgetToken: root.querySelector('#btnImportTokenForget'),
@@ -994,7 +1001,7 @@ function buildPassphraseRow() {
   forget.id = 'btnImportTokenForget';
   forget.type = 'button';
   forget.className = 'import-button';
-  forget.textContent = 'Forget saved token';
+  forget.textContent = 'Unload token';
 
   const confirmLine = document.createElement('div');
   confirmLine.className = 'import-line';
@@ -1008,25 +1015,12 @@ function buildPassphraseRow() {
   confirm.placeholder = 'Repeat the admin passphrase';
   confirmLine.append(confirm);
 
-  const rememberLabel = document.createElement('label');
-  rememberLabel.className = 'import-remember';
-
-  const remember = document.createElement('input');
-  remember.id = 'importRemember';
-  remember.type = 'checkbox';
-  remember.checked = true;
-
-  const rememberText = document.createElement('span');
-  rememberText.textContent = 'Remember on this browser';
-
-  rememberLabel.append(remember, rememberText);
-
   const hint = document.createElement('p');
   hint.className = 'import-meta';
-  hint.textContent = 'The saved token is encrypted with this passphrase. The passphrase itself is never stored.';
+  hint.textContent = 'The token loads automatically for library users. The passphrase is only needed to download the encrypted copy or replace the token.';
 
   line.append(input, load, save, forget);
-  row.append(label, line, confirmLine, rememberLabel, hint);
+  row.append(label, line, confirmLine, hint);
   return row;
 }
 
