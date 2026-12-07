@@ -1,4 +1,4 @@
-{
+﻿{
   "elements": [
     {
       "id": "wandtrapezblech",
@@ -9,6 +9,17 @@
       "effectiveWidth": 1.035,
       "overlap": 0.0489,
       "color": "#c7d0da"
+    },
+    {
+      "id": "trapezblech",
+      "name": "Trapezblech Dach",
+      "obj": "library/elements/trapezblech.obj",
+      "width": 1.0836,
+      "height": 1,
+      "effectiveWidth": 1.035,
+      "overlap": 0.0486,
+      "color": "#c7d0da",
+      "placement": "roof"
     }
   ]
 }

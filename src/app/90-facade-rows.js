@@ -258,6 +258,44 @@ function pickFacadePoint(clientX, clientY) {
   return hitFrom(elementPickTargets());
 }
 
+function pickFacadeRoofPoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const targets = [...new Set([
+    ...(state.facadePurlinTargets || []),
+    ...(state.facadeTargets || []),
+  ])]
+    .filter((element) => element?.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects(targets, true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (element && state.facadeConcreteTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (normal.y < 0.2) continue;
+    if (normal.dot(camera.position.clone().sub(rawHit.point)) < 0) normal.negate();
+
+    return { point: resolved.point.clone(), normal, element, kind: 'surface', hit: resolved };
+  }
+
+  return null;
+}
+
 function findFacadeConcreteY(point) {
   const targets = state.facadeConcreteTargets || [];
   if (!targets.length) return state.groundY;
@@ -994,6 +1032,16 @@ function clearFacadeMarker() {
 
 function updateFacadeHud() {
   if (!dom.facadeHudText || !dom.facadeHudMeta) return;
+
+  if (state.facadeRoofMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeRoofHintSecond')
+      : t('facadeRoofHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeRoofHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   dom.facadeHudText.textContent = state.facadeStage === 'second'
     ? t('facadeHintSecond')
     : t('facadeHintFirst');
@@ -1078,7 +1126,11 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     const name = document.createElement('span');
     name.className = 'facade-elements-group-name';
-    name.textContent = `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+    const rowParamsForName = state.facadeRows[rowIndex]?.params || {};
+    const rowElement = state.facadeElements.find((element) => element.id === rowParamsForName.elementId);
+    name.textContent = rowParamsForName.kind === 'roof'
+      ? (rowElement?.name || t('facadeRoofGroup'))
+      : `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
 
     const count = document.createElement('span');
     count.className = 'facade-elements-group-count';
