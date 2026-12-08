@@ -6495,21 +6495,72 @@ function buildFacadeBottomProfile(origin, axisX, length, offset) {
     samples[index].y = samples[index - 1].y;
   }
 
-  const kept = [samples[0]];
-  for (let index = 1; index < samples.length; index += 1) {
-    const previous = kept[kept.length - 1];
+  const stepped = [];
+  for (let index = 0; index < samples.length; index += 1) {
     const sample = samples[index];
+    if (index > 0) {
+      const previous = samples[index - 1];
+      const dt = sample.t - previous.t;
+      const dy = sample.y - previous.y;
+      if (Math.abs(dy) > 0.1 && dt <= 1) {
+        const stepT = refineFacadeCurbStep(
+          origin, axisX, sampleY, previous.t, sample.t, previous.y, sample.y, offset,
+        );
+        if (stepped.length && Math.abs(stepped[stepped.length - 1].t - previous.t) < 1e-9) {
+          stepped.pop();
+        }
+        stepped.push({ t: Math.max(previous.t, stepT - 0.001), y: previous.y });
+        stepped.push({ t: Math.min(sample.t, stepT + 0.001), y: sample.y });
+        continue;
+      }
+    }
+    stepped.push(sample);
+  }
+
+  const kept = [stepped[0]];
+  for (let index = 1; index < stepped.length; index += 1) {
+    const previous = kept[kept.length - 1];
+    const sample = stepped[index];
     if (Math.abs(sample.y - previous.y) <= 0.005) continue;
-    const before = samples[index - 1];
+    const before = stepped[index - 1];
     if (before.t > previous.t + 1e-6) kept.push(before);
     kept.push(sample);
   }
 
-  const last = samples[samples.length - 1];
+  const last = stepped[stepped.length - 1];
   if (last.t > kept[kept.length - 1].t + 1e-6) kept.push(last);
   else kept[kept.length - 1] = last;
 
   return kept.length >= 2 ? kept : null;
+}
+
+function refineFacadeCurbStep(
+  origin, axisX, sampleY, tBefore, tAfter, yBefore, yAfter, offset,
+) {
+  if (!(tAfter > tBefore + 1e-6)) return (tBefore + tAfter) / 2;
+
+  let low = tBefore;
+  let high = tAfter;
+  const point = new THREE.Vector3();
+
+  for (let iteration = 0; iteration < 12; iteration += 1) {
+    const middle = (low + high) / 2;
+    point.set(
+      origin.x + axisX.x * middle,
+      sampleY,
+      origin.z + axisX.z * middle,
+    );
+    const hit = facadeConcreteHitY(point, true);
+    if (hit === null) {
+      high = middle;
+      continue;
+    }
+    const y = hit + offset;
+    if (Math.abs(y - yBefore) <= Math.abs(y - yAfter)) low = middle;
+    else high = middle;
+  }
+
+  return (low + high) / 2;
 }
 
 function facadeBottomAt(profile, t, fallback) {

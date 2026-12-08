@@ -1091,6 +1091,7 @@ test('wall sheet bottom follows a stepped curb', async ({ page }) => {
     sheet.leftOffset + sheet.width,
   ]);
   expect(boundaries.some((value) => Math.abs(value - stepT) < 0.02)).toBe(true);
+  expect(boundaries.some((value) => Math.abs(value - 4.8) < 0.02)).toBe(true);
 
   const profileLast = result.profile[result.profile.length - 1];
   expect(profileLast.y).toBeGreaterThan(0.9);
