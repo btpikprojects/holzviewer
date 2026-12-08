@@ -298,3 +298,22 @@ test('shows a validation error for a corrupted facade payload', async ({ page })
   await expect(page.locator('#facadeSaveOverlay')).toBeVisible();
   expect(github.count('POST', '/git/blobs')).toBe(0);
 });
+
+test('Delete does not remove a sheet while the save dialog is open', async ({ page }) => {
+  await prepareFacadeSave(page);
+
+  await page.locator('.facade-elements-group-head').first().click();
+  await expect(page.locator('.facade-sheet-row').first()).toBeVisible();
+  await page.locator('.facade-sheet-item').first().click();
+  const before = await page.evaluate(() => globalThis.__holzDebug.state.facadeSheets.length);
+
+  await page.locator('#btnFacadeSave').click();
+  await expect(page.locator('#facadeSaveOverlay')).toBeVisible();
+  await page.locator('#btnFacadeSaveSubmit').focus();
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(200);
+
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeSheets.length)).toBe(before);
+  await page.locator('#btnFacadeSaveCancel').click();
+  await expect(page.locator('#facadeSaveOverlay')).toBeHidden();
+});

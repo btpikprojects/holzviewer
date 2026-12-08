@@ -1315,8 +1315,6 @@ function refreshFacadeSheets(openPanel = false) {
   renderFacadeSheetPanel(openPanel);
 }
 
-
-
 function facadeSheetIndex(row, sheet) {
   if (Number.isInteger(sheet?.index)) return sheet.index;
   const effective = Number(row?.params?.effectiveWidth) || 1;

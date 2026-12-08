@@ -529,7 +529,8 @@ window.addEventListener('keydown', (event) => {
   if ((event.key === 'Delete' || event.key === 'Backspace')
     && state.facadeSelected
     && !state.facadeOpen
-    && dom.facadeOffsetOverlay.hidden) {
+    && dom.facadeOffsetOverlay.hidden
+    && dom.facadeSaveOverlay.hidden) {
     event.preventDefault();
     deleteFacadeSheet(state.facadeSelected);
     return;
