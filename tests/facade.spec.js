@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(2);
+  await expect(page.locator('.facade-card')).toHaveCount(3);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -991,6 +991,121 @@ test('wall offset dialog is named for the curb', async ({ page }) => {
   await page.waitForTimeout(1200);
   await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
   await expect(page.locator('#facadeOffsetTitle')).toHaveText('Отступ от бордюра');
+});
+
+test('base profile repeats with a 210 mm overlap and sits on the curb', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Sockelprofil Giebelwand Standard' }).first().click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true, null, { timeout: 15000 });
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.facadeWallTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(wall.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    d.camera.position.set(centerX, 2.5, bounds.max.z + 15);
+    d.controls.target.set(centerX, 2.5, bounds.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 0.3, 2.5, bounds.max.z),
+      b: project(bounds.max.x - 0.3, 2.5, bounds.max.z),
+      wallZ: bounds.max.z,
+    };
+  });
+
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate((wallZ) => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const runEnd = new d.THREE.Vector3().fromArray(row.params.origin)
+      .addScaledVector(new d.THREE.Vector3().fromArray(row.params.axisX), row.params.length);
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: Math.round(sheet.leftOffset * 1000) / 1000,
+          length: Math.round(sheet.length * 1000) / 1000,
+          bottomY: Math.round(sheet.bottomY * 1000) / 1000,
+          minZ: Math.round(box.min.z * 1000) / 1000,
+          maxZ: Math.round(box.max.z * 1000) / 1000,
+          minX: Math.round(box.min.x * 1000) / 1000,
+          maxX: Math.round(box.max.x * 1000) / 1000,
+          minY: Math.round(box.min.y * 1000) / 1000,
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    return {
+      kind: row.params.kind,
+      elementId: row.params.elementId,
+      pieceLength: row.params.width,
+      overlap: row.params.overlap,
+      runEndX: Math.round(runEnd.x * 1000) / 1000,
+      pieces,
+      wallZ: Math.round(wallZ * 1000) / 1000,
+    };
+  }, screen.wallZ);
+
+  expect(result.kind).toBe('base');
+  expect(result.elementId).toBe('sockelprofil-giebelwand-standard');
+  expect(result.pieceLength).toBeCloseTo(4.5, 2);
+  expect(result.overlap).toBeCloseTo(0.21, 2);
+  expect(result.pieces).toHaveLength(4);
+
+  expect(result.pieces[0].left).toBeCloseTo(0, 2);
+  expect(result.pieces[0].length).toBeCloseTo(4.5, 2);
+  expect(result.pieces[1].left).toBeCloseTo(4.29, 2);
+  expect(result.pieces[1].length).toBeCloseTo(0.51, 2);
+  expect(result.pieces[0].left + result.pieces[0].length - result.pieces[1].left).toBeCloseTo(0.21, 2);
+  expect(result.pieces[2].left).toBeCloseTo(4.8, 2);
+  expect(result.pieces[2].length).toBeCloseTo(4.5, 2);
+
+  expect(result.pieces[0].bottomY).toBeCloseTo(0.5, 2);
+  expect(result.pieces[2].bottomY).toBeCloseTo(1, 2);
+  expect(result.pieces[0].minY).toBeCloseTo(0.5, 2);
+  expect(result.pieces[2].minY).toBeCloseTo(1, 2);
+  expect(result.pieces[1].maxX).toBeCloseTo(0.1, 2);
+  expect(result.pieces[3].maxX).toBeCloseTo(result.runEndX, 2);
+
+  expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
+  expect(result.pieces[0].maxZ).toBeGreaterThan(result.wallZ + 0.05);
 });
 
 test('wall sheet bottom follows a stepped curb', async ({ page }) => {

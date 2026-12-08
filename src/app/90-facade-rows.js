@@ -1268,6 +1268,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeBaseMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeBaseHintSecond')
+      : t('facadeBaseHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeBaseHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   dom.facadeHudText.textContent = state.facadeStage === 'second'
     ? t('facadeHintSecond')
     : t('facadeHintFirst');
@@ -1364,8 +1373,8 @@ function renderFacadeSheetPanel(openPanel = false) {
     name.className = 'facade-elements-group-name';
     const rowParamsForName = state.facadeRows[rowIndex]?.params || {};
     const rowElement = state.facadeElements.find((element) => element.id === rowParamsForName.elementId);
-    name.textContent = rowParamsForName.kind === 'roof'
-      ? (rowElement?.name || t('facadeRoofGroup'))
+    name.textContent = rowParamsForName.kind === 'roof' || rowParamsForName.kind === 'base'
+      ? (rowElement?.name || t(rowParamsForName.kind === 'roof' ? 'facadeRoofGroup' : 'facadeBaseGroup'))
       : `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
 
     const count = document.createElement('span');
@@ -1449,7 +1458,8 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
-    settings.append(offsetRow, colorButton);
+    settings.append(colorButton);
+    if (rowParams.kind !== 'base') settings.prepend(offsetRow);
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 

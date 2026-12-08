@@ -201,3 +201,33 @@ test('keeps a wall row bottom profile', () => {
   });
   assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
 });
+
+test('creates a base profile payload with overlap and curb profile', () => {
+  const bottomProfile = [
+    { t: 0, y: 0.5 },
+    { t: 4.8, y: 0.5 },
+    { t: 4.801, y: 1 },
+    { t: 9.4, y: 1 },
+  ];
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'base',
+      elementId: 'sockelprofil-giebelwand-standard',
+      origin: [0, 0.5, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 4.5,
+      length: 9.4,
+      bottomY: 0.5,
+      overlap: 0.21,
+      color: '#383e42',
+      offset: 0,
+      bottomProfile,
+    }],
+  });
+  assert.equal(payload.rows[0].kind, 'base');
+  assert.equal(payload.rows[0].overlap, 0.21);
+  assert.equal(payload.rows[0].width, 4.5);
+  assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
+});

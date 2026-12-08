@@ -83,7 +83,8 @@ function normalizeRow(value, index) {
   }
 
   const isRoof = value.kind === 'roof';
-  if (value.kind != null && !isRoof) {
+  const isBase = value.kind === 'base';
+  if (value.kind != null && !isRoof && !isBase) {
     throw invalid(`Facade row ${index} has an unsupported kind.`);
   }
 
@@ -117,6 +118,23 @@ function normalizeRow(value, index) {
       throw invalid(`Facade row ${index} has no gable flag.`);
     }
     row.gable = value.gable;
+    return row;
+  }
+
+  if (isBase) {
+    row.kind = 'base';
+    const overlap = value.overlap == null
+      ? 0.21
+      : normalizeFinite(value.overlap, `row ${index} overlap`);
+    if (!(overlap > 0) || overlap >= row.width) {
+      throw invalid(`Facade row ${index} has an invalid profile overlap.`);
+    }
+    row.overlap = overlap;
+    if (value.height != null) {
+      row.height = normalizePositive(value.height, `row ${index} height`);
+    }
+    const bottomProfile = normalizeBottomProfile(value.bottomProfile, `row ${index} bottomProfile`);
+    if (bottomProfile) row.bottomProfile = bottomProfile;
     return row;
   }
 

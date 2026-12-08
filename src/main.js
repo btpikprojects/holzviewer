@@ -7363,6 +7363,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeBaseMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeBaseHintSecond')
+      : t('facadeBaseHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeBaseHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   dom.facadeHudText.textContent = state.facadeStage === 'second'
     ? t('facadeHintSecond')
     : t('facadeHintFirst');
@@ -7459,8 +7468,8 @@ function renderFacadeSheetPanel(openPanel = false) {
     name.className = 'facade-elements-group-name';
     const rowParamsForName = state.facadeRows[rowIndex]?.params || {};
     const rowElement = state.facadeElements.find((element) => element.id === rowParamsForName.elementId);
-    name.textContent = rowParamsForName.kind === 'roof'
-      ? (rowElement?.name || t('facadeRoofGroup'))
+    name.textContent = rowParamsForName.kind === 'roof' || rowParamsForName.kind === 'base'
+      ? (rowElement?.name || t(rowParamsForName.kind === 'roof' ? 'facadeRoofGroup' : 'facadeBaseGroup'))
       : `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
 
     const count = document.createElement('span');
@@ -7544,7 +7553,8 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
-    settings.append(offsetRow, colorButton);
+    settings.append(colorButton);
+    if (rowParams.kind !== 'base') settings.prepend(offsetRow);
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 
@@ -8341,10 +8351,135 @@ function buildFacadeRow(params) {
 }
 
 /**
- * Lays one sheet per width column and stretches it from the eave to the ridge
- * or rear wall. Only the last column is clipped, so the corrugation keeps its
- * size and the slope has no one-metre row seams.
+ * Lays 4.5 m base profiles along the curb, flush to the wood. Neighbouring
+ * pieces overlap by 210 mm and the last piece is cut at the run end.
  */
+function buildFacadeBase(params) {
+  const info = state.facadeGeometries?.[params.elementId] || null;
+  const base = info?.geometry || state.facadeGeometry;
+  if (!base) return null;
+
+  const origin = new THREE.Vector3().fromArray(params.origin);
+  const axisX = new THREE.Vector3().fromArray(params.axisX).normalize();
+  const axisY = new THREE.Vector3().fromArray(params.axisY).normalize();
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ).normalize();
+  const pieceLength = Number(params.width) || info?.base?.width || state.facadeBase?.width || 4.5;
+  const pieceHeight = Number(params.height) || info?.base?.height || state.facadeBase?.height || 0.135;
+  const configuredOverlap = Number.isFinite(Number(params.overlap))
+    ? Number(params.overlap)
+    : (Number(info?.overlap) || 0.21);
+  const overlap = THREE.MathUtils.clamp(configuredOverlap, 0, pieceLength * 0.5);
+  const step = Math.max(0.05, pieceLength - overlap);
+  const rowLength = Number.isFinite(params.length) ? params.length : 0;
+  if (rowLength < 0.05) return null;
+
+  let bottomProfile = Array.isArray(params.bottomProfile) && params.bottomProfile.length >= 2
+    ? params.bottomProfile
+    : null;
+  if (!bottomProfile) {
+    bottomProfile = buildFacadeBottomProfile(origin, axisX, rowLength, params.offset || 0);
+    if (bottomProfile?.length) params.bottomProfile = bottomProfile;
+  }
+  const rowBottomY = bottomProfile?.length
+    ? Math.min(...bottomProfile.map((point) => point.y))
+    : params.bottomY;
+  params.bottomY = rowBottomY;
+  const segments = facadeBottomSegments(bottomProfile, 0, rowLength, rowBottomY);
+  if (!segments.length) return null;
+
+  const material = info?.material
+    ? info.material.clone()
+    : (state.facadeMaterial
+      ? state.facadeMaterial.clone()
+      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+  material.color.set(params.color || state.facadeColor);
+
+  const group = new THREE.Group();
+  group.name = 'Facade base';
+  group.userData.rowMaterial = material;
+  const basis = new THREE.Matrix4().makeBasis(axisX, axisY, axisZ);
+  let pieceIndex = 0;
+
+  for (const segment of segments) {
+    let cursor = segment.start;
+    const segmentSpan = Math.max(segment.end - segment.start, 1e-6);
+    const levelAt = (t) => segment.yStart
+      + (segment.yEnd - segment.yStart)
+        * THREE.MathUtils.clamp((t - segment.start) / segmentSpan, 0, 1);
+    while (cursor + 0.05 < segment.end) {
+      const visible = Math.min(pieceLength, segment.end - cursor);
+      if (visible < 0.05) break;
+
+      const baseY = levelAt(cursor);
+      const endY = levelAt(cursor + visible);
+      const rise = endY - baseY;
+
+      // The profile is a straight extrusion, so its end can be cut by moving
+      // the outer ring of vertices. Rotating 180 degrees keeps the winding and
+      // puts the mounting face on local Z=0, flush with the wood.
+      const geometry = base.clone();
+      geometry.rotateY(Math.PI);
+      geometry.computeBoundingBox();
+      geometry.translate(
+        -geometry.boundingBox.min.x,
+        0,
+        -geometry.boundingBox.min.z,
+      );
+
+      const position = geometry.attributes.position;
+      for (let vertex = 0; vertex < position.count; vertex += 1) {
+        position.setX(vertex, Math.min(position.getX(vertex), visible));
+      }
+      if (Math.abs(rise) > 1e-6) {
+        for (let vertex = 0; vertex < position.count; vertex += 1) {
+          const share = position.getX(vertex) / visible;
+          position.setY(vertex, position.getY(vertex) + rise * share);
+        }
+        geometry.computeVertexNormals();
+      }
+      position.needsUpdate = true;
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(origin).addScaledVector(axisX, cursor);
+      mesh.position.y = baseY;
+      mesh.quaternion.setFromRotationMatrix(basis);
+
+      const sheetData = {
+        mesh: null,
+        index: pieceIndex,
+        length: visible,
+        bottomY: Math.min(baseY, endY),
+        origin: origin.clone(),
+        axisX: axisX.clone(),
+        leftOffset: cursor,
+        width: visible,
+        visibleWidth: visible,
+        visibleTop: baseY + pieceHeight + Math.max(0, rise),
+        topLeft: baseY + pieceHeight,
+        topRight: endY + pieceHeight,
+      };
+      mesh.userData.facadeSheet = sheetData;
+      sheetData.mesh = mesh;
+      group.add(mesh);
+      pieceIndex += 1;
+      cursor += step;
+    }
+  }
+
+  if (!group.children.length) {
+    group.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+    });
+    group.userData.rowMaterial?.dispose?.();
+    return null;
+  }
+
+  facadeGroup.add(group);
+  return group;
+}
+
 function buildFacadeRoof(params) {
   const info = state.facadeGeometries?.[params.elementId] || null;
   const base = info?.geometry || state.facadeGeometry;
@@ -8440,7 +8575,9 @@ function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   for (const params of paramsList || []) {
     const group = params.kind === 'roof'
       ? buildFacadeRoof(params)
-      : buildFacadeRow(params);
+      : params.kind === 'base'
+        ? buildFacadeBase(params)
+        : buildFacadeRow(params);
     if (group) state.facadeRows.push({ group, params });
   }
 
@@ -8723,6 +8860,7 @@ async function enterFacadeMode() {
   clearSelection();
 
   state.facadeRoofMode = state.facadeElement?.placement === 'roof';
+  state.facadeBaseMode = state.facadeElement?.placement === 'base';
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -8736,6 +8874,7 @@ function exitFacadeMode() {
   if (!state.facadeMode) return;
   state.facadeMode = false;
   state.facadeRoofMode = false;
+  state.facadeBaseMode = false;
   state.facadeStage = 'first';
   state.facadeStart = null;
   clearFacadeMarker();
@@ -8870,6 +9009,11 @@ function handleFacadeClick(clientX, clientY, options = {}) {
 
   if (!best) {
     toast(t('facadeBadRow'), 'info', 2600);
+    return;
+  }
+
+  if (state.facadeBaseMode) {
+    createFacadeBase(best);
     return;
   }
 
@@ -9815,6 +9959,66 @@ function createFacadeRoof(startHit, endHit) {
   });
 }
 
+function createFacadeBase(best) {
+  const normal = best.normal.clone();
+  if (normal.lengthSq() < 1e-8) return;
+  normal.normalize();
+
+  const startPoint = best.first.clone();
+  const secondPoint = best.second.clone();
+  const raw = best.raw.clone();
+  const length = best.length;
+  if (!(length >= 0.1)) return;
+
+  const axisZ = normal.clone();
+  const axisY = new THREE.Vector3(0, 1, 0).addScaledVector(axisZ, -axisZ.y);
+  if (axisY.lengthSq() < 1e-6) axisY.set(0, 1, 0);
+  axisY.normalize();
+  const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
+  const originPoint = axisX.dot(raw) >= 0 ? startPoint : secondPoint;
+
+  const concreteY = findFacadeConcreteY(startPoint);
+  const bottomProfile = buildFacadeBottomProfile(originPoint, axisX, length, 0);
+  const bottomY = bottomProfile?.length
+    ? Math.min(...bottomProfile.map((point) => point.y))
+    : concreteY;
+
+  const params = {
+    kind: 'base',
+    elementId: state.facadeElement?.id || 'sockelprofil-giebelwand-standard',
+    origin: new THREE.Vector3(originPoint.x, bottomY, originPoint.z).toArray(),
+    axisX: axisX.toArray(),
+    axisY: axisY.toArray(),
+    axisZ: axisZ.toArray(),
+    width: state.facadeElement?.width || state.facadeBase?.width || 4.5,
+    height: state.facadeElement?.height || state.facadeBase?.height || 0.135,
+    effectiveWidth: state.facadeElement?.effectiveWidth || 4.29,
+    overlap: state.facadeElement?.overlap || 0.21,
+    length,
+    bottomY,
+    offset: 0,
+    color: state.facadeColor,
+  };
+  if (bottomProfile?.length) params.bottomProfile = bottomProfile;
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeBase(params);
+    if (group) {
+      placed = group.children.length;
+      state.facadeRows.push({ group, params });
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    toast(t('facadeBasePlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
 function updateFacadeCursor(clientX, clientY) {
   if (!state.facadeMode) {
     hideRulerCursor();
@@ -10105,7 +10309,17 @@ function selectFacadeElement(element) {
     return;
   }
 
+  if (element.placement === 'base') {
+    closeFacadeOffset();
+    setFacadeOpen(false);
+    state.facadeRoofMode = false;
+    state.facadeBaseMode = true;
+    void enterFacadeMode();
+    return;
+  }
+
   state.facadeRoofMode = false;
+  state.facadeBaseMode = false;
   openFacadeOffset();
 }
 

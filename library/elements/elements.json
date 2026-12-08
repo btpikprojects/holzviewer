@@ -20,6 +20,17 @@
       "overlap": 0.0486,
       "color": "#c7d0da",
       "placement": "roof"
+    },
+    {
+      "id": "sockelprofil-giebelwand-standard",
+      "name": "Sockelprofil Giebelwand Standard",
+      "obj": "library/elements/sockelprofil-giebelwand-standard.obj",
+      "width": 4.5,
+      "height": 0.135,
+      "effectiveWidth": 4.29,
+      "overlap": 0.21,
+      "color": "#383e42",
+      "placement": "base"
     }
   ]
 }

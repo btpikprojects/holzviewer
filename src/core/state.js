@@ -76,6 +76,7 @@ export const state = {
   facadeStage: 'first',
   facadeStart: null,
   facadeRoofMode: false,
+  facadeBaseMode: false,
   facadeOffset: 0.07,
   facadeColor: '#c7d0da',
   facadeColorTarget: null,
