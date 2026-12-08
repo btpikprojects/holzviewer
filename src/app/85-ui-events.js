@@ -526,6 +526,15 @@ window.addEventListener('keydown', (event) => {
   const target = event.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
 
+  if ((event.key === 'Delete' || event.key === 'Backspace')
+    && state.facadeSelected
+    && !state.facadeOpen
+    && dom.facadeOffsetOverlay.hidden) {
+    event.preventDefault();
+    deleteFacadeSheet(state.facadeSelected);
+    return;
+  }
+
   const code = event.code;
   if (code === 'KeyH') {
     setHideMode(!state.hideMode, true);

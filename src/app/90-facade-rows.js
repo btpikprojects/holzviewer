@@ -1098,6 +1098,16 @@ function setFacadePanelOpen(open) {
   dom.btnFacadePanelChip.setAttribute('aria-label', `${t('facadeElementsTitle')} В· ${count}`);
 }
 
+function facadeTrashIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NAMESPACE, 'use');
+  use.setAttribute('href', '#i-trash');
+  svg.append(use);
+  return svg;
+}
+
 function renderFacadeSheetPanel(openPanel = false) {
   dom.facadeGroups.replaceChildren();
   dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
@@ -1155,7 +1165,18 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
-    head.append(caret, dot, name, count);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'facade-group-delete';
+    remove.setAttribute('aria-label', `${t('facadeDeleteRow')}: ${name.textContent}`);
+    remove.append(facadeTrashIcon());
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      deleteFacadeRow(rowIndex);
+    });
+    remove.addEventListener('keydown', (event) => event.stopPropagation());
+
+    head.append(caret, dot, name, count, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -1164,6 +1185,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     };
     head.addEventListener('click', toggle);
     head.addEventListener('keydown', (event) => {
+      if (event.target !== head) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         toggle();
@@ -1228,6 +1250,9 @@ function renderFacadeSheetPanel(openPanel = false) {
     list.className = 'facade-sheet-list';
 
     for (const sheet of sheets) {
+      const sheetRow = document.createElement('div');
+      sheetRow.className = 'facade-sheet-row';
+
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
@@ -1243,7 +1268,19 @@ function renderFacadeSheetPanel(openPanel = false) {
 
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
-      list.append(item);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'facade-sheet-delete';
+      remove.setAttribute('aria-label', `${t('facadeDeleteSheet')}: ${sheet.name}`);
+      remove.append(facadeTrashIcon());
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteFacadeSheet(sheet);
+      });
+
+      sheetRow.append(item, remove);
+      list.append(sheetRow);
     }
 
     group.append(head, settings, list);
@@ -1279,3 +1316,78 @@ function refreshFacadeSheets(openPanel = false) {
 }
 
 
+
+function facadeSheetIndex(row, sheet) {
+  if (Number.isInteger(sheet?.index)) return sheet.index;
+  const effective = Number(row?.params?.effectiveWidth) || 1;
+  return Math.round((Number(sheet?.leftOffset) || 0) / effective);
+}
+
+function removeRowExpansion(rowIndex) {
+  const next = new Set();
+  for (const index of state.facadeExpandedRows) {
+    if (index === rowIndex) continue;
+    next.add(index > rowIndex ? index - 1 : index);
+  }
+  state.facadeExpandedRows = next;
+}
+
+function deleteFacadeRow(rowIndex, {
+  label = t('historyFacadeDeleteRow'),
+  message = t('facadeRowDeleted'),
+} = {}) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return;
+
+  recordHistoryAction(label, () => {
+    if (state.facadeColorOpen) setFacadeColorOpen(false);
+    removeRowExpansion(rowIndex);
+    const paramsList = state.facadeRows
+      .filter((_, index) => index !== rowIndex)
+      .map((item) => item.params);
+    const panelScroll = dom.facadeGroups.scrollTop;
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+
+  toast(message, 'info', 6500, { label: t('undo'), onClick: undoHistory });
+}
+
+function deleteFacadeSheet(sheet) {
+  if (!sheet) return;
+
+  const rowIndex = state.facadeRows.findIndex((row) => row === sheet.row);
+  if (rowIndex < 0) return;
+
+  const row = state.facadeRows[rowIndex];
+  const index = facadeSheetIndex(row, sheet);
+  if (!Number.isInteger(index) || index < 0) return;
+
+  const remaining = state.facadeSheets.filter(
+    (item) => item.row === row && item !== sheet,
+  ).length;
+
+  if (!remaining) {
+    deleteFacadeRow(rowIndex, {
+      label: t('historyFacadeDeleteSheet'),
+      message: t('facadeRowDeleted'),
+    });
+    return;
+  }
+
+  const skip = new Set(Array.isArray(row.params.skip) ? row.params.skip : []);
+  skip.add(index);
+
+  recordHistoryAction(t('historyFacadeDeleteSheet'), () => {
+    const paramsList = state.facadeRows.map((item, itemIndex) => (
+      itemIndex === rowIndex
+        ? { ...item.params, skip: [...skip].sort((a, b) => a - b) }
+        : item.params
+    ));
+    const panelScroll = dom.facadeGroups.scrollTop;
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+
+  toast(t('facadeSheetDeleted'), 'info', 6500, { label: t('undo'), onClick: undoHistory });
+}

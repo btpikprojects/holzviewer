@@ -729,6 +729,57 @@
     box-shadow: inset 2px 0 0 #ff9a3c;
   }
 
+  .facade-sheet-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .facade-sheet-row .facade-sheet-item {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .facade-group-delete,
+  .facade-sheet-delete {
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+    opacity: .55;
+    transition: color .15s, background .15s, opacity .15s;
+  }
+
+  .facade-group-delete {
+    width: 22px;
+    height: 22px;
+  }
+
+  .facade-sheet-delete {
+    width: 24px;
+    height: 24px;
+  }
+
+  .facade-group-delete svg,
+  .facade-sheet-delete svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .facade-group-delete:hover,
+  .facade-sheet-delete:hover,
+  .facade-sheet-row:hover .facade-sheet-delete {
+    background: rgba(255, 90, 90, .12);
+    color: #ff9b9b;
+    opacity: 1;
+  }
+
   .facade-sheet-name {
     min-width: 0;
     overflow: hidden;
