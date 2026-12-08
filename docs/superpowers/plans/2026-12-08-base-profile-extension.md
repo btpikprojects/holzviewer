@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-base-profile-extension-design.md`
 
+> **Amendment 2026-12-08:** Both ends use small orange arrows. Either end moves while the opposite stays fixed; the arrows remain available outside facade mode. Step snapping is non-blocking when dragging outward, so the front end can reach the outer beam and the start end can reach the rear curb edge.
+
 ## Global Constraints
 
 - Base pieces stay 4.5 m with a 210 mm overlap; the last piece is cut at the run end.
@@ -80,9 +82,7 @@ git commit -m "feat: seat base profiles 34 mm lower and default to RAL 7016"
 
 ---
 
-### Task 2: Base end handle and live drag
-
-**Files:**
+### Task 2: Base end handle and live drag**Files:**
 - Modify: `src/core/state.js` (`facadeBaseDrag`, `facadeBaseHandleRow`)
 - Modify: `src/app/00-core-scene.js` (new `facadeBaseHandleGroup`)
 - Modify: `src/app/91-facade-mode.js` (handle creation, `setFacadeBaseLength`, drag functions)

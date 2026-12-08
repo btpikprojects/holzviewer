@@ -1162,6 +1162,10 @@ async function placeBaseRowForDrag(page) {
   await page.mouse.click(screen.b.x, screen.b.y);
   await page.waitForTimeout(1000);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+  if (await page.locator('#facadeElementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseFacadeElements').click();
+    await page.waitForTimeout(200);
+  }
 }
 
 async function baseDragPoints(page, targetLength) {
@@ -1259,6 +1263,73 @@ test('base profile extension can be cancelled', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
     .toBeCloseTo(drag.length, 1);
+});
+
+test('base row handles work outside facade mode', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeMode)).toBe(false);
+  const drag = await baseDragPoints(page, 10.6);
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length);
+  expect(after).toBeGreaterThan(drag.length + 0.9);
+});
+
+test('base profile can be extended from the start', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.controls.enabled = true;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const axisZ = new d.THREE.Vector3().fromArray(row.params.axisZ).normalize();
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .sort((a, b) => a.userData.facadeSheet.leftOffset - b.userData.facadeSheet.leftOffset);
+    const first = pieces[0].userData.facadeSheet;
+    const start = origin.clone().addScaledVector(axisZ, 0.12);
+    start.y = first.bottomY + 0.06;
+    const end = start.clone().addScaledVector(axisX, -1.0);
+    const rowEnd = origin.clone().addScaledVector(axisX, row.params.length);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const p = point.clone().project(d.camera);
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      start: project(start),
+      end: project(end),
+      length: row.params.length,
+      rowEnd: rowEnd.toArray(),
+    };
+  });
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const end = origin.clone().addScaledVector(axisX, row.params.length);
+    return { length: row.params.length, end: end.toArray() };
+  });
+  expect(after.length).toBeGreaterThan(drag.length + 0.8);
+  expect(after.end[0]).toBeCloseTo(drag.rowEnd[0], 1);
+  expect(after.end[2]).toBeCloseTo(drag.rowEnd[2], 1);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
 });
 
 test('base row end snaps to a curb step', async ({ page }) => {

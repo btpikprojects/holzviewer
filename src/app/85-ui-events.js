@@ -252,7 +252,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
-  if (state.facadeMode && startFacadeBaseDrag(event.clientX, event.clientY)) {
+  if (startFacadeBaseDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
   }

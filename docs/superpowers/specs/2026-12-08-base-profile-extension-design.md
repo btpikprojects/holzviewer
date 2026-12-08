@@ -21,10 +21,29 @@ and the resulting length.
   screenshot. The user wants the row placed 34 mm lower than the current
   placement, which closes the gap visually.
 
+## Amendment — two-sided arrows, any-time access
+
+The first version put one handle on the row end and kept the start fixed. The
+user then asked for both ends to be adjustable at any time and for smaller
+arrow handles, because the front end stopped at the post instead of the outer
+beam and the rear end stopped short of the curb edge.
+
+- Both ends now have a small orange arrow. Dragging an arrow moves that end;
+  the opposite end stays fixed. The start drag moves the row origin and the
+  length together; the end drag only changes the length.
+- The arrows are visible whenever the base row is selected (placed or picked),
+  including outside facade mode. A hit within 18 screen pixels starts the drag.
+- Step snapping is non-blocking when dragging outward past a step. The front
+  end can therefore pass the curb step and reach the outer beam; dragging back
+  toward the step still snaps.
+- No automatic beam/curb-edge detection is done; the two arrows are the manual
+  way to reach the outer beam and the rear curb edge.
+
+
 ## Goals
 
-- Drag the end of a selected base row along its wall plane. The start stays fixed
-  at the rear curb edge; the minimum length is 0.5 m.
+- Drag either end of a selected base row along its wall plane. The opposite end
+  stays fixed; the minimum length is 0.5 m.
 - Rebuild the row live during the drag: 4.5 m pieces, 210 mm overlap, last piece
   cut, bottom profile resampled against the curb.
 - Soft-snap the dragged end to the nearest curb level step within 12 cm. On
@@ -44,17 +63,16 @@ and the resulting length.
 
 ## Non-goals
 
-- Automatically fitting the row to the whole curb. The user drives the end.
-- A second draggable handle on the start. The start must stay at the rear curb
-  edge.
+- Automatically detecting the outer beam or curb edge. The two arrows are the
+  manual way to reach them.
 - Changing the saved library data, wall rows or roof rows.
 - Flattening the profile's lip. The user explicitly chose the 34 mm lower
   placement instead.
 
 ## Approaches
 
-1. **Drag handle + Blender popover (chosen).** A small orange handle at the row
-   end; pointer drag along the wall plane; live rebuild; numeric panel after
+1. **Drag handles + Blender popover (chosen).** Small orange arrows at both row
+   ends; pointer drag along the wall plane; live rebuild; numeric panel after
    release. Direct manipulation plus exact numeric correction.
 2. **Numeric field only.** Rejected because the user asked to drag in 3D.
 3. **Click a new end point.** Rejected because it is not a drag and has no
@@ -66,14 +84,16 @@ and the resulting length.
 
 ### Handle and drag
 
-- The handle is a small orange sphere/ring at the end of the selected base row
-  (or the row just placed). It is rendered above the profile and added to the
-  facade interaction group.
-- On pointer down, raycast the handle before the camera orbit starts. A hit
-  enters base-drag mode and suppresses orbit and the normal facade click.
-- The drag ray is intersected with the row's wall plane. The hit is projected on
-  the row's `axisX`; the new length is clamped to at least 0.5 m. The start point
-  and `axisX` do not change.
+- Both ends of the selected base row have a small orange arrow (a cone about
+  50 mm wide and 140 mm long). The start arrow points outward along `-axisX`,
+  the end arrow along `+axisX`. They are rendered above the profile and are
+  visible whenever the base row is selected, including outside facade mode.
+- On pointer down, a handle within 18 screen pixels starts the drag before the
+  camera orbit and the normal facade click.
+- The drag ray is intersected with the row's wall plane and projected on the
+  row's `axisX`. Dragging an end moves that end; the opposite end stays fixed.
+  The start drag moves the row origin and length together; the end drag changes
+  only the length. The length is clamped to at least 0.5 m.
 - The row is rebuilt live with a throttled update (about 15–20 Hz or after a
   2 mm change). Only the base row group is replaced; roof/wall rows are not
   rebuilt.
@@ -82,10 +102,12 @@ and the resulting length.
 
 ### Bottom profile and snap
 
-- The bottom profile is resampled from the row origin over the new length plus a
-  small probe (about 0.5 m) so a step just beyond the current end is visible.
+- The bottom profile is resampled from the moving row origin over the new
+  length; a probe of about 0.5 m is used for end-step detection.
 - If a curb step lies within 12 cm of the proposed end, the end snaps to the
-  step's refined `t`. The segment split at the step remains vertical.
+  step's refined `t`, except when dragging outward past that step. This lets
+  the front end pass the curb step and reach the outer beam. The segment split
+  at the step remains vertical.
 - The profile stored on the row is the curb profile (without the seat offset).
   The builder applies `seatOffset` to each segment's level.
 
@@ -101,8 +123,8 @@ and the resulting length.
 
 ### Adjust panel
 
-- New floating panel `#facadeBaseAdjust`, bottom-left, compact dark Blender-like
-  styling. Fields: signed extension (mm, editable) and resulting length (mm).
+- New floating panel `#facadeBaseAdjust`, bottom centre above the facade HUD,
+  compact dark Blender-like styling. Fields: signed extension (mm, editable) and resulting length (mm).
 - Opening happens on pointer up after a drag. Editing the extension applies the
   new length live.
 - Enter or a click outside commits. Esc restores the pre-drag parameters.

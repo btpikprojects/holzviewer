@@ -5745,7 +5745,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
-  if (state.facadeMode && startFacadeBaseDrag(event.clientX, event.clientY)) {
+  if (startFacadeBaseDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
   }
@@ -7942,6 +7942,7 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
 }
 
 function clearFacadeSelection() {
+  hideFacadeBaseHandles();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
   clearFacadeSheetOutline();
@@ -8535,59 +8536,91 @@ function buildFacadeBase(params) {
   return group;
 }
 
-let facadeBaseHandle = null;
+let facadeBaseHandles = null;
 
-function ensureFacadeBaseHandle() {
-  if (facadeBaseHandle) return facadeBaseHandle;
+function ensureFacadeBaseHandles() {
+  if (facadeBaseHandles) return facadeBaseHandles;
   const material = new THREE.MeshBasicMaterial({
     color: 0xff9a2f,
     depthTest: false,
     transparent: true,
     opacity: 0.96,
   });
-  facadeBaseHandle = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), material);
-  facadeBaseHandle.renderOrder = 1005;
-  facadeBaseHandle.frustumCulled = false;
-  facadeBaseHandle.userData.facadeBaseHandle = true;
-  facadeBaseHandleGroup.add(facadeBaseHandle);
-  return facadeBaseHandle;
+  const makeArrow = () => {
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 12), material);
+    arrow.renderOrder = 1005;
+    arrow.frustumCulled = false;
+    arrow.userData.facadeBaseHandle = true;
+    facadeBaseHandleGroup.add(arrow);
+    return arrow;
+  };
+  facadeBaseHandles = { start: makeArrow(), end: makeArrow(), material };
+  return facadeBaseHandles;
 }
 
 function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
-  const handle = ensureFacadeBaseHandle();
+  const handles = ensureFacadeBaseHandles();
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!state.facadeMode || !row || row.params?.kind !== 'base') {
+  if (!row || row.params?.kind !== 'base') {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
     return false;
   }
 
   const pieces = row.group.children
-    .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+    .sort((a, b) => a.userData.facadeSheet.leftOffset - b.userData.facadeSheet.leftOffset);
   if (!pieces.length) {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
     return false;
   }
 
-  const last = pieces.reduce((best, child) => (
-    !best || child.userData.facadeSheet.leftOffset > best.userData.facadeSheet.leftOffset
-      ? child
-      : best
-  ), null);
-  const sheet = last.userData.facadeSheet;
+  const first = pieces[0].userData.facadeSheet;
+  const last = pieces[pieces.length - 1].userData.facadeSheet;
   const origin = new THREE.Vector3().fromArray(row.params.origin);
   const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
   const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
-  handle.position.copy(origin)
-    .addScaledVector(axisX, sheet.leftOffset + sheet.length)
+  const up = new THREE.Vector3(0, 1, 0);
+
+  handles.start.position.copy(origin).addScaledVector(axisZ, 0.12);
+  handles.start.position.y = first.bottomY + 0.06;
+  handles.start.quaternion.setFromUnitVectors(up, axisX.clone().negate());
+
+  handles.end.position.copy(origin)
+    .addScaledVector(axisX, last.leftOffset + last.length)
     .addScaledVector(axisZ, 0.12);
-  handle.position.y = sheet.bottomY + 0.06;
-  handle.userData.facadeBaseHandle = { rowIndex: index };
+  handles.end.position.y = last.bottomY + 0.06;
+  handles.end.quaternion.setFromUnitVectors(up, axisX);
+
+  handles.start.userData.facadeBaseHandle = { rowIndex: index, side: 'start' };
+  handles.end.userData.facadeBaseHandle = { rowIndex: index, side: 'end' };
   state.facadeBaseHandleRow = index;
   facadeBaseHandleGroup.visible = true;
   return true;
+}
+
+function hideFacadeBaseHandles() {
+  facadeBaseHandleGroup.visible = false;
+  state.facadeBaseHandleRow = null;
+}
+
+function pickFacadeBaseHandle(clientX, clientY) {
+  if (!facadeBaseHandleGroup.visible || !facadeBaseHandles) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  let best = null;
+  for (const side of ['start', 'end']) {
+    const handle = facadeBaseHandles[side];
+    const point = handle.position.clone().project(camera);
+    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const distance = Math.hypot(clientX - x, clientY - y);
+    if (distance > 18) continue;
+    if (!best || distance < best.distance) best = { side, distance };
+  }
+  return best;
 }
 
 function cloneFacadeParams(params) {
@@ -8629,42 +8662,45 @@ function replaceFacadeBaseRow(rowIndex, params) {
   return group;
 }
 
-function setFacadeBaseLength(rowIndex, length, { profile = null } = {}) {
+function setFacadeBaseLength(rowIndex, length, { profile = null, origin = null } = {}) {
   const row = state.facadeRows[rowIndex];
   if (!row || row.params?.kind !== 'base') return null;
   const nextLength = THREE.MathUtils.clamp(Number(length) || 0, 0.5, 200);
   const params = cloneFacadeParams(row.params);
   params.length = nextLength;
-  const origin = new THREE.Vector3().fromArray(params.origin);
+  const nextOrigin = origin
+    ? (origin.isVector3 ? origin.clone() : new THREE.Vector3().fromArray(origin))
+    : new THREE.Vector3().fromArray(params.origin);
+  params.origin = nextOrigin.toArray();
   const axisX = new THREE.Vector3().fromArray(params.axisX).normalize();
-  const sampled = profile || buildFacadeBottomProfile(origin, axisX, nextLength, 0);
+  const sampled = profile || buildFacadeBottomProfile(nextOrigin, axisX, nextLength, 0);
   if (sampled?.length) params.bottomProfile = trimFacadeBaseProfile(sampled, nextLength);
   else delete params.bottomProfile;
   return replaceFacadeBaseRow(rowIndex, params);
 }
 
 function startFacadeBaseDrag(clientX, clientY) {
-  if (!state.facadeMode || !facadeBaseHandleGroup.visible) return false;
-  const handle = ensureFacadeBaseHandle();
-  const ray = facadePointerRay(clientX, clientY);
-  facadeRaycaster.set(ray.origin, ray.direction);
-  facadeRaycaster.near = 0;
-  facadeRaycaster.far = 1e6;
-  const hits = facadeRaycaster.intersectObject(handle, false);
-  if (!hits.length) return false;
-
+  const hit = pickFacadeBaseHandle(clientX, clientY);
+  if (!hit) return false;
   const rowIndex = state.facadeBaseHandleRow;
   const row = state.facadeRows[rowIndex];
   if (!row || row.params?.kind !== 'base') return false;
   const origin = new THREE.Vector3().fromArray(row.params.origin);
   const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
+  const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
   const probeLength = Math.max(row.params.length + 5, 15);
   state.facadeBaseDrag = {
     rowIndex,
+    side: hit.side,
     beforeParams: cloneFacadeParams(row.params),
     startLength: row.params.length,
     length: row.params.length,
-    profile: buildFacadeBottomProfile(origin, axisX, probeLength, 0),
+    referenceOrigin: origin.toArray(),
+    referenceAxisX: axisX.toArray(),
+    referenceAxisZ: axisZ.toArray(),
+    profile: hit.side === 'end'
+      ? buildFacadeBottomProfile(origin, axisX, probeLength, 0)
+      : null,
     lastUpdate: 0,
   };
   return true;
@@ -8676,24 +8712,42 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.kind !== 'base') return;
 
-  const origin = new THREE.Vector3().fromArray(row.params.origin);
-  const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
-  const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, origin);
+  const referenceOrigin = new THREE.Vector3().fromArray(drag.referenceOrigin);
+  const axisX = new THREE.Vector3().fromArray(drag.referenceAxisX);
+  const axisZ = new THREE.Vector3().fromArray(drag.referenceAxisZ);
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
   const ray = facadePointerRay(clientX, clientY);
   const point = ray.intersectPlane(plane, new THREE.Vector3());
   if (!point) return;
 
-  let nextLength = THREE.MathUtils.clamp(point.sub(origin).dot(axisX), 0.5, 200);
-  const step = nearestFacadeBaseStep(drag.profile, nextLength, 0.12);
-  if (step !== null) nextLength = step;
+  const rawT = point.clone().sub(referenceOrigin).dot(axisX);
+  let nextLength = drag.length;
+  let nextOrigin = null;
+
+  if (drag.side === 'end') {
+    let endT = THREE.MathUtils.clamp(rawT, 0.5, 200);
+    const step = nearestFacadeBaseStep(drag.profile, endT, 0.12);
+    if (step !== null) {
+      const crossingOut = drag.length <= step && endT > step;
+      if (!crossingOut) endT = step;
+    }
+    nextLength = endT;
+  } else {
+    const startT = THREE.MathUtils.clamp(rawT, drag.startLength - 200, drag.startLength - 0.5);
+    nextOrigin = referenceOrigin.clone().addScaledVector(axisX, startT);
+    nextLength = drag.startLength - startT;
+  }
 
   const now = performance.now();
   if (!force && now - drag.lastUpdate < 40) return;
-  if (Math.abs(nextLength - drag.length) < 0.002) return;
+  if (Math.abs(nextLength - drag.length) < 0.002 && !nextOrigin) return;
   drag.lastUpdate = now;
   drag.length = nextLength;
-  setFacadeBaseLength(drag.rowIndex, nextLength, { profile: drag.profile });
+  if (drag.side === 'start') {
+    setFacadeBaseLength(drag.rowIndex, nextLength, { origin: nextOrigin });
+  } else {
+    setFacadeBaseLength(drag.rowIndex, nextLength, { profile: drag.profile });
+  }
 }
 
 function finishFacadeBaseDrag() {
@@ -9198,8 +9252,6 @@ function exitFacadeMode() {
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
   state.facadeBaseDrag = null;
-  state.facadeBaseHandleRow = null;
-  updateFacadeBaseHandle();
   state.facadeStage = 'first';
   state.facadeStart = null;
   clearFacadeMarker();
