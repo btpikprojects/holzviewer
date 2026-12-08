@@ -165,3 +165,27 @@ test('rejects an unsupported schema', () => {
     (error) => error.code === 'FACADE_UNSUPPORTED',
   );
 });
+
+test('keeps sorted, unique skipped sheet indices', () => {
+  const payload = createFacadePayload({
+    rows: [{ ...wall, skip: [3, 1, 3] }],
+  });
+  assert.deepEqual(payload.rows[0].skip, [1, 3]);
+});
+
+test('rejects invalid skipped sheet indices', () => {
+  for (const skip of [[-1], [1.5], ['x'], '1']) {
+    const broken = clone(wall);
+    broken.skip = skip;
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+    );
+  }
+});
+
+test('accepts old payloads without skip', () => {
+  const payload = normalizeFacadePayload({ schema: 1, rows: [wall, roof] });
+  assert.equal('skip' in payload.rows[0], false);
+  assert.equal('skip' in payload.rows[1], false);
+});

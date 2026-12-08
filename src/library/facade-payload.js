@@ -105,6 +105,9 @@ function normalizeRow(value, index) {
     offset: normalizeOffset(value.offset),
   };
 
+  const skip = normalizeSkip(value.skip, `row ${index} skip`);
+  if (skip.length) row.skip = skip;
+
   if (isRoof) {
     row.kind = 'roof';
     row.sheetWidth = normalizePositive(value.sheetWidth, `row ${index} sheetWidth`);
@@ -135,6 +138,24 @@ function normalizeVector(value, label) {
     throw invalid(`Facade ${label} must have three coordinates.`);
   }
   return value.map((entry) => normalizeFinite(entry, `${label} component`));
+}
+
+function normalizeSkip(value, label) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw invalid(`Facade ${label} must be an array.`);
+  }
+
+  const indexes = new Set();
+  for (const entry of value) {
+    const index = Number(entry);
+    if (!Number.isInteger(index) || index < 0) {
+      throw invalid(`Facade ${label} must contain non-negative integers.`);
+    }
+    indexes.add(index);
+  }
+
+  return [...indexes].sort((a, b) => a - b);
 }
 
 function normalizeFinite(value, label) {
