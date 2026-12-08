@@ -5,6 +5,7 @@ export const MAX_FACADE_BYTES = 300_000;
 const DEFAULT_COLOR = '#c7d0da';
 const DEFAULT_OFFSET = 0.07;
 const MAX_OFFSET = 2;
+const MIN_SIZE = 0.05;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 
 export class FacadePayloadError extends Error {
@@ -97,8 +98,8 @@ function normalizeRow(value, index) {
     axisX: normalizeVector(value.axisX, `row ${index} axisX`),
     axisY: normalizeVector(value.axisY, `row ${index} axisY`),
     axisZ: normalizeVector(value.axisZ, `row ${index} axisZ`),
-    width: normalizePositive(value.width, `row ${index} width`),
-    length: normalizePositive(value.length, `row ${index} length`),
+    width: normalizeSize(value.width, `row ${index} width`),
+    length: normalizeSize(value.length, `row ${index} length`),
     bottomY: normalizeFinite(value.bottomY, `row ${index} bottomY`),
     color: normalizeColor(value.color),
     offset: normalizeOffset(value.offset),
@@ -148,6 +149,14 @@ function normalizePositive(value, label) {
   const number = normalizeFinite(value, label);
   if (number <= 0) {
     throw invalid(`Facade ${label} must be positive.`);
+  }
+  return number;
+}
+
+function normalizeSize(value, label) {
+  const number = normalizeFinite(value, label);
+  if (number < MIN_SIZE) {
+    throw invalid(`Facade ${label} must be at least ${MIN_SIZE}.`);
   }
   return number;
 }

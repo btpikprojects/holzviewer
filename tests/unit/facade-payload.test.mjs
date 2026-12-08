@@ -114,6 +114,15 @@ test('rejects a row without an element id', () => {
   );
 });
 
+test('rejects a row narrower than the minimum facade width', () => {
+  const broken = clone(wall);
+  broken.width = 0.01;
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
 test('rejects a wall row without required wall fields', () => {
   for (const field of ['bottomY', 'count', 'effectiveWidth']) {
     const broken = clone(wall);
