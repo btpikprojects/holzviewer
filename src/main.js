@@ -2040,6 +2040,11 @@ function applyLanguage() {
   dom.facadeElementsEyebrow.textContent = t('facadeElementsEyebrow');
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
   dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
+  dom.btnFacadeSaveLabel.textContent = t('facadeSaveButton');
+  dom.btnFacadeSave.title = t('facadeSaveButton');
+  dom.btnFacadeSave.setAttribute('aria-label', t('facadeSaveButton'));
+  dom.facadeSaveNameLabel.textContent = t('facadeSaveNameLabel');
+  dom.btnFacadeSaveCancel.textContent = t('facadeOffsetCancel');
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');
   dom.facadeColorTitle.textContent = t('facadeColorTitle');
   dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
@@ -5161,6 +5166,7 @@ async function loadObjModel(objFile, files) {
     if (warnings.length) {
       toast(warnings.join(' '), 'warn', 7800);
     }
+    return true;
   } catch (error) {
     console.error(error);
     hideLoader();
@@ -5170,6 +5176,7 @@ async function loadObjModel(objFile, files) {
       'error',
       8000,
     );
+    return false;
   } finally {
     state.loading = false;
   }
@@ -5263,6 +5270,7 @@ async function loadDaeModel(daeFile, files) {
       const tail = names.length > 3 ? ` и ещё ${names.length - 3}` : '';
       toast(`В наборе нет текстур: ${shown}${tail}. Откройте папку целиком или добавьте файлы.`, 'warn', 7800);
     }
+    return true;
   } catch (error) {
     console.error(error);
     hideLoader();
@@ -5272,6 +5280,7 @@ async function loadDaeModel(daeFile, files) {
       'error',
       8000,
     );
+    return false;
   } finally {
     state.loading = false;
   }
@@ -5344,7 +5353,7 @@ function mergeFileSets(baseFiles, extraFiles) {
   return Array.from(byName.values());
 }
 
-async function handleFiles(rawFiles) {
+async function handleFiles(rawFiles, context = {}) {
   if (state.loading) {
     toast('Подождите, предыдущая модель ещё открывается.', 'info', 3000);
     return;
@@ -5381,7 +5390,18 @@ async function handleFiles(rawFiles) {
     return;
   }
 
-  await loadModel(models[0], files);
+  const loaded = await loadModel(models[0], files);
+  if (!loaded) return;
+
+  state.libraryProject = context.libraryProject || null;
+  if (!context.facade) return;
+
+  try {
+    await restoreFacadeProject(context.facade);
+  } catch (error) {
+    console.warn('Could not restore the saved facade', error);
+    toast(t('facadeRestoreFailed'), 'warn', 4200);
+  }
 }
 
 function downloadPreview() {
@@ -7342,7 +7362,9 @@ function refreshFacadeSheets(openPanel = false) {
 }
 
 // ---- 91-facade-mode.js ----
-﻿function buildFacadeSheetOutline(sheet) {
+﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
+
+function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
@@ -7980,7 +8002,7 @@ function buildFacadeRoof(params) {
   return group;
 }
 
-function rebuildFacadeRows(paramsList) {
+function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   const expandedRows = new Set(state.facadeExpandedRows);
   clearFacadeRows();
   state.facadeExpandedRows = expandedRows;
@@ -7993,7 +8015,196 @@ function rebuildFacadeRows(paramsList) {
     if (group) state.facadeRows.push({ group, params });
   }
 
-  refreshFacadeSheets(state.facadeRows.length > 0);
+  refreshFacadeSheets(openPanel && state.facadeRows.length > 0);
+}
+
+function createFacadeSnapshot() {
+  if (!state.facadeRows.length) return null;
+  return createFacadePayload({
+    rows: state.facadeRows.map((row) => row.params),
+    color: state.facadeColor,
+    offset: state.facadeOffset,
+  });
+}
+
+async function restoreFacadeProject(facade) {
+  let payload = null;
+  try {
+    payload = normalizeFacadePayload(facade);
+  } catch (error) {
+    console.warn('Could not read the saved facade', error);
+    toast(t('facadeRestoreFailed'), 'warn', 4200);
+    return { rows: 0, sheets: 0, skipped: 0 };
+  }
+
+  await loadFacadeElements();
+  const elementsById = new Map((state.facadeElements || []).map((element) => [element.id, element]));
+  const loadedElements = new Set();
+  const validRows = [];
+  let skipped = 0;
+
+  for (const row of payload.rows) {
+    const element = elementsById.get(row.elementId);
+    if (!element) {
+      skipped += 1;
+      continue;
+    }
+    if (!loadedElements.has(element.id)) {
+      try {
+        await ensureFacadeElement(element);
+        loadedElements.add(element.id);
+      } catch (error) {
+        console.warn('Could not load a facade element', error);
+        skipped += 1;
+        continue;
+      }
+    }
+    validRows.push(row);
+  }
+
+  if (!validRows.length) {
+    toast(t('facadeRestorePartial'), 'warn', 4200);
+    return { rows: 0, sheets: 0, skipped };
+  }
+
+  state.facadeColor = payload.color;
+  state.facadeOffset = payload.offset;
+  rebuildFacadeRows(validRows, { openPanel: false });
+  const sheets = state.facadeSheets.length;
+  toast(t('facadeRestored', { n: sheets }), 'info', 2400);
+  if (skipped > 0) toast(t('facadeRestorePartial'), 'warn', 4200);
+  return { rows: validRows.length, sheets, skipped };
+}
+
+async function captureFacadeThumbnail({ projectName = '' } = {}) {
+  if (!state.hasModel) {
+    throw new Error('A model is required to capture a facade thumbnail.');
+  }
+
+  const width = 800;
+  const height = 500;
+  const saved = {
+    aspect: camera.aspect,
+    position: camera.position.clone(),
+    quaternion: camera.quaternion.clone(),
+    target: controls.target.clone(),
+    pixelRatio: renderer.getPixelRatio(),
+    stageVisible: stageGroup.visible,
+    gridVisible: gridHelper ? gridHelper.visible : null,
+    decoVisible: decoGroup.visible,
+    hoverVisible: hoverHighlightGroup.visible,
+    selectionVisible: facadeSelectionGroup.visible,
+    markerVisible: state.facadeMarker ? state.facadeMarker.visible : null,
+    elementSelectionVisible: selectionOutline.visible,
+    elementTintVisible: selectionTint.visible,
+    walkGroundVisible: walkGround.visible,
+    walkShadowVisible: walkShadow.visible,
+    rulerGroupVisible: rulerGroup.visible,
+    rulerCursorVisible: rulerCursor.visible,
+    rulerPreviewVisible: rulerPreviewGroup.visible,
+    rulerGuideVisible: rulerGuideGroup.visible,
+  };
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('A 2D canvas is required to capture a facade thumbnail.');
+
+  try {
+    stageGroup.visible = false;
+    decoGroup.visible = false;
+    hoverHighlightGroup.visible = false;
+    facadeSelectionGroup.visible = false;
+    selectionOutline.visible = false;
+    selectionTint.visible = false;
+    walkGround.visible = false;
+    walkShadow.visible = false;
+    rulerGroup.visible = false;
+    rulerCursor.visible = false;
+    rulerPreviewGroup.visible = false;
+    rulerGuideGroup.visible = false;
+    if (gridHelper) gridHelper.visible = false;
+    if (state.facadeMarker) state.facadeMarker.visible = false;
+
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const fit = computeFit();
+    camera.position.copy(fit.position);
+    controls.target.copy(fit.target);
+    camera.lookAt(fit.target);
+    controls.update();
+    renderer.render(scene, camera);
+
+    drawThumbnailBackground(context, width, height);
+    context.drawImage(renderer.domElement, 0, 0, width, height);
+    drawThumbnailVignette(context, width, height);
+  } finally {
+    camera.aspect = saved.aspect;
+    camera.position.copy(saved.position);
+    camera.quaternion.copy(saved.quaternion);
+    controls.target.copy(saved.target);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(saved.pixelRatio);
+    onResize();
+    stageGroup.visible = saved.stageVisible;
+    decoGroup.visible = saved.decoVisible;
+    hoverHighlightGroup.visible = saved.hoverVisible;
+    facadeSelectionGroup.visible = saved.selectionVisible;
+    selectionOutline.visible = saved.elementSelectionVisible;
+    selectionTint.visible = saved.elementTintVisible;
+    walkGround.visible = saved.walkGroundVisible;
+    walkShadow.visible = saved.walkShadowVisible;
+    rulerGroup.visible = saved.rulerGroupVisible;
+    rulerCursor.visible = saved.rulerCursorVisible;
+    rulerPreviewGroup.visible = saved.rulerPreviewVisible;
+    rulerGuideGroup.visible = saved.rulerGuideVisible;
+    if (gridHelper && saved.gridVisible !== null) gridHelper.visible = saved.gridVisible;
+    if (state.facadeMarker && saved.markerVisible !== null) state.facadeMarker.visible = saved.markerVisible;
+    controls.update();
+  }
+
+  return canvasToJpeg(canvas, projectName);
+}
+
+function drawThumbnailBackground(context, width, height) {
+  const background = context.createLinearGradient(0, 0, 0, height);
+  background.addColorStop(0, '#172030');
+  background.addColorStop(0.55, '#0b0f16');
+  background.addColorStop(1, '#06070a');
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
+
+  const glow = context.createRadialGradient(
+    width * 0.52, height * 0.22, 0,
+    width * 0.52, height * 0.22, Math.max(width, height) * 0.72,
+  );
+  glow.addColorStop(0, 'rgba(104, 137, 220, .16)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, width, height);
+}
+
+function drawThumbnailVignette(context, width, height) {
+  const vignette = context.createRadialGradient(
+    width / 2, height / 2, Math.min(width, height) * 0.32,
+    width / 2, height / 2, Math.max(width, height) * 0.78,
+  );
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, .55)');
+  context.fillStyle = vignette;
+  context.fillRect(0, 0, width, height);
+}
+
+function canvasToJpeg(canvas, projectName) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error(`Could not render the thumbnail for "${projectName || 'project'}".`));
+    }, 'image/jpeg', 0.85);
+  });
 }
 
 async function ensureFacadeElement(element = null) {
@@ -9394,7 +9605,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
 }
 
 let lastViewKey = '';
@@ -9494,6 +9705,9 @@ function animate(now) {
 
 const app = {
   loadFiles: handleFiles,
+  createFacadeSnapshot,
+  restoreFacadeProject,
+  captureFacadeThumbnail,
   setFacadeOpen,
   setLangMenuOpen,
   exitFacadeMode,
