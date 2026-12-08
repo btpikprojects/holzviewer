@@ -1077,6 +1077,8 @@ test('base profile repeats with a 210 mm overlap and sits on the curb', async ({
       elementId: row.params.elementId,
       pieceLength: row.params.width,
       overlap: row.params.overlap,
+      seatOffset: row.params.seatOffset,
+      color: row.params.color,
       runEndX: Math.round(runEnd.x * 1000) / 1000,
       pieces,
       wallZ: Math.round(wallZ * 1000) / 1000,
@@ -1097,15 +1099,180 @@ test('base profile repeats with a 210 mm overlap and sits on the curb', async ({
   expect(result.pieces[2].left).toBeCloseTo(4.8, 2);
   expect(result.pieces[2].length).toBeCloseTo(4.5, 2);
 
-  expect(result.pieces[0].bottomY).toBeCloseTo(0.5, 2);
-  expect(result.pieces[2].bottomY).toBeCloseTo(1, 2);
-  expect(result.pieces[0].minY).toBeCloseTo(0.5, 2);
-  expect(result.pieces[2].minY).toBeCloseTo(1, 2);
+  expect(result.pieces[0].bottomY).toBeCloseTo(0.466, 2);
+  expect(result.pieces[2].bottomY).toBeCloseTo(0.966, 2);
+  expect(result.pieces[0].minY).toBeCloseTo(0.466, 2);
+  expect(result.pieces[2].minY).toBeCloseTo(0.966, 2);
+  expect(result.seatOffset).toBeCloseTo(-0.034, 3);
+  expect(result.color).toBe('#383e42');
   expect(result.pieces[1].maxX).toBeCloseTo(0.1, 2);
   expect(result.pieces[3].maxX).toBeCloseTo(result.runEndX, 2);
 
   expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
   expect(result.pieces[0].maxZ).toBeGreaterThan(result.wallZ + 0.05);
+});
+
+async function placeBaseRowForDrag(page) {
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Sockelprofil Giebelwand Standard' }).first().click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeBaseMode === true, null, { timeout: 15000 });
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.facadeWallTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(wall.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    d.camera.position.set(centerX, 2.5, bounds.max.z + 15);
+    d.controls.target.set(centerX, 2.5, bounds.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 0.3, 2.5, bounds.max.z),
+      b: project(bounds.max.x - 0.3, 2.5, bounds.max.z),
+    };
+  });
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+}
+
+async function baseDragPoints(page, targetLength) {
+  return page.evaluate((length) => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = true;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const axisZ = new d.THREE.Vector3().fromArray(row.params.axisZ).normalize();
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    const last = pieces.reduce((best, child) => (
+      !best || child.userData.facadeSheet.leftOffset > best.userData.facadeSheet.leftOffset
+        ? child
+        : best
+    ), null);
+    const sheet = last.userData.facadeSheet;
+    const start = origin.clone()
+      .addScaledVector(axisX, sheet.leftOffset + sheet.length)
+      .addScaledVector(axisZ, 0.12);
+    start.y = sheet.bottomY + 0.06;
+    const end = origin.clone()
+      .addScaledVector(axisX, length)
+      .addScaledVector(axisZ, 0.12);
+    end.y = start.y;
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const p = point.clone().project(d.camera);
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const azimuth = Math.atan2(
+      d.camera.position.x - d.controls.target.x,
+      d.camera.position.z - d.controls.target.z,
+    );
+    return {
+      start: project(start),
+      end: project(end),
+      length: row.params.length,
+      azimuth,
+    };
+  }, targetLength);
+}
+
+test('base profile can be extended by dragging', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  const drag = await baseDragPoints(page, 10.6);
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      length: d.state.facadeRows[0].params.length,
+      azimuth: Math.atan2(
+        d.camera.position.x - d.controls.target.x,
+        d.camera.position.z - d.controls.target.z,
+      ),
+    };
+  });
+  expect(after.length).toBeGreaterThan(drag.length + 0.9);
+  expect(Math.abs(after.azimuth - drag.azimuth)).toBeLessThan(0.01);
+
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  await page.locator('#facadeBaseAdjustDelta').press('Enter');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(drag.length + 1.5, 1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(drag.length, 1);
+});
+
+test('base profile extension can be cancelled', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  const drag = await baseDragPoints(page, 10.6);
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('-20000');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(0.5, 1);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(drag.length, 1);
+});
+
+test('base row end snaps to a curb step', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  const drag = await baseDragPoints(page, 4.9);
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const length = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length);
+  expect(length).toBeCloseTo(4.799, 1);
+  expect(length).toBeLessThan(5);
 });
 
 test('wall sheet bottom follows a stepped curb', async ({ page }) => {

@@ -275,6 +275,25 @@
   <button class="facade-hud-btn" id="btnFacadeSheets" type="button">Листы</button>
 </div>
 
+<div class="facade-base-adjust" id="facadeBaseAdjust" hidden>
+  <div class="facade-base-adjust-head">
+    <span class="facade-base-adjust-dot" aria-hidden="true"></span>
+    <span class="facade-base-adjust-title" id="facadeBaseAdjustTitle">Ряд цокольного профиля</span>
+    <button class="facade-base-adjust-close" id="btnFacadeBaseAdjustClose" type="button" aria-label="Закрыть">×</button>
+  </div>
+  <label class="facade-base-adjust-row">
+    <span class="facade-base-adjust-label" id="facadeBaseAdjustDeltaLabel">Удлинение</span>
+    <span class="facade-base-adjust-value">
+      <input class="facade-base-adjust-input" id="facadeBaseAdjustDelta" type="number" step="1" inputmode="decimal">
+      <span class="facade-base-adjust-unit" id="facadeBaseAdjustUnit">мм</span>
+    </span>
+  </label>
+  <div class="facade-base-adjust-meta">
+    <span id="facadeBaseAdjustLengthLabel">Длина ряда</span>
+    <span class="facade-base-adjust-length"><span id="facadeBaseAdjustLength">0</span> <span id="facadeBaseAdjustLengthUnit">мм</span></span>
+  </div>
+</div>
+
 <section class="empty" id="emptyState">
   <div class="empty-inner">
     <div class="empty-icon" aria-hidden="true">
@@ -605,6 +624,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=12b27e54c2"></script>
+<script type="module" src="src/main.js?v=785306ce7b"></script>
 </body>
 </html>

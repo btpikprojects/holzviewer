@@ -121,6 +121,11 @@ const facadeSelectionGroup = new THREE.Group();
 facadeSelectionGroup.name = 'Facade selection';
 scene.add(facadeSelectionGroup);
 
+const facadeBaseHandleGroup = new THREE.Group();
+facadeBaseHandleGroup.name = 'Facade base handle';
+facadeBaseHandleGroup.visible = false;
+scene.add(facadeBaseHandleGroup);
+
 const hoverHighlightGroup = new THREE.Group();
 hoverHighlightGroup.name = 'Hover highlight';
 scene.add(hoverHighlightGroup);

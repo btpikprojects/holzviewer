@@ -29,6 +29,7 @@
       "height": 0.135,
       "effectiveWidth": 4.29,
       "overlap": 0.21,
+      "seatOffset": -0.034,
       "color": "#383e42",
       "placement": "base"
     }

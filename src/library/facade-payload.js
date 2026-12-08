@@ -130,6 +130,12 @@ function normalizeRow(value, index) {
       throw invalid(`Facade row ${index} has an invalid profile overlap.`);
     }
     row.overlap = overlap;
+    if (value.seatOffset != null) {
+      row.seatOffset = normalizeFinite(value.seatOffset, `row ${index} seatOffset`);
+    }
+    if (value.curbBottomY != null) {
+      row.curbBottomY = normalizeFinite(value.curbBottomY, `row ${index} curbBottomY`);
+    }
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }

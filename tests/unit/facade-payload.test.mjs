@@ -221,6 +221,8 @@ test('creates a base profile payload with overlap and curb profile', () => {
       length: 9.4,
       bottomY: 0.5,
       overlap: 0.21,
+      seatOffset: -0.034,
+      curbBottomY: 0.5,
       color: '#383e42',
       offset: 0,
       bottomProfile,
@@ -229,5 +231,7 @@ test('creates a base profile payload with overlap and curb profile', () => {
   assert.equal(payload.rows[0].kind, 'base');
   assert.equal(payload.rows[0].overlap, 0.21);
   assert.equal(payload.rows[0].width, 4.5);
+  assert.equal(payload.rows[0].seatOffset, -0.034);
+  assert.equal(payload.rows[0].curbBottomY, 0.5);
   assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
 });

@@ -252,6 +252,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
+  if (state.facadeMode && startFacadeBaseDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   canvasPress = {
     id: event.pointerId,
     x: event.clientX,
@@ -262,6 +266,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
+  if (state.facadeBaseDrag) {
+    updateFacadeBaseDrag(event.clientX, event.clientY);
+    return;
+  }
   if (!canvasPress || event.pointerId !== canvasPress.id) return;
   const dx = event.clientX - canvasPress.x;
   const dy = event.clientY - canvasPress.y;
@@ -294,8 +302,13 @@ window.addEventListener('pointermove', (event) => {
 window.addEventListener('pointerup', (event) => {
   activePointers.delete(event.pointerId);
   if (state.walkMode) return;
-  if (!canvasPress || event.pointerId !== canvasPress.id) return;
-  const press = canvasPress;
+  if (state.facadeBaseDrag) {
+    updateFacadeBaseDrag(event.clientX, event.clientY, true);
+    finishFacadeBaseDrag();
+    canvasPress = null;
+    return;
+  }
+  if (!canvasPress || event.pointerId !== canvasPress.id) return;  const press = canvasPress;
   canvasPress = null;
 
   if (state.customOrbit && press.moved) {
@@ -341,6 +354,7 @@ window.addEventListener('pointerup', (event) => {
 window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
+  if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;
@@ -353,6 +367,7 @@ window.addEventListener('blur', () => {
   hideRulerEdgePreview();
   activePointers.clear();
   canvasPress = null;
+  if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;
@@ -423,6 +438,20 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       setFacadeColorOpen(false);
     }
+    return;
+  }
+
+  if (state.facadeBaseAdjust) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelFacadeBaseAdjust();
+    }
+    return;
+  }
+
+  if (state.facadeBaseDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeBaseDrag();
     return;
   }
 

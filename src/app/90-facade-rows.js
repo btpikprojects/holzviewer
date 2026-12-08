@@ -1530,6 +1530,7 @@ function refreshFacadeSheets(openPanel = false) {
   }
 
   renderFacadeSheetPanel(openPanel);
+  updateFacadeBaseHandle();
 }
 
 function facadeSheetIndex(row, sheet) {
