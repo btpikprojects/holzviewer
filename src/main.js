@@ -6013,6 +6013,16 @@ window.addEventListener('keydown', (event) => {
   const target = event.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
 
+  if ((event.key === 'Delete' || event.key === 'Backspace')
+    && state.facadeSelected
+    && !state.facadeOpen
+    && dom.facadeOffsetOverlay.hidden
+    && dom.facadeSaveOverlay.hidden) {
+    event.preventDefault();
+    deleteFacadeSheet(state.facadeSelected);
+    return;
+  }
+
   const code = event.code;
   if (code === 'KeyH') {
     setHideMode(!state.hideMode, true);
@@ -7181,6 +7191,16 @@ function setFacadePanelOpen(open) {
   dom.btnFacadePanelChip.setAttribute('aria-label', `${t('facadeElementsTitle')} В· ${count}`);
 }
 
+function facadeTrashIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NAMESPACE, 'use');
+  use.setAttribute('href', '#i-trash');
+  svg.append(use);
+  return svg;
+}
+
 function renderFacadeSheetPanel(openPanel = false) {
   dom.facadeGroups.replaceChildren();
   dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
@@ -7238,7 +7258,18 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
-    head.append(caret, dot, name, count);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'facade-group-delete';
+    remove.setAttribute('aria-label', `${t('facadeDeleteRow')}: ${name.textContent}`);
+    remove.append(facadeTrashIcon());
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      deleteFacadeRow(rowIndex);
+    });
+    remove.addEventListener('keydown', (event) => event.stopPropagation());
+
+    head.append(caret, dot, name, count, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -7247,6 +7278,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     };
     head.addEventListener('click', toggle);
     head.addEventListener('keydown', (event) => {
+      if (event.target !== head) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         toggle();
@@ -7311,6 +7343,9 @@ function renderFacadeSheetPanel(openPanel = false) {
     list.className = 'facade-sheet-list';
 
     for (const sheet of sheets) {
+      const sheetRow = document.createElement('div');
+      sheetRow.className = 'facade-sheet-row';
+
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
@@ -7326,7 +7361,19 @@ function renderFacadeSheetPanel(openPanel = false) {
 
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
-      list.append(item);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'facade-sheet-delete';
+      remove.setAttribute('aria-label', `${t('facadeDeleteSheet')}: ${sheet.name}`);
+      remove.append(facadeTrashIcon());
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteFacadeSheet(sheet);
+      });
+
+      sheetRow.append(item, remove);
+      list.append(sheetRow);
     }
 
     group.append(head, settings, list);
@@ -7359,6 +7406,81 @@ function refreshFacadeSheets(openPanel = false) {
   }
 
   renderFacadeSheetPanel(openPanel);
+}
+
+function facadeSheetIndex(row, sheet) {
+  if (Number.isInteger(sheet?.index)) return sheet.index;
+  const effective = Number(row?.params?.effectiveWidth) || 1;
+  return Math.round((Number(sheet?.leftOffset) || 0) / effective);
+}
+
+function removeRowExpansion(rowIndex) {
+  const next = new Set();
+  for (const index of state.facadeExpandedRows) {
+    if (index === rowIndex) continue;
+    next.add(index > rowIndex ? index - 1 : index);
+  }
+  state.facadeExpandedRows = next;
+}
+
+function deleteFacadeRow(rowIndex, {
+  label = t('historyFacadeDeleteRow'),
+  message = t('facadeRowDeleted'),
+} = {}) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return;
+
+  recordHistoryAction(label, () => {
+    if (state.facadeColorOpen) setFacadeColorOpen(false);
+    removeRowExpansion(rowIndex);
+    const paramsList = state.facadeRows
+      .filter((_, index) => index !== rowIndex)
+      .map((item) => item.params);
+    const panelScroll = dom.facadeGroups.scrollTop;
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+
+  toast(message, 'info', 6500, { label: t('undo'), onClick: undoHistory });
+}
+
+function deleteFacadeSheet(sheet) {
+  if (!sheet) return;
+
+  const rowIndex = state.facadeRows.findIndex((row) => row === sheet.row);
+  if (rowIndex < 0) return;
+
+  const row = state.facadeRows[rowIndex];
+  const index = facadeSheetIndex(row, sheet);
+  if (!Number.isInteger(index) || index < 0) return;
+
+  const remaining = state.facadeSheets.filter(
+    (item) => item.row === row && item !== sheet,
+  ).length;
+
+  if (!remaining) {
+    deleteFacadeRow(rowIndex, {
+      label: t('historyFacadeDeleteSheet'),
+      message: t('facadeRowDeleted'),
+    });
+    return;
+  }
+
+  const skip = new Set(Array.isArray(row.params.skip) ? row.params.skip : []);
+  skip.add(index);
+
+  recordHistoryAction(t('historyFacadeDeleteSheet'), () => {
+    const paramsList = state.facadeRows.map((item, itemIndex) => (
+      itemIndex === rowIndex
+        ? { ...item.params, skip: [...skip].sort((a, b) => a - b) }
+        : item.params
+    ));
+    const panelScroll = dom.facadeGroups.scrollTop;
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+
+  toast(t('facadeSheetDeleted'), 'info', 6500, { label: t('undo'), onClick: undoHistory });
 }
 
 // ---- 91-facade-mode.js ----
@@ -7745,13 +7867,23 @@ function buildFacadeRow(params) {
   rowMaterial.color.set(params.color || state.facadeColor);
   group.userData.rowMaterial = rowMaterial;
 
+  const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
+  let lastVisibleIndex = -1;
+  for (let index = params.count - 1; index >= 0; index -= 1) {
+    if (!skipped.has(index)) {
+      lastVisibleIndex = index;
+      break;
+    }
+  }
+
   for (let index = 0; index < params.count; index++) {
+    if (skipped.has(index)) continue;
     const leftOffset = index * params.effectiveWidth;
     const rightOffset = leftOffset + params.width;
     const remaining = rowLength - leftOffset;
     if (remaining <= 0.015) continue;
 
-    const clipped = remaining < params.width - 0.001 && index === params.count - 1;
+    const clipped = remaining < params.width - 0.001 && index === lastVisibleIndex;
     const visibleWidth = clipped
       ? Math.max(0, Math.min(params.width, remaining))
       : params.width;
@@ -7850,6 +7982,7 @@ function buildFacadeRow(params) {
 
     const sheetData = {
       mesh: null,
+      index,
       length: Math.max(0, visibleTop - params.bottomY),
       bottomY: params.bottomY,
       topLeft,
@@ -7954,8 +8087,10 @@ function buildFacadeRoof(params) {
     axisX.clone().negate(),
     origin.clone().addScaledVector(axisX, roofWidth),
   );
+  const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
 
   for (let column = 0; column < columns; column += 1) {
+    if (skipped.has(column)) continue;
     const left = column * effectiveWidth;
     const remainingWidth = roofWidth - left;
     if (remainingWidth <= 0.015) continue;
@@ -7976,6 +8111,7 @@ function buildFacadeRoof(params) {
     const visibleWidth = Math.min(sheetWidth, remainingWidth);
     const sheet = {
       mesh,
+      index: column,
       length: roofLength,
       bottomY: origin.y,
       visibleTop: origin.y + roofLength * axisY.y,
