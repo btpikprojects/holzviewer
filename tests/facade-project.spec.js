@@ -284,3 +284,17 @@ test('refuses to save a facade on a local model', async ({ page }) => {
   await expect(page.locator('#facadeSaveOverlay')).toBeHidden();
   expect(await page.evaluate(() => globalThis.__holzDebug.state.libraryProject)).toBe(null);
 });
+
+test('shows a validation error for a corrupted facade payload', async ({ page }) => {
+  const { github } = await prepareFacadeSave(page);
+
+  await page.evaluate(() => {
+    globalThis.__holzDebug.state.facadeRows[0].params.origin[1] = NaN;
+  });
+  await openSaveDialog(page);
+  await page.locator('#btnFacadeSaveSubmit').click();
+
+  await expect(page.locator('#facadeSaveError')).toBeVisible();
+  await expect(page.locator('#facadeSaveOverlay')).toBeVisible();
+  expect(github.count('POST', '/git/blobs')).toBe(0);
+});

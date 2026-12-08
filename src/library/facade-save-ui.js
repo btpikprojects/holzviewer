@@ -103,7 +103,13 @@ async function handleSubmit(event) {
   if (busy) return;
 
   const name = dom.facadeSaveName.value.trim();
-  const facade = app.createFacadeSnapshot();
+  let facade = null;
+  try {
+    facade = app.createFacadeSnapshot();
+  } catch (error) {
+    showError(t('facadeSaveFailed', { message: error?.message || 'Unknown error' }));
+    return;
+  }
   if (!facade) {
     showError(t('facadeSaveEmpty'));
     return;
