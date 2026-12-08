@@ -381,13 +381,23 @@ function buildFacadeRow(params) {
   rowMaterial.color.set(params.color || state.facadeColor);
   group.userData.rowMaterial = rowMaterial;
 
+  const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
+  let lastVisibleIndex = -1;
+  for (let index = params.count - 1; index >= 0; index -= 1) {
+    if (!skipped.has(index)) {
+      lastVisibleIndex = index;
+      break;
+    }
+  }
+
   for (let index = 0; index < params.count; index++) {
+    if (skipped.has(index)) continue;
     const leftOffset = index * params.effectiveWidth;
     const rightOffset = leftOffset + params.width;
     const remaining = rowLength - leftOffset;
     if (remaining <= 0.015) continue;
 
-    const clipped = remaining < params.width - 0.001 && index === params.count - 1;
+    const clipped = remaining < params.width - 0.001 && index === lastVisibleIndex;
     const visibleWidth = clipped
       ? Math.max(0, Math.min(params.width, remaining))
       : params.width;
@@ -486,6 +496,7 @@ function buildFacadeRow(params) {
 
     const sheetData = {
       mesh: null,
+      index,
       length: Math.max(0, visibleTop - params.bottomY),
       bottomY: params.bottomY,
       topLeft,
@@ -590,8 +601,10 @@ function buildFacadeRoof(params) {
     axisX.clone().negate(),
     origin.clone().addScaledVector(axisX, roofWidth),
   );
+  const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
 
   for (let column = 0; column < columns; column += 1) {
+    if (skipped.has(column)) continue;
     const left = column * effectiveWidth;
     const remainingWidth = roofWidth - left;
     if (remainingWidth <= 0.015) continue;
@@ -612,6 +625,7 @@ function buildFacadeRoof(params) {
     const visibleWidth = Math.min(sheetWidth, remainingWidth);
     const sheet = {
       mesh,
+      index: column,
       length: roofLength,
       bottomY: origin.y,
       visibleTop: origin.y + roofLength * axisY.y,

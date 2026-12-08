@@ -76,3 +76,54 @@ export async function collectGableFacadeSnapshot(page) {
   await placeGableFacadeRow(page);
   return page.evaluate(() => globalThis.__holzDebug.createFacadeSnapshot());
 }
+
+export async function placeGableRoofRow(page) {
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRoofMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const bounds = new d.THREE.Box3().setFromObject(d.modelHolder);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    d.camera.position.set(center.x, center.y + 5, bounds.min.z - 20);
+    d.controls.target.copy(center);
+    d.camera.lookAt(center);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const a = project(-4.5, 3.6, -3.5);
+    const b = project(4.5, 3.6, -3.5);
+    d.handleFacadeClick(a.x, a.y);
+    d.handleFacadeClick(b.x, b.y);
+  });
+  await page.waitForTimeout(1000);
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
+  ).toBe(1);
+}

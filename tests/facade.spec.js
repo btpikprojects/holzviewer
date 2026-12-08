@@ -1,5 +1,5 @@
 ﻿import { test, expect } from '@playwright/test';
-import { placeGableFacadeRow } from './helpers/facade-ui.js';
+import { placeGableFacadeRow, placeGableRoofRow } from './helpers/facade-ui.js';
 
 test('facade cut profile is clamped to the measured row range', async ({ page }) => {
   await page.goto('/?debug');
@@ -751,3 +751,60 @@ test('facade snapshot restores rows and captures a thumbnail', async ({ page }) 
   expect(partial.sheets).toBe(before.state.sheets);
 });
 
+
+test('restoring a facade with skip keeps the gap', async ({ page }) => {
+  test.setTimeout(120000);
+  await placeGableFacadeRow(page);
+
+  const before = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    snapshot.rows[0].skip = [1];
+    return {
+      sheets: d.state.facadeSheets.length,
+      snapshot,
+    };
+  });
+
+  const after = await page.evaluate(async (snapshot) => {
+    const d = globalThis.__holzDebug;
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      sheets: d.state.facadeSheets.length,
+      skip: d.state.facadeRows[0]?.params?.skip || [],
+      indexes: d.state.facadeSheets.map((sheet) => sheet.index),
+    };
+  }, before.snapshot);
+
+  expect(after.sheets).toBe(before.sheets - 1);
+  expect(after.skip).toEqual([1]);
+  expect(after.indexes).not.toContain(1);
+});
+
+test('restoring a roof with skip keeps the gap', async ({ page }) => {
+  test.setTimeout(120000);
+  await placeGableRoofRow(page);
+
+  const before = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    snapshot.rows[0].skip = [0];
+    return { sheets: d.state.facadeSheets.length, snapshot };
+  });
+
+  const after = await page.evaluate(async (snapshot) => {
+    const d = globalThis.__holzDebug;
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      sheets: d.state.facadeSheets.length,
+      skip: d.state.facadeRows[0]?.params?.skip || [],
+      indexes: d.state.facadeSheets.map((sheet) => sheet.index),
+    };
+  }, before.snapshot);
+
+  expect(after.sheets).toBe(before.sheets - 1);
+  expect(after.skip).toEqual([0]);
+  expect(after.indexes).not.toContain(0);
+});
