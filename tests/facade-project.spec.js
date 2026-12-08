@@ -1,10 +1,20 @@
 import { test, expect } from '@playwright/test';
 import {
   ORIGIN,
+  TEST_LIBRARY_SALT,
+  TEST_PASSWORD,
+  TEST_TOKEN,
+  installLibraryRoutes,
   installSyntheticLibrary,
   unlockSyntheticLibrary,
 } from './helpers/synthetic-library.js';
-import { collectGableFacadeSnapshot } from './helpers/facade-ui.js';
+import {
+  collectGableFacadeSnapshot,
+  placeFacadeRowOnGable,
+  placeGableFacadeRow,
+} from './helpers/facade-ui.js';
+import { createAdminTokenRecord } from '../src/library/import/admin-token.js';
+import { decryptJson, deriveKey } from '../src/security/crypto.js';
 
 const THUMB = 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E';
 
@@ -48,11 +58,55 @@ function makeFacadeProject(snapshot, overrides = {}) {
   };
 }
 
-async function expectedLabel(page, key) {
-  return page.evaluate(async (labelKey) => {
+async function expectedLabel(page, key, vars = {}) {
+  return page.evaluate(async ({ labelKey, labelVars }) => {
     const { t } = await import('/src/ui/i18n.js');
-    return t(labelKey);
-  }, key);
+    return t(labelKey, labelVars);
+  }, { labelKey: key, labelVars: vars });
+}
+
+async function adminTokenFixture() {
+  const key = await deriveKey(TEST_PASSWORD, { salt: TEST_LIBRARY_SALT, iterations: 600000 });
+  const { record } = await createAdminTokenRecord({
+    token: TEST_TOKEN,
+    passphrase: 'facade-save-passphrase',
+    libraryKey: key,
+  });
+  return { key, record };
+}
+
+async function prepareFacadeSave(page) {
+  test.setTimeout(180000);
+  const library = await installSyntheticLibrary(page, [makeBaseProject()]);
+  const github = await installLibraryRoutes(page, library);
+  const { key, record } = await adminTokenFixture();
+  github.adminTokenRecord = record;
+
+  await unlockSyntheticLibrary(page, '/?debug');
+  await page.locator('.project-card[data-project="base-1"]').click();
+  await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 60000 });
+  await placeFacadeRowOnGable(page);
+
+  return { library, github, key };
+}
+
+async function readCommittedCatalog(library, key) {
+  assertManifest(library.manifest);
+  return decryptJson(
+    key,
+    library.manifest.catalog.iv,
+    Buffer.from(library.catalogBase64, 'base64'),
+    'library-catalog-v3',
+  );
+}
+
+function assertManifest(manifest) {
+  if (!manifest?.catalog?.iv) throw new Error('The synthetic manifest has no catalog IV.');
+}
+
+async function openSaveDialog(page) {
+  await page.locator('#btnFacadeSave').click();
+  await expect(page.locator('#facadeSaveOverlay')).toBeVisible();
 }
 
 test('opens a facade project by loading the base model and restoring the facade', async ({ page }) => {
@@ -124,4 +178,109 @@ test('refuses a facade project whose base project has no files', async ({ page }
     { timeout: 5000 },
   ).toBe(expected);
   expect(await page.evaluate(() => globalThis.__holzDebug.state.hasModel)).toBe(false);
+});
+
+test('creates a facade project from the base project', async ({ page }) => {
+  const { library, github, key } = await prepareFacadeSave(page);
+
+  const createTitle = await expectedLabel(page, 'facadeSaveCreateTitle');
+  const createAction = await expectedLabel(page, 'facadeSaveCreateAction');
+  const defaultName = await expectedLabel(page, 'facadeSaveDefaultName', { name: 'Gable base' });
+  const createdToast = await expectedLabel(page, 'facadeSaveCreated');
+  const badge = await expectedLabel(page, 'facadeBadge');
+
+  await openSaveDialog(page);
+  await expect(page.locator('#facadeSaveTitle')).toHaveText(createTitle);
+  await expect(page.locator('#facadeSaveName')).toHaveValue(defaultName);
+  await expect(page.locator('#btnFacadeSaveSubmit')).toHaveText(createAction);
+
+  await page.locator('#facadeSaveName').fill('Gable facade');
+  await page.locator('#btnFacadeSaveSubmit').click();
+
+  await expect.poll(
+    () => page.locator('#toastText').textContent(),
+    { timeout: 30000 },
+  ).toBe(createdToast);
+
+  const catalog = await readCommittedCatalog(library, key);
+  const facade = catalog.projects.find((project) => project.baseProjectId === 'base-1');
+  expect(facade).toBeTruthy();
+  expect(facade.name).toBe('Gable facade');
+  expect(facade.files).toEqual([]);
+  expect(facade.facade.rows.length).toBe(1);
+  expect(catalog.projects.length).toBe(2);
+
+  expect(github.treePaths).toContain('library/catalog.bin');
+  expect(github.treePaths).toContain('library/projects.json');
+  expect(github.treePaths.some((path) => /^library\/p-[0-9a-f]+\/thumb\.bin$/.test(path))).toBe(true);
+  expect(github.treePaths.some((path) => path.endsWith('000.bin'))).toBe(false);
+
+  await expect(
+    page.locator(`.project-card[data-project="${facade.id}"] .project-badge`),
+  ).toHaveText(badge);
+
+  await page.locator('#btnLibrary').click();
+  await expect(page.locator('#libraryGrid')).toBeVisible();
+  await page.locator(`.project-card[data-project="${facade.id}"]`).click();
+  await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 60000 });
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.libraryProject?.id || null),
+  ).toBe(facade.id);
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
+  ).toBe(1);
+});
+
+test('re-saving updates the same facade project', async ({ page }) => {
+  const { library, github, key } = await prepareFacadeSave(page);
+
+  const createdToast = await expectedLabel(page, 'facadeSaveCreated');
+  const updatedToast = await expectedLabel(page, 'facadeSaveUpdated');
+  const updateTitle = await expectedLabel(page, 'facadeSaveUpdateTitle');
+  const updateAction = await expectedLabel(page, 'facadeSaveUpdateAction');
+
+  await openSaveDialog(page);
+  await page.locator('#facadeSaveName').fill('Gable facade');
+  await page.locator('#btnFacadeSaveSubmit').click();
+  await expect.poll(
+    () => page.locator('#toastText').textContent(),
+    { timeout: 30000 },
+  ).toBe(createdToast);
+
+  const firstCatalog = await readCommittedCatalog(library, key);
+  const facade = firstCatalog.projects.find((project) => project.baseProjectId === 'base-1');
+  const firstIv = library.manifest.catalog.iv;
+
+  await openSaveDialog(page);
+  await expect(page.locator('#facadeSaveTitle')).toHaveText(updateTitle);
+  await expect(page.locator('#facadeSaveName')).toHaveValue('Gable facade');
+  await expect(page.locator('#btnFacadeSaveSubmit')).toHaveText(updateAction);
+  await page.locator('#btnFacadeSaveSubmit').click();
+  await expect.poll(
+    () => page.locator('#toastText').textContent(),
+    { timeout: 30000 },
+  ).toBe(updatedToast);
+
+  const updatedCatalog = await readCommittedCatalog(library, key);
+  const updated = updatedCatalog.projects.find((project) => project.baseProjectId === 'base-1');
+  expect(updatedCatalog.projects.length).toBe(2);
+  expect(updated.id).toBe(facade.id);
+  expect(updated.name).toBe('Gable facade');
+  expect(library.manifest.catalog.iv).not.toBe(firstIv);
+  expect(github.treePaths.filter((path) => path === 'library/catalog.bin').length).toBe(2);
+});
+
+test('refuses to save a facade on a local model', async ({ page }) => {
+  test.setTimeout(120000);
+  await placeGableFacadeRow(page);
+
+  const localOnly = await expectedLabel(page, 'facadeSaveLocalOnly');
+  await page.locator('#btnFacadeSave').click();
+
+  await expect.poll(
+    () => page.locator('#toastText').textContent(),
+    { timeout: 5000 },
+  ).toBe(localOnly);
+  await expect(page.locator('#facadeSaveOverlay')).toBeHidden();
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.libraryProject)).toBe(null);
 });

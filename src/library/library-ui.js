@@ -21,9 +21,11 @@ import {
 } from './import/import-ui.js';
 import { createGitHubImportClient } from './import/github-api.js';
 import { renameLibraryProject } from './rename-project.js';
+import { initFacadeSave } from './facade-save-ui.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const IMPORT_BUTTON_ID = 'btnImportProject';
+const freshThumbs = new Map();
 
 function setLibraryLockError(message) {
   dom.libraryLockError.textContent = message;
@@ -119,7 +121,12 @@ function renderLibrary(projects) {
     image.draggable = false;
     image.addEventListener('error', () => { image.style.display = 'none'; });
 
-    if (typeof project.thumbnail === 'string') {
+    const fresh = freshThumbs.get(project.id);
+    if (fresh) {
+      const url = URL.createObjectURL(fresh);
+      state.libraryThumbUrls.push(url);
+      image.src = url;
+    } else if (typeof project.thumbnail === 'string') {
       image.src = project.thumbnail;
     } else if (project.thumbnail?.path && state.libraryKey) {
       decryptThumbnail(state.libraryKey, project).then((blob) => {
@@ -271,6 +278,10 @@ async function commitRename(project, value, input) {
 
     state.libraryCatalog = result.catalog;
     state.libraryProjects = Array.isArray(result.catalog.projects) ? result.catalog.projects : [];
+    if (state.libraryProject?.id === project.id) {
+      state.libraryProject = state.libraryProjects.find((entry) => entry.id === project.id)
+        || { ...state.libraryProject, name };
+    }
     renderLibrary(state.libraryProjects);
     toast(
       'Project renamed. GitHub Pages will show the new name after the rebuild.',
@@ -487,6 +498,17 @@ export function initLibrary(instance) {
     getKey: () => state.libraryKey,
     getManifest: () => state.libraryManifest,
     onImported: () => refreshLibraryFromServer(),
+  });
+  initFacadeSave({
+    app,
+    getKey: () => state.libraryKey,
+    onSaved: ({ result, thumbnailBlob }) => {
+      state.libraryCatalog = result.catalog;
+      state.libraryProjects = result.catalog.projects;
+      state.libraryProject = result.project;
+      freshThumbs.set(result.project.id, thumbnailBlob);
+      renderLibrary(state.libraryProjects);
+    },
   });
   createImportButton();
   syncImportButton();

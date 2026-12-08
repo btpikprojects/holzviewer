@@ -414,6 +414,15 @@
       <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
     </button>
   </header>
+  <div class="facade-save-row">
+    <button class="facade-save-action" id="btnFacadeSave" type="button" aria-label="Сохранить фасад">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/>
+        <path d="M17 21v-8H7v8M7 3v5h8"/>
+      </svg>
+      <span id="btnFacadeSaveLabel">Сохранить фасад</span>
+    </button>
+  </div>
   <div class="facade-elements-body" id="facadeGroups"></div>
 </aside>
 
@@ -442,6 +451,21 @@
       <button class="facade-custom-apply" id="btnFacadeCustomApply" type="button">Применить</button>
     </div>
   </div>
+</section>
+
+<section class="facade-offset-overlay" id="facadeSaveOverlay" hidden aria-hidden="true">
+  <form class="facade-offset-window facade-save-window" id="facadeSaveForm" autocomplete="off">
+    <p class="library-eyebrow">DAE Studio · Library</p>
+    <h3 id="facadeSaveTitle">Новый проект с фасадом</h3>
+    <p id="facadeSaveSubtitle">Модель не копируется.</p>
+    <label class="facade-save-label" id="facadeSaveNameLabel" for="facadeSaveName">Название проекта</label>
+    <input class="facade-save-input" id="facadeSaveName" type="text" maxlength="80" spellcheck="false" required />
+    <p class="facade-save-error" id="facadeSaveError" hidden></p>
+    <div class="facade-offset-actions">
+      <button class="facade-offset-cancel" id="btnFacadeSaveCancel" type="button">Отмена</button>
+      <button class="facade-offset-apply" id="btnFacadeSaveSubmit" type="submit">Сохранить</button>
+    </div>
+  </form>
 </section>
 
 <div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
@@ -576,6 +600,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=64a1e26de0"></script>
+<script type="module" src="src/main.js?v=30f6ca3cf1"></script>
 </body>
 </html>

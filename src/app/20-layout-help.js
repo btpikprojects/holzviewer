@@ -240,6 +240,11 @@ function applyLanguage() {
   dom.facadeElementsEyebrow.textContent = t('facadeElementsEyebrow');
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
   dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
+  dom.btnFacadeSaveLabel.textContent = t('facadeSaveButton');
+  dom.btnFacadeSave.title = t('facadeSaveButton');
+  dom.btnFacadeSave.setAttribute('aria-label', t('facadeSaveButton'));
+  dom.facadeSaveNameLabel.textContent = t('facadeSaveNameLabel');
+  dom.btnFacadeSaveCancel.textContent = t('facadeOffsetCancel');
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');
   dom.facadeColorTitle.textContent = t('facadeColorTitle');
   dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');

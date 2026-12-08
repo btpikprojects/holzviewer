@@ -17,6 +17,10 @@ export async function loadGableFixture(page) {
 }
 
 export async function placeFacadeRowOnGable(page) {
+  if (await page.locator('#elementsPanel').evaluate((element) => element.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
   await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     d.state.autoRotate = false;
