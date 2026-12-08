@@ -6410,9 +6410,9 @@ function pickFacadeRoofPoint(clientX, clientY) {
   return null;
 }
 
-function findFacadeConcreteY(point, light = false) {
+function facadeConcreteHitY(point, light = false) {
   const targets = state.facadeConcreteTargets || [];
-  if (!targets.length) return state.groundY;
+  if (!targets.length) return null;
 
   const offsets = [[0, 0]];
   const radii = light ? [0.1] : [0.05, 0.1, 0.2, 0.3];
@@ -6443,7 +6443,11 @@ function findFacadeConcreteY(point, light = false) {
     if (fallback.length) return fallback[0].point.y;
   }
 
-  return state.groundY;
+  return null;
+}
+
+function findFacadeConcreteY(point, light = false) {
+  return facadeConcreteHitY(point, light) ?? state.groundY;
 }
 
 function buildFacadeBottomProfile(origin, axisX, length, offset) {
@@ -6462,7 +6466,33 @@ function buildFacadeBottomProfile(origin, axisX, length, offset) {
       sampleY,
       origin.z + axisX.z * t,
     );
-    samples.push({ t, y: findFacadeConcreteY(point, true) + offset });
+    const hit = facadeConcreteHitY(point, true);
+    samples.push({ t, y: hit === null ? null : hit + offset });
+  }
+
+  // A row may end slightly outside the curb/slab. Do not drop the sheet to
+  // the ground there: continue the nearest curb level to the row end.
+  const fallback = state.groundY + offset;
+  for (let index = 0; index < samples.length; index += 1) {
+    if (samples[index].y !== null) continue;
+    let left = null;
+    let right = null;
+    for (let probe = index - 1; probe >= 0; probe -= 1) {
+      if (samples[probe].y !== null) { left = samples[probe].y; break; }
+    }
+    for (let probe = index + 1; probe < samples.length; probe += 1) {
+      if (samples[probe].y !== null) { right = samples[probe].y; break; }
+    }
+    samples[index].y = left ?? right ?? fallback;
+  }
+
+  for (let index = 0; index < samples.length - 1; index += 1) {
+    if (samples[index].y >= samples[index + 1].y - 0.1) break;
+    samples[index].y = samples[index + 1].y;
+  }
+  for (let index = samples.length - 1; index > 0; index -= 1) {
+    if (samples[index].y >= samples[index - 1].y - 0.1) break;
+    samples[index].y = samples[index - 1].y;
   }
 
   const kept = [samples[0]];
@@ -6501,6 +6531,71 @@ function facadeBottomAt(profile, t, fallback) {
   const span = end.t - start.t;
   if (span <= 1e-6) return end.y;
   return start.y + (end.y - start.y) * ((t - start.t) / span);
+}
+
+function facadeBottomSegments(profile, startT, endT, fallback) {
+  const points = [{ t: startT, y: facadeBottomAt(profile, startT, fallback) }];
+  for (const point of profile || []) {
+    if (point.t > startT + 1e-6 && point.t < endT - 1e-6) points.push(point);
+  }
+  points.push({ t: endT, y: facadeBottomAt(profile, endT, fallback) });
+
+  const segments = [];
+  let segmentStart = points[0].t;
+  let segmentStartY = points[0].y;
+  let previous = points[0];
+
+  for (let index = 1; index < points.length; index += 1) {
+    const next = points[index];
+    const dt = next.t - previous.t;
+    const dy = next.y - previous.y;
+    if (dt > 1e-6 && Math.abs(dy) > 0.1 && dt <= 1) {
+      if (previous.t > segmentStart + 1e-6) {
+        segments.push({
+          start: segmentStart,
+          end: previous.t,
+          yStart: segmentStartY,
+          yEnd: previous.y,
+        });
+      }
+      segmentStart = previous.t;
+      segmentStartY = next.y;
+    }
+    previous = next;
+  }
+
+  if (endT > segmentStart + 1e-6) {
+    segments.push({
+      start: segmentStart,
+      end: endT,
+      yStart: segmentStartY,
+      yEnd: facadeBottomAt(profile, endT, fallback),
+    });
+  }
+
+  return segments;
+}
+
+function buildFacadeBottomClipPlane(origin, axisX, axisY, startT, endT, yStart, yEnd) {
+  if (Math.abs(yEnd - yStart) < 1e-4) {
+    return new THREE.Plane(new THREE.Vector3(0, 1, 0), -yStart);
+  }
+
+  const dt = endT - startT;
+  const dy = yEnd - yStart;
+  const normal = new THREE.Vector3()
+    .addScaledVector(axisX, dy)
+    .addScaledVector(axisY, -dt)
+    .normalize();
+  const point = new THREE.Vector3(
+    origin.x + axisX.x * startT,
+    yStart,
+    origin.z + axisX.z * startT,
+  );
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  const probe = point.clone().addScaledVector(new THREE.Vector3(0, 1, 0), 0.01);
+  if (plane.distanceToPoint(probe) < 0) plane.negate();
+  return plane;
 }
 
 function collectFacadeTopSamples(targets = state.facadePurlinTargets) {
@@ -7970,7 +8065,6 @@ function buildFacadeRow(params) {
   for (let index = 0; index < params.count; index++) {
     if (skipped.has(index)) continue;
     const leftOffset = index * params.effectiveWidth;
-    const rightOffset = leftOffset + params.width;
     const remaining = rowLength - leftOffset;
     if (remaining <= 0.015) continue;
 
@@ -7981,155 +8075,204 @@ function buildFacadeRow(params) {
     const visibleStartT = leftOffset;
     const visibleEndT = leftOffset + visibleWidth;
 
-    const leftPoint = new THREE.Vector3(
-      origin.x + axisX.x * leftOffset,
-      rowBottomY,
-      origin.z + axisX.z * leftOffset,
-    );
-    const rightSampleOffset = Math.min(rightOffset, rowLength);
-    const rightPoint = new THREE.Vector3(
-      origin.x + axisX.x * rightSampleOffset,
-      rowBottomY,
-      origin.z + axisX.z * rightSampleOffset,
-    );
-
     const sheetContext = purlinContext;
-    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, rowBottomY, axisZ, bounds, sheetContext);
-    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, rowBottomY, axisZ, bounds, sheetContext);
-    if (topLeft === null || topRight === null) continue;
-
-    const topPlanes = useTopClip
-      ? buildFacadeTopClipPlanes(
-        sheetContext.profile, visibleStartT, visibleEndT, origin, axisX, axisY,
-      )
-      : [];
-    const tallCut = topPlanes.length > 0;
-
-    const geometry = base.clone();
-    const position = geometry.attributes.position;
-
-    for (let vertex = 0; vertex < position.count; vertex++) {
-      const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
-      const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
-      const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
-      const bottomWorld = facadeBottomAt(bottomProfile, t, rowBottomY);
-      const localBottom = Math.max(0, bottomWorld - rowBottomY);
-      if (tallCut) {
-        position.setY(vertex, localBottom + y * (topClipHeight - localBottom));
-        continue;
-      }
-      const purlinTop = facadePurlinTopForT(sheetContext, t);
-      const topY = purlinTop !== null
-        ? purlinTop
-        : topLeft + (topRight - topLeft) * x;
-      const localTop = Math.max(localBottom + 0.08, topY - rowBottomY);
-      position.setY(vertex, localBottom + y * (localTop - localBottom));
-    }
-
-    position.needsUpdate = true;
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-
-    let visibleTop = -Infinity;
-    let highLocalX = 0;
-
-    const considerTopAt = (localX) => {
-      const purlinTop = facadePurlinTopForT(sheetContext, leftOffset + localX);
-      const top = purlinTop !== null
-        ? purlinTop
-        : topLeft + (topRight - topLeft) * (localX / Math.max(params.width, 1e-6));
-      if (top > visibleTop) {
-        visibleTop = top;
-        highLocalX = localX;
-      }
-    };
-
-    considerTopAt(0);
-    considerTopAt(visibleWidth);
-    if (sheetContext?.profile?.length) {
-      for (const point of sheetContext.profile) {
-        if (point.t > visibleStartT && point.t < visibleEndT) {
-          considerTopAt(point.t - leftOffset);
-        }
-      }
-    }
-
-    const clippingPlanes = [];
-    if (clipped) {
-      clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
-        axisX.clone().negate(),
-        origin.clone().addScaledVector(axisX, rowLength),
-      ));
-    }
-    if (topPlanes.length) clippingPlanes.push(...topPlanes);
-
-    let material = rowMaterial;
-    let ownsMaterial = false;
-    if (clippingPlanes.length) {
-      material = rowMaterial.clone();
-      material.clippingPlanes = clippingPlanes;
-      material.clipShadows = true;
-      ownsMaterial = true;
-    }
-
-    const sheetBottom = Math.min(
-      facadeBottomAt(bottomProfile, visibleStartT, rowBottomY),
-      facadeBottomAt(bottomProfile, visibleEndT, rowBottomY),
+    const columnLeftPoint = new THREE.Vector3(
+      origin.x + axisX.x * visibleStartT,
+      rowBottomY,
+      origin.z + axisX.z * visibleStartT,
     );
-    const sheetData = {
-      mesh: null,
-      index,
-      length: Math.max(0, visibleTop - sheetBottom),
-      bottomY: sheetBottom,
-      topLeft,
-      topRight,
-      visibleTop,
-      highLocalX,
-      visibleWidth,
-      origin: origin.clone(),
-      axisX: axisX.clone(),
-      leftOffset,
-      width: params.width,
-    };
+    const columnRightPoint = new THREE.Vector3(
+      origin.x + axisX.x * visibleEndT,
+      rowBottomY,
+      origin.z + axisX.z * visibleEndT,
+    );
+    const columnTopLeft = facadeTopAt(
+      columnLeftPoint.x, columnLeftPoint.z, rowBottomY, axisZ, bounds, sheetContext,
+    );
+    const columnTopRight = facadeTopAt(
+      columnRightPoint.x, columnRightPoint.z, rowBottomY, axisZ, bounds, sheetContext,
+    );
+    if (columnTopLeft === null || columnTopRight === null) continue;
 
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
-    mesh.quaternion.setFromRotationMatrix(basis);
-    mesh.userData.ownsFacadeMaterial = ownsMaterial;
-    sheetData.mesh = mesh;
-    mesh.userData.facadeSheet = sheetData;
-    group.add(mesh);
+    const segments = facadeBottomSegments(bottomProfile, visibleStartT, visibleEndT, rowBottomY);
 
-    if (tallCut) {
-      mesh.raycast = () => {};
+    for (const segment of segments) {
+      const segmentWidth = segment.end - segment.start;
+      if (segmentWidth <= 0.015) continue;
 
-      const proxyGeometry = base.clone();
-      const proxyPosition = proxyGeometry.attributes.position;
-      for (let vertex = 0; vertex < proxyPosition.count; vertex++) {
-        const x = THREE.MathUtils.clamp(proxyPosition.getX(vertex) / baseWidth, 0, 1);
-        const y = THREE.MathUtils.clamp(proxyPosition.getY(vertex) / baseHeight, 0, 1);
+      const segmentLeftPoint = new THREE.Vector3(
+        origin.x + axisX.x * segment.start,
+        rowBottomY,
+        origin.z + axisX.z * segment.start,
+      );
+      const segmentRightPoint = new THREE.Vector3(
+        origin.x + axisX.x * segment.end,
+        rowBottomY,
+        origin.z + axisX.z * segment.end,
+      );
+      const topLeft = facadeTopAt(
+        segmentLeftPoint.x, segmentLeftPoint.z, rowBottomY, axisZ, bounds, sheetContext,
+      );
+      const topRight = facadeTopAt(
+        segmentRightPoint.x, segmentRightPoint.z, rowBottomY, axisZ, bounds, sheetContext,
+      );
+      if (topLeft === null || topRight === null) continue;
+
+      const topPlanes = useTopClip
+        ? buildFacadeTopClipPlanes(
+          sheetContext.profile, segment.start, segment.end, origin, axisX, axisY,
+        )
+        : [];
+      const tallCut = topPlanes.length > 0;
+
+      const geometry = base.clone();
+      const position = geometry.attributes.position;
+
+      for (let vertex = 0; vertex < position.count; vertex++) {
+        const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
+        const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
+        if (tallCut) {
+          position.setY(vertex, y * topClipHeight);
+          continue;
+        }
         const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
-        const bottomWorld = facadeBottomAt(bottomProfile, t, rowBottomY);
-        const localBottom = Math.max(0, bottomWorld - rowBottomY);
         const purlinTop = facadePurlinTopForT(sheetContext, t);
         const topY = purlinTop !== null
           ? purlinTop
-          : topLeft + (topRight - topLeft) * x;
-        const localTop = Math.max(localBottom + 0.08, topY - rowBottomY);
-        proxyPosition.setY(vertex, localBottom + y * (localTop - localBottom));
+          : columnTopLeft + (columnTopRight - columnTopLeft)
+            * ((t - visibleStartT) / Math.max(visibleEndT - visibleStartT, 1e-6));
+        position.setY(vertex, y * Math.max(0.08, topY - rowBottomY));
       }
-      proxyPosition.needsUpdate = true;
-      proxyGeometry.computeVertexNormals();
-      proxyGeometry.computeBoundingBox();
-      proxyGeometry.computeBoundingSphere();
 
-      const proxy = new THREE.Mesh(proxyGeometry, facadePickMaterial);
-      proxy.position.copy(mesh.position);
-      proxy.quaternion.copy(mesh.quaternion);
-      proxy.userData.facadeSheet = sheetData;
-      proxy.userData.facadeProxy = true;
-      group.add(proxy);
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+
+      let visibleTop = -Infinity;
+      let highLocalX = 0;
+
+      const considerTopAt = (localX) => {
+        const t = segment.start + localX;
+        const purlinTop = facadePurlinTopForT(sheetContext, t);
+        const top = purlinTop !== null
+          ? purlinTop
+          : topLeft + (topRight - topLeft) * (localX / Math.max(segmentWidth, 1e-6));
+        if (top > visibleTop) {
+          visibleTop = top;
+          highLocalX = localX;
+        }
+      };
+
+      considerTopAt(0);
+      considerTopAt(segmentWidth);
+      if (sheetContext?.profile?.length) {
+        for (const point of sheetContext.profile) {
+          if (point.t > segment.start && point.t < segment.end) {
+            considerTopAt(point.t - segment.start);
+          }
+        }
+      }
+
+      const clippingPlanes = [];
+      if (clipped) {
+        clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
+          axisX.clone().negate(),
+          origin.clone().addScaledVector(axisX, rowLength),
+        ));
+      }
+      if (segment.start > visibleStartT + 1e-6) {
+        clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
+          axisX.clone(),
+          origin.clone().addScaledVector(axisX, segment.start),
+        ));
+      }
+      if (segment.end < visibleEndT - 1e-6) {
+        clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
+          axisX.clone().negate(),
+          origin.clone().addScaledVector(axisX, segment.end),
+        ));
+      }
+      const bottomAboveRow = Math.max(
+        Math.abs(segment.yStart - rowBottomY),
+        Math.abs(segment.yEnd - rowBottomY),
+      );
+      if (bottomAboveRow > 0.001) {
+        clippingPlanes.push(buildFacadeBottomClipPlane(
+          origin, axisX, axisY, segment.start, segment.end, segment.yStart, segment.yEnd,
+        ));
+      }
+      if (topPlanes.length) clippingPlanes.push(...topPlanes);
+
+      let material = rowMaterial;
+      let ownsMaterial = false;
+      if (clippingPlanes.length) {
+        material = rowMaterial.clone();
+        material.clippingPlanes = clippingPlanes;
+        material.clipShadows = true;
+        ownsMaterial = true;
+      }
+
+      const sheetBottom = Math.min(segment.yStart, segment.yEnd);
+      const sheetData = {
+        mesh: null,
+        index,
+        length: Math.max(0, visibleTop - sheetBottom),
+        bottomY: sheetBottom,
+        topLeft,
+        topRight,
+        visibleTop,
+        highLocalX,
+        visibleWidth: segmentWidth,
+        origin: origin.clone(),
+        axisX: axisX.clone(),
+        leftOffset: segment.start,
+        width: params.width,
+      };
+
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
+      mesh.quaternion.setFromRotationMatrix(basis);
+      mesh.userData.ownsFacadeMaterial = ownsMaterial;
+      sheetData.mesh = mesh;
+      mesh.userData.facadeSheet = sheetData;
+      group.add(mesh);
+
+      if (tallCut) {
+        mesh.raycast = () => {};
+
+        const proxyGeometry = base.clone();
+        const proxyPosition = proxyGeometry.attributes.position;
+        for (let vertex = 0; vertex < proxyPosition.count; vertex++) {
+          const x = THREE.MathUtils.clamp(proxyPosition.getX(vertex) / baseWidth, 0, 1);
+          const y = THREE.MathUtils.clamp(proxyPosition.getY(vertex) / baseHeight, 0, 1);
+          const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
+          const purlinTop = facadePurlinTopForT(sheetContext, t);
+          const topY = purlinTop !== null
+            ? purlinTop
+            : columnTopLeft + (columnTopRight - columnTopLeft)
+              * ((t - visibleStartT) / Math.max(visibleEndT - visibleStartT, 1e-6));
+          proxyPosition.setY(vertex, y * Math.max(0.08, topY - rowBottomY));
+        }
+        proxyPosition.needsUpdate = true;
+        proxyGeometry.computeVertexNormals();
+        proxyGeometry.computeBoundingBox();
+        proxyGeometry.computeBoundingSphere();
+
+        const proxyMaterial = clippingPlanes.length ? facadePickMaterial.clone() : facadePickMaterial;
+        if (clippingPlanes.length) {
+          proxyMaterial.clippingPlanes = clippingPlanes;
+          proxyMaterial.clipShadows = true;
+        }
+
+        const proxy = new THREE.Mesh(proxyGeometry, proxyMaterial);
+        proxy.position.copy(mesh.position);
+        proxy.quaternion.copy(mesh.quaternion);
+        proxy.userData.facadeSheet = sheetData;
+        proxy.userData.facadeProxy = true;
+        proxy.userData.ownsFacadeMaterial = clippingPlanes.length > 0;
+        group.add(proxy);
+      }
     }
   }
 

@@ -315,9 +315,9 @@ function pickFacadeRoofPoint(clientX, clientY) {
   return null;
 }
 
-function findFacadeConcreteY(point, light = false) {
+function facadeConcreteHitY(point, light = false) {
   const targets = state.facadeConcreteTargets || [];
-  if (!targets.length) return state.groundY;
+  if (!targets.length) return null;
 
   const offsets = [[0, 0]];
   const radii = light ? [0.1] : [0.05, 0.1, 0.2, 0.3];
@@ -348,7 +348,11 @@ function findFacadeConcreteY(point, light = false) {
     if (fallback.length) return fallback[0].point.y;
   }
 
-  return state.groundY;
+  return null;
+}
+
+function findFacadeConcreteY(point, light = false) {
+  return facadeConcreteHitY(point, light) ?? state.groundY;
 }
 
 function buildFacadeBottomProfile(origin, axisX, length, offset) {
@@ -367,7 +371,33 @@ function buildFacadeBottomProfile(origin, axisX, length, offset) {
       sampleY,
       origin.z + axisX.z * t,
     );
-    samples.push({ t, y: findFacadeConcreteY(point, true) + offset });
+    const hit = facadeConcreteHitY(point, true);
+    samples.push({ t, y: hit === null ? null : hit + offset });
+  }
+
+  // A row may end slightly outside the curb/slab. Do not drop the sheet to
+  // the ground there: continue the nearest curb level to the row end.
+  const fallback = state.groundY + offset;
+  for (let index = 0; index < samples.length; index += 1) {
+    if (samples[index].y !== null) continue;
+    let left = null;
+    let right = null;
+    for (let probe = index - 1; probe >= 0; probe -= 1) {
+      if (samples[probe].y !== null) { left = samples[probe].y; break; }
+    }
+    for (let probe = index + 1; probe < samples.length; probe += 1) {
+      if (samples[probe].y !== null) { right = samples[probe].y; break; }
+    }
+    samples[index].y = left ?? right ?? fallback;
+  }
+
+  for (let index = 0; index < samples.length - 1; index += 1) {
+    if (samples[index].y >= samples[index + 1].y - 0.1) break;
+    samples[index].y = samples[index + 1].y;
+  }
+  for (let index = samples.length - 1; index > 0; index -= 1) {
+    if (samples[index].y >= samples[index - 1].y - 0.1) break;
+    samples[index].y = samples[index - 1].y;
   }
 
   const kept = [samples[0]];
@@ -406,6 +436,71 @@ function facadeBottomAt(profile, t, fallback) {
   const span = end.t - start.t;
   if (span <= 1e-6) return end.y;
   return start.y + (end.y - start.y) * ((t - start.t) / span);
+}
+
+function facadeBottomSegments(profile, startT, endT, fallback) {
+  const points = [{ t: startT, y: facadeBottomAt(profile, startT, fallback) }];
+  for (const point of profile || []) {
+    if (point.t > startT + 1e-6 && point.t < endT - 1e-6) points.push(point);
+  }
+  points.push({ t: endT, y: facadeBottomAt(profile, endT, fallback) });
+
+  const segments = [];
+  let segmentStart = points[0].t;
+  let segmentStartY = points[0].y;
+  let previous = points[0];
+
+  for (let index = 1; index < points.length; index += 1) {
+    const next = points[index];
+    const dt = next.t - previous.t;
+    const dy = next.y - previous.y;
+    if (dt > 1e-6 && Math.abs(dy) > 0.1 && dt <= 1) {
+      if (previous.t > segmentStart + 1e-6) {
+        segments.push({
+          start: segmentStart,
+          end: previous.t,
+          yStart: segmentStartY,
+          yEnd: previous.y,
+        });
+      }
+      segmentStart = previous.t;
+      segmentStartY = next.y;
+    }
+    previous = next;
+  }
+
+  if (endT > segmentStart + 1e-6) {
+    segments.push({
+      start: segmentStart,
+      end: endT,
+      yStart: segmentStartY,
+      yEnd: facadeBottomAt(profile, endT, fallback),
+    });
+  }
+
+  return segments;
+}
+
+function buildFacadeBottomClipPlane(origin, axisX, axisY, startT, endT, yStart, yEnd) {
+  if (Math.abs(yEnd - yStart) < 1e-4) {
+    return new THREE.Plane(new THREE.Vector3(0, 1, 0), -yStart);
+  }
+
+  const dt = endT - startT;
+  const dy = yEnd - yStart;
+  const normal = new THREE.Vector3()
+    .addScaledVector(axisX, dy)
+    .addScaledVector(axisY, -dt)
+    .normalize();
+  const point = new THREE.Vector3(
+    origin.x + axisX.x * startT,
+    yStart,
+    origin.z + axisX.z * startT,
+  );
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  const probe = point.clone().addScaledVector(new THREE.Vector3(0, 1, 0), 0.01);
+  if (plane.distanceToPoint(probe) < 0) plane.negate();
+  return plane;
 }
 
 function collectFacadeTopSamples(targets = state.facadePurlinTargets) {

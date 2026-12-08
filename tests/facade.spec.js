@@ -1058,6 +1058,7 @@ test('wall sheet bottom follows a stepped curb', async ({ page }) => {
       sheets: d.state.facadeSheets.map((sheet) => ({
         bottomY: Math.round(sheet.bottomY * 1000) / 1000,
         leftOffset: Math.round(sheet.leftOffset * 1000) / 1000,
+        width: Math.round(sheet.visibleWidth * 1000) / 1000,
       })),
     };
   });
@@ -1072,4 +1073,26 @@ test('wall sheet bottom follows a stepped curb', async ({ page }) => {
   const sheetBottoms = result.sheets.map((sheet) => sheet.bottomY);
   expect(sheetBottoms.some((value) => Math.abs(value - 0.57) < 0.03)).toBe(true);
   expect(sheetBottoms.some((value) => Math.abs(value - 1.07) < 0.03)).toBe(true);
+
+  let stepT = null;
+  let maxJump = 0;
+  for (let index = 1; index < result.profile.length; index += 1) {
+    const jump = Math.abs(result.profile[index].y - result.profile[index - 1].y);
+    if (jump > maxJump) {
+      maxJump = jump;
+      stepT = result.profile[index - 1].t;
+    }
+  }
+  expect(stepT).not.toBeNull();
+  expect(maxJump).toBeGreaterThan(0.1);
+
+  const boundaries = result.sheets.flatMap((sheet) => [
+    sheet.leftOffset,
+    sheet.leftOffset + sheet.width,
+  ]);
+  expect(boundaries.some((value) => Math.abs(value - stepT) < 0.02)).toBe(true);
+
+  const profileLast = result.profile[result.profile.length - 1];
+  expect(profileLast.y).toBeGreaterThan(0.9);
+  expect(profileLast.y).toBeLessThan(1.2);
 });
