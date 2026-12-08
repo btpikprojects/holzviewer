@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MAX_FACADE_ROWS,
+  createFacadePayload,
+  normalizeFacadePayload,
+} from '../../src/library/facade-payload.js';
+
+const wall = {
+  elementId: 'wandtrapezblech',
+  origin: [0, 0.07, 0],
+  axisX: [1, 0, 0],
+  axisY: [0, 1, 0],
+  axisZ: [0, 0, 1],
+  width: 1.0839,
+  height: 1,
+  effectiveWidth: 1.035,
+  count: 4,
+  length: 4.2,
+  bottomY: 0.07,
+  color: '#c7d0da',
+  offset: 0.07,
+};
+
+const roof = {
+  kind: 'roof',
+  elementId: 'trapezblech',
+  origin: [0, 4.2, 0],
+  axisX: [1, 0, 0],
+  axisY: [0, 0.07, 1],
+  axisZ: [0, -1, 0.07],
+  width: 4.2,
+  length: 8.4,
+  bottomY: 4.2,
+  sheetWidth: 1.0836,
+  sheetHeight: 1,
+  effectiveWidth: 1.035,
+  gable: true,
+};
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+test('creates and normalizes a wall and roof payload', () => {
+  const payload = createFacadePayload({
+    rows: [wall, roof],
+    color: '#ffffff',
+    offset: 0.08,
+  });
+
+  assert.equal(payload.schema, 1);
+  assert.equal(payload.color, '#ffffff');
+  assert.equal(payload.offset, 0.08);
+  assert.equal(payload.rows.length, 2);
+  assert.equal(payload.rows[0].elementId, 'wandtrapezblech');
+  assert.equal(payload.rows[0].count, 4);
+  assert.equal(payload.rows[1].kind, 'roof');
+  assert.equal(payload.rows[1].gable, true);
+  assert.equal(payload.rows[1].sheetWidth, 1.0836);
+});
+
+test('returns a deep clone and drops unknown row fields', () => {
+  const source = clone(wall);
+  source.extra = 'drop me';
+  const payload = createFacadePayload({ rows: [source] });
+
+  assert.equal('extra' in payload.rows[0], false);
+  source.origin[0] = 99;
+  source.count = 1;
+  assert.equal(payload.rows[0].origin[0], 0);
+  assert.equal(payload.rows[0].count, 4);
+});
+
+test('falls back to a valid color and clamps the offset', () => {
+  const invalidColor = createFacadePayload({ rows: [wall], color: 'red', offset: 99 });
+  assert.equal(invalidColor.color, '#c7d0da');
+  assert.equal(invalidColor.offset, 2);
+
+  const negativeOffset = createFacadePayload({ rows: [wall], offset: -4 });
+  assert.equal(negativeOffset.offset, 0);
+});
+
+test('rejects an empty facade', () => {
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [] }),
+    (error) => error.code === 'FACADE_EMPTY',
+  );
+});
+
+test('rejects too many rows', () => {
+  const rows = Array.from({ length: MAX_FACADE_ROWS + 1 }, () => clone(wall));
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows }),
+    (error) => error.code === 'FACADE_TOO_MANY_ROWS',
+  );
+});
+
+test('rejects non-finite coordinates', () => {
+  const broken = clone(wall);
+  broken.origin = [0, NaN, 0];
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
+test('rejects a row without an element id', () => {
+  const broken = clone(wall);
+  delete broken.elementId;
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
+test('rejects a wall row without required wall fields', () => {
+  for (const field of ['bottomY', 'count', 'effectiveWidth']) {
+    const broken = clone(wall);
+    delete broken[field];
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+      field,
+    );
+  }
+});
+
+test('rejects a roof row without required roof fields', () => {
+  for (const field of ['sheetWidth', 'sheetHeight', 'effectiveWidth', 'gable']) {
+    const broken = clone(roof);
+    delete broken[field];
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+      field,
+    );
+  }
+});
+
+test('rejects a payload above the byte limit', () => {
+  const rows = Array.from({ length: MAX_FACADE_ROWS }, (_, index) => {
+    const row = clone(wall);
+    row.elementId = `${index}-${'x'.repeat(2000)}`;
+    return row;
+  });
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows }),
+    (error) => error.code === 'FACADE_TOO_LARGE',
+  );
+});
+
+test('rejects an unsupported schema', () => {
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 2, rows: [wall] }),
+    (error) => error.code === 'FACADE_UNSUPPORTED',
+  );
+});
