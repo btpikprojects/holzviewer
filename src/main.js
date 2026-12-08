@@ -7486,6 +7486,10 @@ function deleteFacadeSheet(sheet) {
 // ---- 91-facade-mode.js ----
 ﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
 
+// Both gable slopes run this far past the ridge so the sheets overlap instead
+// of meeting at a hairline and leaving the ridge beam visible.
+const FACADE_ROOF_RIDGE_LAP = 0.15;
+
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -8865,6 +8869,10 @@ function facadeRoofRidgeCapCenter(profile, highT) {
   const top = near.filter((point) => point.y >= maxY - 0.03);
   if (top.length < 2) return null;
 
+  const beyond = profile.filter((point) => point.t > highT + 0.15);
+  if (!beyond.length) return null;
+  if (!beyond.some((point) => point.y < maxY - 0.05)) return null;
+
   const minT = Math.min(...top.map((point) => point.t));
   const maxT = Math.max(...top.map((point) => point.t));
   if (maxT - minT < 0.5) return null;
@@ -8979,24 +8987,21 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   const roofYLow = yAt(sLow);
   const roofYHigh = yAt(sHigh);
 
-  let blendeFound = false;
   const blendeT = facadeRoofBlendeEdge(
     center, slopeH, widthAxis, widthMin, widthMax, sLow, roofYLow,
   );
   if (blendeT !== null && blendeT < sLow - 0.005) {
     sLow = blendeT;
-    blendeFound = true;
   }
 
   const profileUp = profile.map((point) => ({ t: point.t * uphillSign, y: point.y }));
   let gable = false;
   let endFound = false;
   const ridgeCapT = facadeRoofRidgeCapCenter(profileUp, sHigh);
-  const ridgeT = ridgeCapT !== null
-    ? ridgeCapT
-    : facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
+  const oppositeT = facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
+  const ridgeT = oppositeT !== null ? oppositeT : ridgeCapT;
   if (ridgeT !== null) {
-    sHigh = ridgeT;
+    sHigh = ridgeT + FACADE_ROOF_RIDGE_LAP;
     gable = true;
     endFound = true;
   } else {
@@ -9009,7 +9014,6 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
     }
   }
 
-  if (!blendeFound) sLow -= 0.08;
   if (!endFound) sHigh += 0.08;
   if (sHigh <= sLow + 0.1) return null;
 
@@ -9741,7 +9745,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
 }
 
 let lastViewKey = '';
