@@ -1,4 +1,6 @@
-﻿function buildFacadeSheetOutline(sheet) {
+﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
+
+function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
@@ -636,7 +638,7 @@ function buildFacadeRoof(params) {
   return group;
 }
 
-function rebuildFacadeRows(paramsList) {
+function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   const expandedRows = new Set(state.facadeExpandedRows);
   clearFacadeRows();
   state.facadeExpandedRows = expandedRows;
@@ -649,7 +651,172 @@ function rebuildFacadeRows(paramsList) {
     if (group) state.facadeRows.push({ group, params });
   }
 
-  refreshFacadeSheets(state.facadeRows.length > 0);
+  refreshFacadeSheets(openPanel && state.facadeRows.length > 0);
+}
+
+function createFacadeSnapshot() {
+  if (!state.facadeRows.length) return null;
+  return createFacadePayload({
+    rows: state.facadeRows.map((row) => row.params),
+    color: state.facadeColor,
+    offset: state.facadeOffset,
+  });
+}
+
+async function restoreFacadeProject(facade) {
+  let payload = null;
+  try {
+    payload = normalizeFacadePayload(facade);
+  } catch (error) {
+    console.warn('Could not read the saved facade', error);
+    toast(t('facadeRestoreFailed'), 'warn', 4200);
+    return { rows: 0, sheets: 0, skipped: 0 };
+  }
+
+  await loadFacadeElements();
+  const elementsById = new Map((state.facadeElements || []).map((element) => [element.id, element]));
+  const loadedElements = new Set();
+  const validRows = [];
+  let skipped = 0;
+
+  for (const row of payload.rows) {
+    const element = elementsById.get(row.elementId);
+    if (!element) {
+      skipped += 1;
+      continue;
+    }
+    if (!loadedElements.has(element.id)) {
+      try {
+        await ensureFacadeElement(element);
+        loadedElements.add(element.id);
+      } catch (error) {
+        console.warn('Could not load a facade element', error);
+        skipped += 1;
+        continue;
+      }
+    }
+    validRows.push(row);
+  }
+
+  if (!validRows.length) {
+    toast(t('facadeRestorePartial'), 'warn', 4200);
+    return { rows: 0, sheets: 0, skipped };
+  }
+
+  state.facadeColor = payload.color;
+  state.facadeOffset = payload.offset;
+  rebuildFacadeRows(validRows, { openPanel: false });
+  const sheets = state.facadeSheets.length;
+  toast(t('facadeRestored', { n: sheets }), 'info', 2400);
+  if (skipped > 0) toast(t('facadeRestorePartial'), 'warn', 4200);
+  return { rows: validRows.length, sheets, skipped };
+}
+
+async function captureFacadeThumbnail({ projectName = '' } = {}) {
+  if (!state.hasModel) {
+    throw new Error('A model is required to capture a facade thumbnail.');
+  }
+
+  const width = 800;
+  const height = 500;
+  const saved = {
+    aspect: camera.aspect,
+    position: camera.position.clone(),
+    quaternion: camera.quaternion.clone(),
+    target: controls.target.clone(),
+    pixelRatio: renderer.getPixelRatio(),
+    stageVisible: stageGroup.visible,
+    gridVisible: gridHelper ? gridHelper.visible : null,
+    decoVisible: decoGroup.visible,
+    hoverVisible: hoverHighlightGroup.visible,
+    selectionVisible: facadeSelectionGroup.visible,
+    markerVisible: state.facadeMarker ? state.facadeMarker.visible : null,
+  };
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('A 2D canvas is required to capture a facade thumbnail.');
+
+  try {
+    stageGroup.visible = false;
+    decoGroup.visible = false;
+    hoverHighlightGroup.visible = false;
+    facadeSelectionGroup.visible = false;
+    if (gridHelper) gridHelper.visible = false;
+    if (state.facadeMarker) state.facadeMarker.visible = false;
+
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const fit = computeFit();
+    camera.position.copy(fit.position);
+    controls.target.copy(fit.target);
+    camera.lookAt(fit.target);
+    controls.update();
+    renderer.render(scene, camera);
+
+    drawThumbnailBackground(context, width, height);
+    context.drawImage(renderer.domElement, 0, 0, width, height);
+    drawThumbnailVignette(context, width, height);
+  } finally {
+    camera.aspect = saved.aspect;
+    camera.position.copy(saved.position);
+    camera.quaternion.copy(saved.quaternion);
+    controls.target.copy(saved.target);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(saved.pixelRatio);
+    onResize();
+    stageGroup.visible = saved.stageVisible;
+    decoGroup.visible = saved.decoVisible;
+    hoverHighlightGroup.visible = saved.hoverVisible;
+    facadeSelectionGroup.visible = saved.selectionVisible;
+    if (gridHelper && saved.gridVisible !== null) gridHelper.visible = saved.gridVisible;
+    if (state.facadeMarker && saved.markerVisible !== null) state.facadeMarker.visible = saved.markerVisible;
+    controls.update();
+  }
+
+  return canvasToJpeg(canvas, projectName);
+}
+
+function drawThumbnailBackground(context, width, height) {
+  const background = context.createLinearGradient(0, 0, 0, height);
+  background.addColorStop(0, '#172030');
+  background.addColorStop(0.55, '#0b0f16');
+  background.addColorStop(1, '#06070a');
+  context.fillStyle = background;
+  context.fillRect(0, 0, width, height);
+
+  const glow = context.createRadialGradient(
+    width * 0.52, height * 0.22, 0,
+    width * 0.52, height * 0.22, Math.max(width, height) * 0.72,
+  );
+  glow.addColorStop(0, 'rgba(104, 137, 220, .16)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, width, height);
+}
+
+function drawThumbnailVignette(context, width, height) {
+  const vignette = context.createRadialGradient(
+    width / 2, height / 2, Math.min(width, height) * 0.32,
+    width / 2, height / 2, Math.max(width, height) * 0.78,
+  );
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, .55)');
+  context.fillStyle = vignette;
+  context.fillRect(0, 0, width, height);
+}
+
+function canvasToJpeg(canvas, projectName) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error(`Could not render the thumbnail for "${projectName || 'project'}".`));
+    }, 'image/jpeg', 0.85);
+  });
 }
 
 async function ensureFacadeElement(element = null) {
