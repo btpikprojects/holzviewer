@@ -1,5 +1,9 @@
 ﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
 
+// Both gable slopes run this far past the ridge so the sheets overlap instead
+// of meeting at a hairline and leaving the ridge beam visible.
+const FACADE_ROOF_RIDGE_LAP = 0.15;
+
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -1508,11 +1512,10 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   let gable = false;
   let endFound = false;
   const ridgeCapT = facadeRoofRidgeCapCenter(profileUp, sHigh);
-  const ridgeT = ridgeCapT !== null
-    ? ridgeCapT
-    : facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
+  const oppositeT = facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
+  const ridgeT = oppositeT !== null ? oppositeT : ridgeCapT;
   if (ridgeT !== null) {
-    sHigh = ridgeT;
+    sHigh = ridgeT + FACADE_ROOF_RIDGE_LAP;
     gable = true;
     endFound = true;
   } else {
