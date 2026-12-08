@@ -731,6 +731,14 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
     hoverVisible: hoverHighlightGroup.visible,
     selectionVisible: facadeSelectionGroup.visible,
     markerVisible: state.facadeMarker ? state.facadeMarker.visible : null,
+    elementSelectionVisible: selectionOutline.visible,
+    elementTintVisible: selectionTint.visible,
+    walkGroundVisible: walkGround.visible,
+    walkShadowVisible: walkShadow.visible,
+    rulerGroupVisible: rulerGroup.visible,
+    rulerCursorVisible: rulerCursor.visible,
+    rulerPreviewVisible: rulerPreviewGroup.visible,
+    rulerGuideVisible: rulerGuideGroup.visible,
   };
 
   const canvas = document.createElement('canvas');
@@ -744,6 +752,14 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
     decoGroup.visible = false;
     hoverHighlightGroup.visible = false;
     facadeSelectionGroup.visible = false;
+    selectionOutline.visible = false;
+    selectionTint.visible = false;
+    walkGround.visible = false;
+    walkShadow.visible = false;
+    rulerGroup.visible = false;
+    rulerCursor.visible = false;
+    rulerPreviewGroup.visible = false;
+    rulerGuideGroup.visible = false;
     if (gridHelper) gridHelper.visible = false;
     if (state.facadeMarker) state.facadeMarker.visible = false;
 
@@ -773,6 +789,14 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
     decoGroup.visible = saved.decoVisible;
     hoverHighlightGroup.visible = saved.hoverVisible;
     facadeSelectionGroup.visible = saved.selectionVisible;
+    selectionOutline.visible = saved.elementSelectionVisible;
+    selectionTint.visible = saved.elementTintVisible;
+    walkGround.visible = saved.walkGroundVisible;
+    walkShadow.visible = saved.walkShadowVisible;
+    rulerGroup.visible = saved.rulerGroupVisible;
+    rulerCursor.visible = saved.rulerCursorVisible;
+    rulerPreviewGroup.visible = saved.rulerPreviewVisible;
+    rulerGuideGroup.visible = saved.rulerGuideVisible;
     if (gridHelper && saved.gridVisible !== null) gridHelper.visible = saved.gridVisible;
     if (state.facadeMarker && saved.markerVisible !== null) state.facadeMarker.visible = saved.markerVisible;
     controls.update();

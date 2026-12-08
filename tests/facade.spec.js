@@ -698,6 +698,8 @@ test('facade snapshot restores rows and captures a thumbnail', async ({ page }) 
       cameraAspect: d.camera.aspect,
       cameraPosition: d.camera.position.toArray(),
       target: d.controls.target.toArray(),
+      stageVisible: d.stageGroup.visible,
+      gridVisible: d.gridHelper ? d.gridHelper.visible : null,
     };
     d.clearFacadeRows();
     return { snapshot, state };
@@ -719,6 +721,8 @@ test('facade snapshot restores rows and captures a thumbnail', async ({ page }) 
       cameraAspect: d.camera.aspect,
       cameraPosition: d.camera.position.toArray(),
       target: d.controls.target.toArray(),
+      stageVisible: d.stageGroup.visible,
+      gridVisible: d.gridHelper ? d.gridHelper.visible : null,
     };
   }, before.snapshot);
 
@@ -734,6 +738,8 @@ test('facade snapshot restores rows and captures a thumbnail', async ({ page }) 
     expect(after.cameraPosition[axis]).toBeCloseTo(before.state.cameraPosition[axis], 5);
     expect(after.target[axis]).toBeCloseTo(before.state.target[axis], 5);
   }
+  expect(after.stageVisible).toBe(before.state.stageVisible);
+  expect(after.gridVisible).toBe(before.state.gridVisible);
 
   const partial = await page.evaluate(async (snapshot) => {
     const d = globalThis.__holzDebug;
