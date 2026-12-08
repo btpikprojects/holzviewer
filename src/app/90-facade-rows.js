@@ -315,16 +315,20 @@ function pickFacadeRoofPoint(clientX, clientY) {
   return null;
 }
 
-function findFacadeConcreteY(point) {
+function findFacadeConcreteY(point, light = false) {
   const targets = state.facadeConcreteTargets || [];
   if (!targets.length) return state.groundY;
 
   const offsets = [[0, 0]];
-  for (const radius of [0.05, 0.1, 0.2, 0.3]) {
-    for (const [x, z] of [
+  const radii = light ? [0.1] : [0.05, 0.1, 0.2, 0.3];
+  const directions = light
+    ? [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    : [
       [1, 0], [-1, 0], [0, 1], [0, -1],
       [1, 1], [1, -1], [-1, 1], [-1, -1],
-    ]) {
+    ];
+  for (const radius of radii) {
+    for (const [x, z] of directions) {
       const length = Math.hypot(x, z);
       offsets.push([x / length * radius, z / length * radius]);
     }
@@ -345,6 +349,63 @@ function findFacadeConcreteY(point) {
   }
 
   return state.groundY;
+}
+
+function buildFacadeBottomProfile(origin, axisX, length, offset) {
+  if (!(state.facadeConcreteTargets || []).length || !(length >= 0.2)) return null;
+
+  const sampleY = facadeModelBounds().max.y + 1;
+  const count = Math.max(2, Math.min(400, Math.ceil(length / 0.25) + 1));
+  const step = length / (count - 1);
+  const samples = [];
+  const point = new THREE.Vector3();
+
+  for (let index = 0; index < count; index += 1) {
+    const t = index * step;
+    point.set(
+      origin.x + axisX.x * t,
+      sampleY,
+      origin.z + axisX.z * t,
+    );
+    samples.push({ t, y: findFacadeConcreteY(point, true) + offset });
+  }
+
+  const kept = [samples[0]];
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = kept[kept.length - 1];
+    const sample = samples[index];
+    if (Math.abs(sample.y - previous.y) <= 0.005) continue;
+    const before = samples[index - 1];
+    if (before.t > previous.t + 1e-6) kept.push(before);
+    kept.push(sample);
+  }
+
+  const last = samples[samples.length - 1];
+  if (last.t > kept[kept.length - 1].t + 1e-6) kept.push(last);
+  else kept[kept.length - 1] = last;
+
+  return kept.length >= 2 ? kept : null;
+}
+
+function facadeBottomAt(profile, t, fallback) {
+  if (!profile?.length) return fallback;
+  if (t <= profile[0].t) return profile[0].y;
+  const last = profile[profile.length - 1];
+  if (t >= last.t) return last.y;
+
+  let low = 0;
+  let high = profile.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (profile[middle].t <= t) low = middle;
+    else high = middle;
+  }
+
+  const start = profile[low];
+  const end = profile[high];
+  const span = end.t - start.t;
+  if (span <= 1e-6) return end.y;
+  return start.y + (end.y - start.y) * ((t - start.t) / span);
 }
 
 function collectFacadeTopSamples(targets = state.facadePurlinTargets) {

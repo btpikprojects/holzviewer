@@ -189,3 +189,15 @@ test('accepts old payloads without skip', () => {
   assert.equal('skip' in payload.rows[0], false);
   assert.equal('skip' in payload.rows[1], false);
 });
+
+test('keeps a wall row bottom profile', () => {
+  const bottomProfile = [
+    { t: 0, y: 0.57 },
+    { t: 5, y: 1.07 },
+    { t: 9.4, y: 1.07 },
+  ];
+  const payload = createFacadePayload({
+    rows: [{ ...wall, bottomProfile }],
+  });
+  assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
+});

@@ -130,7 +130,39 @@ function normalizeRow(value, index) {
   if (value.height != null) {
     row.height = normalizePositive(value.height, `row ${index} height`);
   }
+
+  const bottomProfile = normalizeBottomProfile(value.bottomProfile, `row ${index} bottomProfile`);
+  if (bottomProfile) row.bottomProfile = bottomProfile;
   return row;
+}
+
+function normalizeBottomProfile(value, label) {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length < 2 || value.length > 2000) {
+    throw invalid(`Facade ${label} must be an array of at least two points.`);
+  }
+
+  const points = value.map((point, pointIndex) => {
+    if (!point || typeof point !== 'object' || Array.isArray(point)) {
+      throw invalid(`Facade ${label} point ${pointIndex} must be an object.`);
+    }
+    return {
+      t: normalizeFinite(point.t, `${label} point ${pointIndex} t`),
+      y: normalizeFinite(point.y, `${label} point ${pointIndex} y`),
+    };
+  });
+  points.sort((a, b) => a.t - b.t);
+
+  const unique = [];
+  for (const point of points) {
+    const previous = unique[unique.length - 1];
+    if (previous && Math.abs(point.t - previous.t) < 1e-6) unique[unique.length - 1] = point;
+    else unique.push(point);
+  }
+  if (unique.length < 2) {
+    throw invalid(`Facade ${label} must have at least two distinct positions.`);
+  }
+  return unique;
 }
 
 function normalizeVector(value, label) {

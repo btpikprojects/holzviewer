@@ -949,7 +949,6 @@ test('the clicked purlin row does not change the roof sheet span', async ({ page
 test('a flat single-slope crest is not treated as a gable ridge', async ({ page }) => {
   await page.goto('/?debug');
   await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
-
   const result = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     const single = [
@@ -976,4 +975,101 @@ test('a flat single-slope crest is not treated as a gable ridge', async ({ page 
   expect(result.single).toBeNull();
   expect(result.gable).toBeGreaterThan(2.8);
   expect(result.gable).toBeLessThan(3.8);
+});
+
+test('wall offset dialog is named for the curb', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('daeStudioLang', 'ru'));
+  await page.goto('/?debug');
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await expect(page.locator('#facadeOffsetTitle')).toHaveText('Отступ от бордюра');
+});
+
+test('wall sheet bottom follows a stepped curb', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.facadeWallTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(wall.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    d.camera.position.set(centerX, 2.5, bounds.max.z + 15);
+    d.controls.target.set(centerX, 2.5, bounds.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 0.3, 2.5, bounds.max.z),
+      b: project(bounds.max.x - 0.3, 2.5, bounds.max.z),
+    };
+  });
+
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      profile: row.params.bottomProfile || null,
+      bottomY: row.params.bottomY,
+      sheets: d.state.facadeSheets.map((sheet) => ({
+        bottomY: Math.round(sheet.bottomY * 1000) / 1000,
+        leftOffset: Math.round(sheet.leftOffset * 1000) / 1000,
+      })),
+    };
+  });
+
+  expect(result.profile).not.toBeNull();
+  expect(result.profile.length).toBeGreaterThan(1);
+  const profileHeights = result.profile.map((point) => point.y);
+  expect(profileHeights.some((value) => Math.abs(value - 0.57) < 0.03)).toBe(true);
+  expect(profileHeights.some((value) => Math.abs(value - 1.07) < 0.03)).toBe(true);
+  expect(result.bottomY).toBeCloseTo(0.57, 2);
+
+  const sheetBottoms = result.sheets.map((sheet) => sheet.bottomY);
+  expect(sheetBottoms.some((value) => Math.abs(value - 0.57) < 0.03)).toBe(true);
+  expect(sheetBottoms.some((value) => Math.abs(value - 1.07) < 0.03)).toBe(true);
 });

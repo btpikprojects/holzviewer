@@ -6410,16 +6410,20 @@ function pickFacadeRoofPoint(clientX, clientY) {
   return null;
 }
 
-function findFacadeConcreteY(point) {
+function findFacadeConcreteY(point, light = false) {
   const targets = state.facadeConcreteTargets || [];
   if (!targets.length) return state.groundY;
 
   const offsets = [[0, 0]];
-  for (const radius of [0.05, 0.1, 0.2, 0.3]) {
-    for (const [x, z] of [
+  const radii = light ? [0.1] : [0.05, 0.1, 0.2, 0.3];
+  const directions = light
+    ? [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    : [
       [1, 0], [-1, 0], [0, 1], [0, -1],
       [1, 1], [1, -1], [-1, 1], [-1, -1],
-    ]) {
+    ];
+  for (const radius of radii) {
+    for (const [x, z] of directions) {
       const length = Math.hypot(x, z);
       offsets.push([x / length * radius, z / length * radius]);
     }
@@ -6440,6 +6444,63 @@ function findFacadeConcreteY(point) {
   }
 
   return state.groundY;
+}
+
+function buildFacadeBottomProfile(origin, axisX, length, offset) {
+  if (!(state.facadeConcreteTargets || []).length || !(length >= 0.2)) return null;
+
+  const sampleY = facadeModelBounds().max.y + 1;
+  const count = Math.max(2, Math.min(400, Math.ceil(length / 0.25) + 1));
+  const step = length / (count - 1);
+  const samples = [];
+  const point = new THREE.Vector3();
+
+  for (let index = 0; index < count; index += 1) {
+    const t = index * step;
+    point.set(
+      origin.x + axisX.x * t,
+      sampleY,
+      origin.z + axisX.z * t,
+    );
+    samples.push({ t, y: findFacadeConcreteY(point, true) + offset });
+  }
+
+  const kept = [samples[0]];
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = kept[kept.length - 1];
+    const sample = samples[index];
+    if (Math.abs(sample.y - previous.y) <= 0.005) continue;
+    const before = samples[index - 1];
+    if (before.t > previous.t + 1e-6) kept.push(before);
+    kept.push(sample);
+  }
+
+  const last = samples[samples.length - 1];
+  if (last.t > kept[kept.length - 1].t + 1e-6) kept.push(last);
+  else kept[kept.length - 1] = last;
+
+  return kept.length >= 2 ? kept : null;
+}
+
+function facadeBottomAt(profile, t, fallback) {
+  if (!profile?.length) return fallback;
+  if (t <= profile[0].t) return profile[0].y;
+  const last = profile[profile.length - 1];
+  if (t >= last.t) return last.y;
+
+  let low = 0;
+  let high = profile.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (profile[middle].t <= t) low = middle;
+    else high = middle;
+  }
+
+  const start = profile[low];
+  const end = profile[high];
+  const span = end.t - start.t;
+  if (span <= 1e-6) return end.y;
+  return start.y + (end.y - start.y) * ((t - start.t) / span);
 }
 
 function collectFacadeTopSamples(targets = state.facadePurlinTargets) {
@@ -7669,6 +7730,12 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
   nextParams.offset = nextOffset;
   if (concreteY !== null) nextParams.bottomY = concreteY + nextOffset;
   if (Array.isArray(nextParams.origin)) nextParams.origin[1] += delta;
+  if (Array.isArray(nextParams.bottomProfile)) {
+    nextParams.bottomProfile = nextParams.bottomProfile.map((point) => ({
+      ...point,
+      y: point.y + delta,
+    }));
+  }
 
   state.facadeRows[rowIndex] = { ...row, params: nextParams };
   const panelScroll = dom.facadeGroups.scrollTop;
@@ -7766,6 +7833,24 @@ function buildFacadeRow(params) {
   const rowLength = Number.isFinite(params.length)
     ? params.length
     : (params.count - 1) * params.effectiveWidth + params.width;
+
+  let bottomProfile = Array.isArray(params.bottomProfile) && params.bottomProfile.length >= 2
+    ? params.bottomProfile
+    : null;
+  if (!bottomProfile) {
+    bottomProfile = buildFacadeBottomProfile(
+      origin,
+      axisX,
+      rowLength,
+      params.offset ?? state.facadeOffset,
+    );
+    if (bottomProfile?.length) params.bottomProfile = bottomProfile;
+  }
+  const rowBottomY = bottomProfile?.length
+    ? Math.min(...bottomProfile.map((point) => point.y))
+    : params.bottomY;
+  params.bottomY = rowBottomY;
+  origin.y = rowBottomY;
 
   const wallProfile = buildFacadeWallTopProfile(
     origin, axisX, rowLength, cutBottomY, 2.5, axisZ,
@@ -7898,19 +7983,19 @@ function buildFacadeRow(params) {
 
     const leftPoint = new THREE.Vector3(
       origin.x + axisX.x * leftOffset,
-      params.bottomY,
+      rowBottomY,
       origin.z + axisX.z * leftOffset,
     );
     const rightSampleOffset = Math.min(rightOffset, rowLength);
     const rightPoint = new THREE.Vector3(
       origin.x + axisX.x * rightSampleOffset,
-      params.bottomY,
+      rowBottomY,
       origin.z + axisX.z * rightSampleOffset,
     );
 
     const sheetContext = purlinContext;
-    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, params.bottomY, axisZ, bounds, sheetContext);
-    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, params.bottomY, axisZ, bounds, sheetContext);
+    const topLeft = facadeTopAt(leftPoint.x, leftPoint.z, rowBottomY, axisZ, bounds, sheetContext);
+    const topRight = facadeTopAt(rightPoint.x, rightPoint.z, rowBottomY, axisZ, bounds, sheetContext);
     if (topLeft === null || topRight === null) continue;
 
     const topPlanes = useTopClip
@@ -7926,17 +8011,19 @@ function buildFacadeRow(params) {
     for (let vertex = 0; vertex < position.count; vertex++) {
       const x = THREE.MathUtils.clamp(position.getX(vertex) / baseWidth, 0, 1);
       const y = THREE.MathUtils.clamp(position.getY(vertex) / baseHeight, 0, 1);
+      const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
+      const bottomWorld = facadeBottomAt(bottomProfile, t, rowBottomY);
+      const localBottom = Math.max(0, bottomWorld - rowBottomY);
       if (tallCut) {
-        position.setY(vertex, y * topClipHeight);
+        position.setY(vertex, localBottom + y * (topClipHeight - localBottom));
         continue;
       }
-      const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
       const purlinTop = facadePurlinTopForT(sheetContext, t);
       const topY = purlinTop !== null
         ? purlinTop
         : topLeft + (topRight - topLeft) * x;
-      const height = Math.max(0.08, topY - params.bottomY);
-      position.setY(vertex, y * height);
+      const localTop = Math.max(localBottom + 0.08, topY - rowBottomY);
+      position.setY(vertex, localBottom + y * (localTop - localBottom));
     }
 
     position.needsUpdate = true;
@@ -7986,11 +8073,15 @@ function buildFacadeRow(params) {
       ownsMaterial = true;
     }
 
+    const sheetBottom = Math.min(
+      facadeBottomAt(bottomProfile, visibleStartT, rowBottomY),
+      facadeBottomAt(bottomProfile, visibleEndT, rowBottomY),
+    );
     const sheetData = {
       mesh: null,
       index,
-      length: Math.max(0, visibleTop - params.bottomY),
-      bottomY: params.bottomY,
+      length: Math.max(0, visibleTop - sheetBottom),
+      bottomY: sheetBottom,
       topLeft,
       topRight,
       visibleTop,
@@ -8019,12 +8110,14 @@ function buildFacadeRow(params) {
         const x = THREE.MathUtils.clamp(proxyPosition.getX(vertex) / baseWidth, 0, 1);
         const y = THREE.MathUtils.clamp(proxyPosition.getY(vertex) / baseHeight, 0, 1);
         const t = THREE.MathUtils.clamp(leftOffset + x * params.width, 0, rowLength);
+        const bottomWorld = facadeBottomAt(bottomProfile, t, rowBottomY);
+        const localBottom = Math.max(0, bottomWorld - rowBottomY);
         const purlinTop = facadePurlinTopForT(sheetContext, t);
         const topY = purlinTop !== null
           ? purlinTop
           : topLeft + (topRight - topLeft) * x;
-        const height = Math.max(0.08, topY - params.bottomY);
-        proxyPosition.setY(vertex, y * height);
+        const localTop = Math.max(localBottom + 0.08, topY - rowBottomY);
+        proxyPosition.setY(vertex, localBottom + y * (localTop - localBottom));
       }
       proxyPosition.needsUpdate = true;
       proxyGeometry.computeVertexNormals();
@@ -8600,7 +8693,15 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   const originPoint = axisX.dot(raw) >= 0 ? startPoint.clone() : secondPoint.clone();
 
   const concreteY = findFacadeConcreteY(startPoint);
-  const bottomY = concreteY + state.facadeOffset;
+  const bottomProfile = buildFacadeBottomProfile(
+    new THREE.Vector3(originPoint.x, 0, originPoint.z),
+    axisX,
+    length,
+    state.facadeOffset,
+  );
+  const bottomY = bottomProfile?.length
+    ? Math.min(...bottomProfile.map((point) => point.y))
+    : concreteY + state.facadeOffset;
   const origin = new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
     .addScaledVector(axisZ, FACADE_WALL_STANDOFF);
 
@@ -8622,6 +8723,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     count,
     length,
   };
+  if (bottomProfile?.length) params.bottomProfile = bottomProfile;
 
   let placed = 0;
   recordHistoryAction(t('historyFacade'), () => {
