@@ -134,7 +134,7 @@ function normalizeVector(value, label) {
   if (!Array.isArray(value) || value.length !== 3) {
     throw invalid(`Facade ${label} must have three coordinates.`);
   }
-  return value.map((entry) => normalizeFinite(entry, `facade ${label}`));
+  return value.map((entry) => normalizeFinite(entry, `${label} component`));
 }
 
 function normalizeFinite(value, label) {
