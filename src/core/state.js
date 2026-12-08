@@ -1,4 +1,4 @@
-import * as THREE from './three.js';
+﻿import * as THREE from './three.js';
 import { REDUCED_MOTION } from './utils.js';
 
 export const state = {
@@ -107,3 +107,4 @@ export const state = {
   batchSources: null,
   elementByBatch: null,
 }
+

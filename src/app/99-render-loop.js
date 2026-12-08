@@ -1,4 +1,4 @@
-/* ---------- render loop ---------- */
+﻿/* ---------- render loop ---------- */
 
 decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
@@ -113,4 +113,5 @@ const app = {
 initLibrary(app);
 
 requestAnimationFrame(animate);
+
 

@@ -1,4 +1,4 @@
-/* ---------- facade mode ---------- */
+﻿/* ---------- facade mode ---------- */
 
 const facadeRaycaster = new THREE.Raycaster();
 const facadeDown = new THREE.Vector3(0, -1, 0);
@@ -76,9 +76,9 @@ function measureFacadeElement(element) {
 
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
-  const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
+  const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
   const wallPattern = /wand|wall/i;
-  const purlinPattern = /koppelpfett|pfett|purlin|rafter|sparren|balken|beam|träger|traeger|joist/i;
+  const purlinPattern = /koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
 
   state.facadeConcreteTargets = state.elements.filter((element) =>
     concretePattern.test(element.group?.label || '') || concretePattern.test(element.name));
@@ -1095,7 +1095,7 @@ function setFacadePanelOpen(open) {
   dom.facadeChipCount.textContent = String(count);
   dom.btnFacadePanelChip.classList.toggle('visible', showChip);
   dom.btnFacadePanelChip.setAttribute('aria-hidden', String(!showChip));
-  dom.btnFacadePanelChip.setAttribute('aria-label', `${t('facadeElementsTitle')} · ${count}`);
+  dom.btnFacadePanelChip.setAttribute('aria-label', `${t('facadeElementsTitle')} В· ${count}`);
 }
 
 function renderFacadeSheetPanel(openPanel = false) {
@@ -1130,7 +1130,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     const caret = document.createElement('button');
     caret.type = 'button';
     caret.className = 'facade-group-caret';
-    caret.setAttribute('aria-label', expanded ? 'Свернуть группу' : 'Развернуть группу');
+    caret.setAttribute('aria-label', expanded ? 'РЎРІРµСЂРЅСѓС‚СЊ РіСЂСѓРїРїСѓ' : 'Р Р°Р·РІРµСЂРЅСѓС‚СЊ РіСЂСѓРїРїСѓ');
     const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
     caretSvg.setAttribute('viewBox', '0 0 24 24');
     caretSvg.setAttribute('aria-hidden', 'true');
@@ -1277,4 +1277,5 @@ function refreshFacadeSheets(openPanel = false) {
 
   renderFacadeSheetPanel(openPanel);
 }
+
 

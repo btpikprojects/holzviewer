@@ -1,4 +1,4 @@
-function buildFacadeSheetOutline(sheet) {
+﻿function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
@@ -549,10 +549,9 @@ function buildFacadeRow(params) {
 }
 
 /**
- * Tiles the selected sheet over a roof plane. The sheet X spans the roof width
- * (the two clicked edges), Y climbs the slope, Z is the roof normal. The last
- * sheet in each direction is clipped instead of scaled, so the corrugation
- * keeps its size.
+ * Lays one sheet per width column and stretches it from the eave to the ridge
+ * or rear wall. Only the last column is clipped, so the corrugation keeps its
+ * size and the slope has no one-metre row seams.
  */
 function buildFacadeRoof(params) {
   const info = state.facadeGeometries?.[params.elementId] || null;
@@ -574,9 +573,8 @@ function buildFacadeRoof(params) {
   const sheetWidth = Number(params.sheetWidth) || info?.base?.width || 1.08;
   const sheetHeight = Number(params.sheetHeight) || info?.base?.height || 1;
   const effectiveWidth = Number(params.effectiveWidth) || sheetWidth;
-  const effectiveHeight = Number(params.effectiveHeight) || sheetHeight;
   const columns = Math.max(1, Math.ceil((roofWidth - sheetWidth) / Math.max(effectiveWidth, 1e-6)) + 1);
-  const rows = Math.max(1, Math.ceil((roofLength - sheetHeight) / Math.max(effectiveHeight, 1e-6)) + 1);
+  const lengthScale = roofLength / Math.max(sheetHeight, 1e-6);
 
   const material = info?.material
     ? info.material.clone()
@@ -590,55 +588,40 @@ function buildFacadeRoof(params) {
     axisX.clone().negate(),
     origin.clone().addScaledVector(axisX, roofWidth),
   );
-  const clipLength = new THREE.Plane().setFromNormalAndCoplanarPoint(
-    axisY.clone().negate(),
-    origin.clone().addScaledVector(axisY, roofLength),
-  );
 
-  for (let row = 0; row < rows; row += 1) {
-    const top = row * effectiveHeight;
-    const remainingLength = roofLength - top;
-    if (remainingLength <= 0.015) continue;
+  for (let column = 0; column < columns; column += 1) {
+    const left = column * effectiveWidth;
+    const remainingWidth = roofWidth - left;
+    if (remainingWidth <= 0.015) continue;
 
-    for (let column = 0; column < columns; column += 1) {
-      const left = column * effectiveWidth;
-      const remainingWidth = roofWidth - left;
-      if (remainingWidth <= 0.015) continue;
+    const mesh = new THREE.Mesh(base.clone(), material);
+    mesh.position.copy(origin).addScaledVector(axisX, left);
+    mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.scale.set(1, lengthScale, 1);
 
-      const mesh = new THREE.Mesh(base.clone(), material);
-      mesh.position.copy(origin)
-        .addScaledVector(axisX, left)
-        .addScaledVector(axisY, top);
-      mesh.quaternion.setFromRotationMatrix(basis);
-
-      const clippingPlanes = [];
-      if (remainingWidth < sheetWidth - 0.001) clippingPlanes.push(clipWidth);
-      if (remainingLength < sheetHeight - 0.001) clippingPlanes.push(clipLength);
-      if (clippingPlanes.length) {
-        const clippedMaterial = material.clone();
-        clippedMaterial.clippingPlanes = clippingPlanes;
-        clippedMaterial.clipShadows = true;
-        mesh.material = clippedMaterial;
-        mesh.userData.ownsFacadeMaterial = true;
-      }
-
-      const visibleWidth = Math.min(sheetWidth, remainingWidth);
-      const visibleLength = Math.min(sheetHeight, remainingLength);
-      const sheet = {
-        mesh,
-        length: visibleLength,
-        bottomY: origin.y + top * axisY.y,
-        visibleTop: origin.y + (top + visibleLength) * axisY.y,
-        visibleWidth,
-        origin: origin.clone(),
-        axisX: axisX.clone(),
-        leftOffset: left,
-        width: sheetWidth,
-        rowOffset: top,
-      };
-      mesh.userData.facadeSheet = sheet;
-      group.add(mesh);
+    if (remainingWidth < sheetWidth - 0.001) {
+      const clippedMaterial = material.clone();
+      clippedMaterial.clippingPlanes = [clipWidth];
+      clippedMaterial.clipShadows = true;
+      mesh.material = clippedMaterial;
+      mesh.userData.ownsFacadeMaterial = true;
     }
+
+    const visibleWidth = Math.min(sheetWidth, remainingWidth);
+    const sheet = {
+      mesh,
+      length: roofLength,
+      bottomY: origin.y,
+      visibleTop: origin.y + roofLength * axisY.y,
+      visibleWidth,
+      origin: origin.clone(),
+      axisX: axisX.clone(),
+      leftOffset: left,
+      width: sheetWidth,
+      rowOffset: 0,
+    };
+    mesh.userData.facadeSheet = sheet;
+    group.add(mesh);
   }
 
   if (!group.children.length) {
@@ -991,6 +974,22 @@ function facadeRoofBeamProfile(pointA, pointB, widthAxis, halfRun = 12) {
   const bbox = new THREE.Box3();
   const size = new THREE.Vector3();
 
+  const samples = state.facadePurlinSamples || [];
+  if (samples.length) {
+    for (const sample of samples) {
+      if (Math.abs(sample.y - center.y) > 5) continue;
+      const width = (sample.x - center.x) * widthAxis.x + (sample.z - center.z) * widthAxis.z;
+      if (width < widthMin - 0.4 || width > widthMax + 0.4) continue;
+      const t = (sample.x - center.x) * slopeAxis.x + (sample.z - center.z) * slopeAxis.z;
+      if (Math.abs(t) > halfRun) continue;
+      const key = Math.round(t * 20) / 20;
+      const current = bins.get(key);
+      if (!current || sample.y > current.y) bins.set(key, { t: key, y: sample.y });
+    }
+    if (bins.size >= 3) return [...bins.values()].sort((a, b) => a.t - b.t);
+    bins.clear();
+  }
+
   for (const element of beams) {
     const object = element.object;
     if (!object) continue;
@@ -1078,7 +1077,17 @@ function facadeRoofProfileSegment(profile, tClick) {
   const segment = profile.slice(left, right + 1);
   if (segment.length < 3) return null;
 
-  const fit = fitFacadeProfileLine(segment);
+  const maxY = Math.max(...segment.map((point) => point.y));
+  const top = segment.filter((point) => point.y >= maxY - 0.03);
+  const topMin = Math.min(...top.map((point) => point.t));
+  const topMax = Math.max(...top.map((point) => point.t));
+  let fitPoints = segment;
+  if (top.length >= 2 && topMax - topMin >= 0.5) {
+    const lower = segment.filter((point) => point.y < maxY - 0.03 || point.t < topMin - 0.01);
+    if (lower.length >= 3) fitPoints = lower;
+  }
+
+  const fit = fitFacadeProfileLine(fitPoints);
   if (!fit || !Number.isFinite(fit.slope) || Math.abs(fit.slope) < 0.005) return null;
   return {
     slope: fit.slope,
@@ -1214,7 +1223,7 @@ function facadeRoofRearEnd(center, slopeAxis, widthAxis, widthMin, widthMax, hig
     const width = facadeRoofCornerProjection(bbox, widthAxis);
     if (width.max < widthMin - 0.5 || width.min > widthMax + 0.5) continue;
 
-    const t = facadeRoofCornerProjection(bbox, slopeAxis).min - centerProjection;
+    const t = facadeRoofCornerProjection(bbox, slopeAxis).max - centerProjection;
     if (t < highT - 0.2 || t > highT + 4) continue;
     if (best === null || t < best) best = t;
   }
@@ -2033,4 +2042,6 @@ function registerFacadeEvents() {
   });
   dom.btnFacadeCustomApply.addEventListener('click', () => applyFacadeColor(dom.facadeCustomColor.value));
 }
+
+
 

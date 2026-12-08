@@ -268,6 +268,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
       axisZ: params.axisZ,
       origin: params.origin,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
       min: bounds.min.toArray(),
       max: bounds.max.toArray(),
     };
@@ -283,7 +284,8 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
   expect(result.length).toBeLessThan(5);
   expect(result.axisZ[1]).toBeGreaterThan(0);
   expect(result.origin[2]).toBeGreaterThan(3.9);
-  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
   expect(result.max[1]).toBeGreaterThan(4.9);
   expect(result.min[1]).toBeGreaterThan(3.0);
 });
@@ -350,6 +352,7 @@ test('roof sheet faces outward on the rear gable slope', async ({ page }) => {
       axisZ: params.axisZ,
       origin: params.origin,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
       min: bounds.min.toArray(),
       max: bounds.max.toArray(),
     };
@@ -364,7 +367,8 @@ test('roof sheet faces outward on the rear gable slope', async ({ page }) => {
   expect(result.axisZ[1]).toBeGreaterThan(0.8);
   expect(result.axisZ[2]).toBeLessThan(-0.2);
   expect(result.origin[2]).toBeLessThan(-3.9);
-  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
   expect(result.max[1]).toBeGreaterThan(4.9);
 });
 
@@ -428,6 +432,7 @@ test('roof sheet stops at the rear wall for a single-slope roof', async ({ page 
       axisY: params.axisY,
       origin: params.origin,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
     };
   });
 
@@ -441,7 +446,8 @@ test('roof sheet stops at the rear wall for a single-slope roof', async ({ page 
   expect(result.length).toBeLessThan(10.6);
   expect(result.axisY[1]).toBeGreaterThan(0.1);
   expect(result.origin[2]).toBeGreaterThan(4.9);
-  expect(result.sheets).toBeGreaterThan(15);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
 });
 
 test('roof sheet follows the purlin plane on a single-slope garage row', async ({ page }) => {
@@ -503,6 +509,7 @@ test('roof sheet follows the purlin plane on a single-slope garage row', async (
       axisY: params.axisY,
       origin: params.origin,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
     };
   });
 
@@ -519,7 +526,8 @@ test('roof sheet follows the purlin plane on a single-slope garage row', async (
   expect(result.origin[2]).toBeLessThan(4.2);
   expect(result.origin[1]).toBeGreaterThan(3.7);
   expect(result.origin[1]).toBeLessThan(4.0);
-  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
 });
 
 test('roof sheet stops at the ridge on a purlin gable', async ({ page }) => {
@@ -582,6 +590,7 @@ test('roof sheet stops at the ridge on a purlin gable', async ({ page }) => {
       axisY: params.axisY,
       origin: params.origin,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
     };
   });
 
@@ -597,7 +606,8 @@ test('roof sheet stops at the ridge on a purlin gable', async ({ page }) => {
   expect(result.axisY[2]).toBeGreaterThan(0.8);
   expect(result.origin[2]).toBeGreaterThan(-0.2);
   expect(result.origin[2]).toBeLessThan(0.2);
-  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
 });
 
 test('roof sheet takes the width from points on different slope positions', async ({ page }) => {
@@ -653,6 +663,7 @@ test('roof sheet takes the width from points on different slope positions', asyn
     return {
       rows: d.state.facadeRows.length,
       sheets: d.state.facadeSheets.length,
+      sheetLengths: d.state.facadeSheets.map((sheet) => sheet.length),
       width: row?.params?.width || 0,
       length: row?.params?.length || 0,
       axisY: row?.params?.axisY || [0, 0, 0],
@@ -669,5 +680,6 @@ test('roof sheet takes the width from points on different slope positions', asyn
   expect(result.axisY[1]).toBeGreaterThan(0.15);
   expect(result.origin[2]).toBeGreaterThan(3.5);
   expect(result.origin[2]).toBeLessThan(4.3);
-  expect(result.sheets).toBeGreaterThan(20);
+  expect(result.sheets).toBeGreaterThan(3);
+  expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
 });
