@@ -1013,6 +1013,7 @@ async function loadObjModel(objFile, files) {
     if (warnings.length) {
       toast(warnings.join(' '), 'warn', 7800);
     }
+    return true;
   } catch (error) {
     console.error(error);
     hideLoader();
@@ -1022,6 +1023,7 @@ async function loadObjModel(objFile, files) {
       'error',
       8000,
     );
+    return false;
   } finally {
     state.loading = false;
   }
@@ -1115,6 +1117,7 @@ async function loadDaeModel(daeFile, files) {
       const tail = names.length > 3 ? ` и ещё ${names.length - 3}` : '';
       toast(`В наборе нет текстур: ${shown}${tail}. Откройте папку целиком или добавьте файлы.`, 'warn', 7800);
     }
+    return true;
   } catch (error) {
     console.error(error);
     hideLoader();
@@ -1124,6 +1127,7 @@ async function loadDaeModel(daeFile, files) {
       'error',
       8000,
     );
+    return false;
   } finally {
     state.loading = false;
   }
@@ -1196,7 +1200,7 @@ function mergeFileSets(baseFiles, extraFiles) {
   return Array.from(byName.values());
 }
 
-async function handleFiles(rawFiles) {
+async function handleFiles(rawFiles, context = {}) {
   if (state.loading) {
     toast('Подождите, предыдущая модель ещё открывается.', 'info', 3000);
     return;
@@ -1233,7 +1237,18 @@ async function handleFiles(rawFiles) {
     return;
   }
 
-  await loadModel(models[0], files);
+  const loaded = await loadModel(models[0], files);
+  if (!loaded) return;
+
+  state.libraryProject = context.libraryProject || null;
+  if (!context.facade) return;
+
+  try {
+    await restoreFacadeProject(context.facade);
+  } catch (error) {
+    console.warn('Could not restore the saved facade', error);
+    toast(t('facadeRestoreFailed'), 'warn', 4200);
+  }
 }
 
 function downloadPreview() {

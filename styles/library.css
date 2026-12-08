@@ -324,6 +324,11 @@
     letter-spacing: .08em;
   }
 
+  .project-badge.facade {
+    border-color: rgba(122, 170, 255, .48);
+    color: #9fc2ff;
+  }
+
   .project-status {
     position: absolute;
     inset: 0;

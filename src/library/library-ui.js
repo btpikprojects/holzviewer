@@ -133,8 +133,8 @@ function renderLibrary(projects) {
     }
 
     const badge = document.createElement('span');
-    badge.className = 'project-badge';
-    badge.textContent = '3D';
+    badge.className = project.baseProjectId ? 'project-badge facade' : 'project-badge';
+    badge.textContent = project.baseProjectId ? t('facadeBadge') : '3D';
 
     const status = document.createElement('span');
     status.className = 'project-status';
@@ -335,9 +335,29 @@ async function loadLibraryProject(card, project) {
   const statusLabel = card.querySelector('.project-status span:last-child');
 
   try {
-    const files = await loadProjectFiles(state.libraryKey, project, card, statusLabel);
+    const baseProject = project.baseProjectId
+      ? state.libraryProjects.find((entry) => entry.id === project.baseProjectId)
+      : project;
+
+    if (!baseProject) {
+      toast(t('libraryBaseMissing'), 'warn', 6000);
+      return;
+    }
+    if (
+      !Array.isArray(baseProject.files)
+      || !baseProject.files.length
+      || baseProject.baseProjectId
+    ) {
+      toast(t('libraryBaseInvalid'), 'warn', 6000);
+      return;
+    }
+
+    const files = await loadProjectFiles(state.libraryKey, baseProject, card, statusLabel);
     setLibraryOpen(false);
-    await app.loadFiles(files);
+    await app.loadFiles(files, {
+      libraryProject: project,
+      facade: project.facade || null,
+    });
   } catch (error) {
     console.error('Project load failed', error);
     toast(t('libraryError'), 'warn', 5000);
