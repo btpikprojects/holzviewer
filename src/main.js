@@ -8722,6 +8722,26 @@ function facadeRoofBeamProfile(pointA, pointB, widthAxis, halfRun = 12) {
   return [...bins.values()].sort((a, b) => a.t - b.t);
 }
 
+function facadeRoofGlobalProfile(widthAxis, widthMin, widthMax, centerY) {
+  const samples = state.facadePurlinSamples || [];
+  if (!samples.length) return null;
+
+  const slopeAxis = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
+  const bins = new Map();
+  for (const sample of samples) {
+    if (Math.abs(sample.y - centerY) > 12) continue;
+    const width = sample.x * widthAxis.x + sample.z * widthAxis.z;
+    if (width < widthMin - 2 || width > widthMax + 2) continue;
+    const t = sample.x * slopeAxis.x + sample.z * slopeAxis.z;
+    const key = Math.round(t * 20) / 20;
+    const current = bins.get(key);
+    if (!current || sample.y > current.y) bins.set(key, { t: key, y: sample.y });
+  }
+
+  if (bins.size < 3) return null;
+  return [...bins.values()].sort((a, b) => a.t - b.t);
+}
+
 function facadeRoofProfileSegment(profile, tClick) {
   if (!profile || profile.length < 3) return null;
 
@@ -8789,6 +8809,104 @@ function facadeRoofProfileSegment(profile, tClick) {
   };
 }
 
+function facadeRoofProfileSpan(profile, tClick, preferredSign = 0) {
+  if (!profile || profile.length < 2) return null;
+
+  let start = 0;
+  let bestDistance = Infinity;
+  for (let index = 0; index < profile.length; index += 1) {
+    const distance = Math.abs(profile[index].t - tClick);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      start = index;
+    }
+  }
+
+  let uphill = preferredSign > 0 ? 1 : preferredSign < 0 ? -1 : 0;
+  if (!uphill) {
+    const before = start > 0 ? profile[start].y - profile[start - 1].y : 0;
+    const after = start < profile.length - 1 ? profile[start + 1].y - profile[start].y : 0;
+    uphill = Math.abs(after) >= Math.abs(before)
+      ? (after >= 0 ? 1 : -1)
+      : (before >= 0 ? 1 : -1);
+  }
+
+  // Climb the clicked slope until the purlin tops stop rising. The flat part
+  // at the top is the ridge (gable) or the crest (single slope). A real drop
+  // after that plateau is the opposite slope of a gable.
+  let high = start;
+  let maxY = profile[start].y;
+  let ridgeDrop = false;
+  for (let index = start + uphill; index >= 0 && index < profile.length; index += uphill) {
+    const previous = profile[index - uphill];
+    const point = profile[index];
+    if (Math.abs(point.t - previous.t) > 2) break;
+    if (point.y >= maxY - 0.03) {
+      maxY = Math.max(maxY, point.y);
+      high = index;
+      continue;
+    }
+    ridgeDrop = true;
+    break;
+  }
+
+  // Follow the same slope down to its eave. A gap or a rising point means the
+  // next roof section starts, so the sheet must stop here.
+  let low = start;
+  let minY = profile[start].y;
+  for (let index = start - uphill; index >= 0 && index < profile.length; index -= uphill) {
+    const previous = profile[index + uphill];
+    const point = profile[index];
+    if (Math.abs(point.t - previous.t) > 2) break;
+    if (point.y <= minY + 0.03) {
+      minY = Math.min(minY, point.y);
+      low = index;
+      continue;
+    }
+    break;
+  }
+
+  const lo = Math.min(low, high);
+  const hi = Math.max(low, high);
+  const points = profile.slice(lo, hi + 1);
+
+  // A ridge purlin (or a flat crest) is horizontal and would pull the fitted
+  // slope towards zero, so fit the sloping part only.
+  const topY = Math.max(...points.map((point) => point.y));
+  const sloping = points.filter((point) => point.y < topY - 0.03);
+  const line = fitFacadeProfileLine(sloping.length >= 3 ? sloping : points);
+  if (!line || !Number.isFinite(line.slope) || Math.abs(line.slope) < 0.005) return null;
+
+  let opposite = null;
+  if (ridgeDrop) {
+    const beyond = profile.filter((point) => {
+      const delta = (point.t - profile[high].t) * uphill;
+      return delta > 0.05 && delta <= 4;
+    });
+    if (beyond.length >= 2) {
+      const oppositeLine = fitFacadeProfileLine(beyond);
+      if (oppositeLine && Number.isFinite(oppositeLine.slope)
+        && Math.abs(oppositeLine.slope) >= 0.01
+        && Math.sign(oppositeLine.slope) !== Math.sign(line.slope)) {
+        const denominator = line.slope - oppositeLine.slope;
+        if (Math.abs(denominator) > 1e-4) {
+          const ridgeT = (oppositeLine.intercept - line.intercept) / denominator;
+          if (Number.isFinite(ridgeT) && Math.abs(ridgeT - profile[high].t) <= 1.5) {
+            opposite = { ridgeT, line: oppositeLine };
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    line,
+    tLow: profile[low].t,
+    tHigh: opposite ? opposite.ridgeT : profile[high].t,
+    gable: Boolean(opposite),
+  };
+}
+
 function facadeRoofLocalWidthAxis(startHit) {
   const purlins = state.facadePurlinTargets || [];
   const element = startHit?.element;
@@ -8833,7 +8951,9 @@ function facadeRoofBoxExtent(bbox, axis) {
   return max - min;
 }
 
-function facadeRoofBlendeEdge(center, slopeAxis, widthAxis, widthMin, widthMax, tLow, roofY) {
+function facadeRoofBlendeEdge(
+  center, slopeAxis, widthAxis, widthMin, widthMax, tLow, roofY, slopeUp = 0,
+) {
   const centerProjection = center.dot(slopeAxis);
   let best = null;
 
@@ -8844,13 +8964,17 @@ function facadeRoofBlendeEdge(center, slopeAxis, widthAxis, widthMin, widthMax, 
     if (size.y < 0.3 || size.y > 0.65) continue;
     if (facadeRoofBoxExtent(bbox, slopeAxis) > 0.25) continue;
     if (facadeRoofBoxExtent(bbox, widthAxis) < 1) continue;
-    if (Math.abs(bbox.max.y - roofY) > 1) continue;
 
     const width = facadeRoofCornerProjection(bbox, widthAxis);
     if (width.max < widthMin - 0.3 || width.min > widthMax + 0.3) continue;
 
     const t = facadeRoofCornerProjection(bbox, slopeAxis).min - centerProjection;
-    if (t < tLow - 2.5 || t > tLow + 0.4) continue;
+    if (t < tLow - 4 || t > tLow + 0.4) continue;
+
+    // The eave trim follows the roof plane, so compare its top to the plane
+    // height at its own position instead of the height at the clicked row.
+    const planeY = roofY + slopeUp * (t - tLow);
+    if (Math.abs(bbox.max.y - planeY) > 0.5) continue;
     if (best === null || t < best) best = t;
   }
 
@@ -8865,7 +8989,7 @@ function facadeRoofRidgeCapCenter(profile, highT) {
   const top = near.filter((point) => point.y >= maxY - 0.03);
   if (top.length < 2) return null;
 
-  const beyond = profile.filter((point) => point.t > highT + 0.15);
+  const beyond = profile.filter((point) => point.t > highT + 0.15 && point.t <= highT + 2.2);
   if (!beyond.length) return null;
   if (!beyond.some((point) => point.y < maxY - 0.05)) return null;
 
@@ -8931,6 +9055,8 @@ function facadeRoofRearEnd(center, slopeAxis, widthAxis, widthMin, widthMax, hig
 }
 
 function createFacadeRoofPurlinSolution(startHit, endHit) {
+  if ((state.facadePurlinTargets || []).length < 4) return null;
+
   const pointA = startHit.point.clone();
   const pointB = endHit.point.clone();
   const raw = pointB.clone().sub(pointA);
@@ -8944,30 +9070,17 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
     if (widthAxis.dot(flat) < 0) widthAxis.negate();
   }
 
-  let profile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
-  let segment = profile ? facadeRoofProfileSegment(profile, 0) : null;
-  if (!profile || !segment) return null;
+  const initialProfile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
+  if (!initialProfile) return null;
+  const segment = facadeRoofProfileSegment(initialProfile, 0);
 
   const slopeAxis = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
-  const firstSlopeH = slopeAxis.clone().multiplyScalar(Math.sign(segment.slope)).normalize();
+  const preferredSign = segment ? Math.sign(segment.slope) : 0;
+  const firstSlopeH = slopeAxis.clone()
+    .multiplyScalar(preferredSign || 1)
+    .normalize();
   widthAxis = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), firstSlopeH).normalize();
   if (widthAxis.dot(raw) < 0) widthAxis.negate();
-
-  const refinedProfile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
-  const refinedSegment = refinedProfile ? facadeRoofProfileSegment(refinedProfile, 0) : null;
-  if (refinedProfile && refinedSegment) {
-    profile = refinedProfile;
-    segment = refinedSegment;
-  }
-
-  const slope = segment.slope;
-  const slopeAxisFinal = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
-  const uphillSign = Math.sign(slope);
-  const slopeUp = Math.abs(slope);
-  const slopeH = slopeAxisFinal.clone().multiplyScalar(uphillSign).normalize();
-  const slopeDir = new THREE.Vector3(slopeH.x, slopeUp, slopeH.z).normalize();
-  const width = Math.abs(raw.dot(widthAxis));
-  if (width < 0.2) return null;
 
   const center = pointA.clone().add(pointB).multiplyScalar(0.5);
   const centerWidth = center.dot(widthAxis);
@@ -8975,39 +9088,71 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   const widthB = pointB.dot(widthAxis);
   const widthMin = Math.min(widthA, widthB);
   const widthMax = Math.max(widthA, widthB);
-  const sMin = segment.tMin * uphillSign;
-  const sMax = segment.tMax * uphillSign;
+
+  const slopeAxisFinal = new THREE.Vector3(-widthAxis.z, 0, widthAxis.x);
+  let span = null;
+  const globalProfile = facadeRoofGlobalProfile(widthAxis, widthMin, widthMax, center.y);
+  if (globalProfile) {
+    const tClick = center.x * slopeAxisFinal.x + center.z * slopeAxisFinal.z;
+    span = facadeRoofProfileSpan(
+      globalProfile.map((point) => ({ t: point.t - tClick, y: point.y })),
+      0,
+      preferredSign,
+    );
+  }
+
+  if (!span) {
+    const refinedProfile = facadeRoofBeamProfile(pointA, pointB, widthAxis);
+    if (refinedProfile) {
+      const refinedSegment = facadeRoofProfileSegment(refinedProfile, 0);
+      span = facadeRoofProfileSpan(
+        refinedProfile,
+        0,
+        refinedSegment ? Math.sign(refinedSegment.slope) : preferredSign,
+      );
+    }
+  }
+
+  if (!span) return null;
+
+  const line = span.line;
+  const slope = line.slope;
+  const uphillSign = Math.sign(slope);
+  const slopeUp = Math.abs(slope);
+  const slopeH = slopeAxisFinal.clone().multiplyScalar(uphillSign).normalize();
+  const slopeDir = new THREE.Vector3(slopeH.x, slopeUp, slopeH.z).normalize();
+  const width = Math.abs(raw.dot(widthAxis));
+  if (width < 0.2) return null;
+
+  const sMin = span.tLow * uphillSign;
+  const sMax = span.tHigh * uphillSign;
   let sLow = Math.min(sMin, sMax);
   let sHigh = Math.max(sMin, sMax);
-  const yAt = (s) => slopeUp * s + segment.intercept;
+  let gable = span.gable;
+  let endFound = span.gable;
+  const yAt = (s) => slopeUp * s + line.intercept;
   const roofYLow = yAt(sLow);
   const roofYHigh = yAt(sHigh);
 
   let blendeFound = false;
   const blendeT = facadeRoofBlendeEdge(
-    center, slopeH, widthAxis, widthMin, widthMax, sLow, roofYLow,
+    center, slopeH, widthAxis, widthMin, widthMax, sLow, roofYLow, slopeUp,
   );
   if (blendeT !== null && blendeT < sLow - 0.005) {
     sLow = blendeT;
     blendeFound = true;
   }
 
-  const profileUp = profile.map((point) => ({ t: point.t * uphillSign, y: point.y }));
-  let gable = false;
-  let endFound = false;
-  const ridgeCapT = facadeRoofRidgeCapCenter(profileUp, sHigh);
-  const oppositeT = facadeRoofOppositeRidge(profileUp, slopeUp, segment.intercept, sHigh, 1);
-  const ridgeT = oppositeT !== null ? oppositeT : ridgeCapT;
-  if (ridgeT !== null) {
-    sHigh = ridgeT;
-    gable = true;
-    endFound = true;
-  } else {
+  if (!gable) {
     const rearT = facadeRoofRearEnd(
       center, slopeH, widthAxis, widthMin, widthMax, sHigh, roofYHigh, facadeModelBounds(),
     );
     if (rearT > sHigh + 0.005) {
       sHigh = rearT;
+      endFound = true;
+    } else if (rearT >= sHigh - 0.25) {
+      // A wall or deck edge just below the last purlin is the real roof end.
+      sHigh = Math.min(sHigh, rearT);
       endFound = true;
     }
   }
@@ -9744,7 +9889,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
 }
 
 let lastViewKey = '';

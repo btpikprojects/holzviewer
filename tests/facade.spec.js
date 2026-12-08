@@ -611,6 +611,88 @@ test('roof sheet stops at the ridge on a purlin gable', async ({ page }) => {
   expect(result.sheetLengths.every((value) => Math.abs(value - result.length) < 0.01)).toBe(true);
 });
 
+test('one gable slope keeps the same sheet length from every purlin row', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/purlin-roof/gable.obj',
+    'tests/fixtures/purlin-roof/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeRoofMode === true, null, { timeout: 15000 });
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true, null, { timeout: 15000 });
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.up.set(0, 0, -1);
+    d.camera.position.set(0, 25, 0.01);
+    d.controls.target.set(0, 4.5, 0);
+    d.camera.lookAt(d.controls.target);
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const place = (z, y) => {
+      const a = project(-3, y, z);
+      const b = project(3, y, z);
+      d.handleFacadeClick(a.x, a.y);
+      d.handleFacadeClick(b.x, b.y);
+    };
+
+    // Near the eave, mid-slope and next to the ridge on the same gable slope.
+    place(1, 4.1);
+    place(3, 4.5);
+    place(5, 4.9);
+  });
+  await page.waitForTimeout(500);
+
+  const rows = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return d.state.facadeRows.map((row) => {
+      const origin = new d.THREE.Vector3(...row.params.origin);
+      const top = origin.clone()
+        .addScaledVector(new d.THREE.Vector3(...row.params.axisY), row.params.length);
+      return {
+        width: row.params.width,
+        length: row.params.length,
+        gable: row.params.gable,
+        originZ: origin.z,
+        originY: origin.y,
+        topZ: top.z,
+      };
+    });
+  });
+
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row.gable).toBe(true);
+    expect(row.width).toBeCloseTo(6, 1);
+    expect(row.length).toBeCloseTo(rows[0].length, 2);
+    expect(row.originZ).toBeCloseTo(rows[0].originZ, 2);
+    expect(row.originY).toBeCloseTo(rows[0].originY, 2);
+    expect(row.topZ).toBeCloseTo(rows[0].topZ, 2);
+  }
+});
+
 test('roof sheet takes the width from points on different slope positions', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
@@ -807,6 +889,54 @@ test('restoring a roof with skip keeps the gap', async ({ page }) => {
   expect(after.sheets).toBe(before.sheets - 1);
   expect(after.skip).toEqual([0]);
   expect(after.indexes).not.toContain(0);
+});
+
+test('the clicked purlin row does not change the roof sheet span', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const single = [
+      { t: -4.35, y: 4.97 },
+      { t: -3.0, y: 5.05 },
+      { t: -1.0, y: 5.16 },
+      { t: 1.0, y: 5.27 },
+      { t: 2.85, y: 5.37 },
+      { t: 3.2, y: 5.39 },
+      { t: 3.55, y: 5.4 },
+    ];
+    const gable = [
+      ...single,
+      { t: 3.9, y: 5.34 },
+      { t: 4.3, y: 5.23 },
+      { t: 5.0, y: 5.08 },
+    ];
+    const span = (profile, t) => d.facadeRoofProfileSpan(profile, t, 1);
+    return {
+      singleEave: span(single, -2),
+      singleCrest: span(single, 3.2),
+      gableEave: span(gable, -2),
+      gableRidge: span(gable, 3.4),
+    };
+  });
+
+  for (const pair of [
+    [result.singleEave, result.singleCrest],
+    [result.gableEave, result.gableRidge],
+  ]) {
+    expect(pair[0]).not.toBeNull();
+    expect(pair[1]).not.toBeNull();
+    expect(pair[0].tLow).toBeCloseTo(pair[1].tLow, 3);
+    expect(pair[0].tHigh).toBeCloseTo(pair[1].tHigh, 3);
+    expect(pair[0].line.slope).toBeCloseTo(pair[1].line.slope, 3);
+  }
+  expect(result.singleEave.gable).toBe(false);
+  expect(result.singleCrest.gable).toBe(false);
+  expect(result.gableEave.gable).toBe(true);
+  expect(result.gableRidge.gable).toBe(true);
+  expect(result.gableEave.tHigh).toBeGreaterThan(3.3);
+  expect(result.gableEave.tHigh).toBeLessThan(3.9);
 });
 
 test('a flat single-slope crest is not treated as a gable ridge', async ({ page }) => {
