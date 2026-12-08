@@ -808,3 +808,35 @@ test('restoring a roof with skip keeps the gap', async ({ page }) => {
   expect(after.skip).toEqual([0]);
   expect(after.indexes).not.toContain(0);
 });
+
+test('a flat single-slope crest is not treated as a gable ridge', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const single = [
+      { t: -4.35, y: 4.97 },
+      { t: -3.0, y: 5.05 },
+      { t: -1.0, y: 5.16 },
+      { t: 1.0, y: 5.27 },
+      { t: 2.85, y: 5.37 },
+      { t: 3.2, y: 5.39 },
+      { t: 3.55, y: 5.4 },
+    ];
+    const gable = [
+      ...single,
+      { t: 3.9, y: 5.34 },
+      { t: 4.3, y: 5.23 },
+      { t: 5.0, y: 5.08 },
+    ];
+    return {
+      single: d.facadeRoofRidgeCapCenter(single, 3.55),
+      gable: d.facadeRoofRidgeCapCenter(gable, 3.75),
+    };
+  });
+
+  expect(result.single).toBeNull();
+  expect(result.gable).toBeGreaterThan(2.8);
+  expect(result.gable).toBeLessThan(3.8);
+});

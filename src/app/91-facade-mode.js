@@ -1379,6 +1379,10 @@ function facadeRoofRidgeCapCenter(profile, highT) {
   const top = near.filter((point) => point.y >= maxY - 0.03);
   if (top.length < 2) return null;
 
+  const beyond = profile.filter((point) => point.t > highT + 0.15);
+  if (!beyond.length) return null;
+  if (!beyond.some((point) => point.y < maxY - 0.05)) return null;
+
   const minT = Math.min(...top.map((point) => point.t));
   const maxT = Math.max(...top.map((point) => point.t));
   if (maxT - minT < 0.5) return null;
@@ -1493,13 +1497,11 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
   const roofYLow = yAt(sLow);
   const roofYHigh = yAt(sHigh);
 
-  let blendeFound = false;
   const blendeT = facadeRoofBlendeEdge(
     center, slopeH, widthAxis, widthMin, widthMax, sLow, roofYLow,
   );
   if (blendeT !== null && blendeT < sLow - 0.005) {
     sLow = blendeT;
-    blendeFound = true;
   }
 
   const profileUp = profile.map((point) => ({ t: point.t * uphillSign, y: point.y }));
@@ -1523,7 +1525,6 @@ function createFacadeRoofPurlinSolution(startHit, endHit) {
     }
   }
 
-  if (!blendeFound) sLow -= 0.08;
   if (!endFound) sHigh += 0.08;
   if (sHigh <= sLow + 0.1) return null;
 
