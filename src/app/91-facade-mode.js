@@ -1,5 +1,9 @@
 ﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
 
+// The wall sheet geometry starts at its back face. Keep only a small
+// ventilation gap from the wood; the corrugation adds its own depth.
+const FACADE_WALL_STANDOFF = 0.005;
+
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -1110,7 +1114,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   const concreteY = findFacadeConcreteY(startPoint);
   const bottomY = concreteY + state.facadeOffset;
   const origin = new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
-    .addScaledVector(axisZ, 0.02);
+    .addScaledVector(axisZ, FACADE_WALL_STANDOFF);
 
   const width = state.facadeBase?.width || state.facadeElement?.width || 1.0839;
   const effectiveWidth = state.facadeElement?.effectiveWidth || 1.035;

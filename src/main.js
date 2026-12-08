@@ -4790,6 +4790,7 @@ function clearZoomTracking() {
   state.zoomStartCameraOffset = null;
   state.zoomStartTargetOffset = null;
   state.zoomStartDistance = 0;
+  state.zoomStartedAt = 0;
 }
 
 function updateCameraClipPlanes() {
@@ -5874,6 +5875,7 @@ dom.canvas.addEventListener('wheel', (event) => {
   const delta = Math.max(-180, Math.min(180, event.deltaY));
   const next = base * Math.exp(delta * 0.0007);
   state.zoomTargetDistance = THREE.MathUtils.clamp(next, 1e-6, 1e9);
+  state.zoomStartedAt = performance.now();
 }, { passive: false, capture: true });
 
 controls.addEventListener('start', () => {
@@ -7486,6 +7488,10 @@ function deleteFacadeSheet(sheet) {
 // ---- 91-facade-mode.js ----
 ﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
 
+// The wall sheet geometry starts at its back face. Keep only a small
+// ventilation gap from the wood; the corrugation adds its own depth.
+const FACADE_WALL_STANDOFF = 0.005;
+
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -8596,7 +8602,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   const concreteY = findFacadeConcreteY(startPoint);
   const bottomY = concreteY + state.facadeOffset;
   const origin = new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
-    .addScaledVector(axisZ, 0.02);
+    .addScaledVector(axisZ, FACADE_WALL_STANDOFF);
 
   const width = state.facadeBase?.width || state.facadeElement?.width || 1.0839;
   const effectiveWidth = state.facadeElement?.effectiveWidth || 1.035;
@@ -9920,43 +9926,39 @@ function animate(now) {
     if (progress >= 1) state.tween = null;
   }
 
-  if (state.customOrbit) {
-    updateCustomOrbit(delta);
-  } else {
-    controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
-    controls.update(delta);
+  if (state.zoomTargetDistance !== null && state.zoomStartedAt
+    && performance.now() - state.zoomStartedAt > 1800) {
+    clearZoomTracking();
   }
 
   if (state.hasModel && state.zoomTargetDistance !== null) {
-    const anchor = state.zoomAnchor;
-    const startCameraOffset = state.zoomStartCameraOffset;
-    const startTargetOffset = state.zoomStartTargetOffset;
+    const anchor = state.zoomAnchor || controls.target;
 
-    if (anchor && startCameraOffset && startTargetOffset) {
-      const current = camera.position.distanceTo(anchor);
+    const current = camera.position.distanceTo(anchor);
+    if (current > 1e-6) {
       const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
       const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
-      const scale = stepped / Math.max(state.zoomStartDistance, 1e-6);
+      const scale = stepped / current;
 
-      camera.position.copy(anchor).addScaledVector(startCameraOffset, scale);
-      controls.target.copy(anchor).addScaledVector(startTargetOffset, scale);
+      // Scale the current camera/target offsets instead of restoring the
+      // offsets captured before the gesture. Otherwise every frame undoes
+      // any orbit or auto-rotation applied in the previous frame.
+      camera.position.sub(anchor).multiplyScalar(scale).add(anchor);
+      controls.target.sub(anchor).multiplyScalar(scale).add(anchor);
 
       if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
         clearZoomTracking();
       }
     } else {
-      const current = camera.position.distanceTo(controls.target);
-      const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
-      const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
-      const direction = camera.position.clone().sub(controls.target);
-      if (direction.lengthSq() > 1e-12) {
-        direction.normalize();
-        camera.position.copy(controls.target).addScaledVector(direction, stepped);
-      }
-      if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
-        clearZoomTracking();
-      }
+      clearZoomTracking();
     }
+  }
+
+  if (state.customOrbit) {
+    updateCustomOrbit(delta);
+  } else {
+    controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
+    controls.update(delta);
   }
 
   updateCameraClipPlanes();

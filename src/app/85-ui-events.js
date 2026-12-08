@@ -387,6 +387,7 @@ dom.canvas.addEventListener('wheel', (event) => {
   const delta = Math.max(-180, Math.min(180, event.deltaY));
   const next = base * Math.exp(delta * 0.0007);
   state.zoomTargetDistance = THREE.MathUtils.clamp(next, 1e-6, 1e9);
+  state.zoomStartedAt = performance.now();
 }, { passive: false, capture: true });
 
 controls.addEventListener('start', () => {

@@ -55,6 +55,7 @@ export const state = {
   zoomStartCameraOffset: null,
   zoomStartTargetOffset: null,
   zoomStartDistance: 0,
+  zoomStartedAt: 0,
   customOrbit: null,
   pivotTween: null,
   panelOpen: false,

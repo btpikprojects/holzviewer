@@ -637,6 +637,7 @@ function clearZoomTracking() {
   state.zoomStartCameraOffset = null;
   state.zoomStartTargetOffset = null;
   state.zoomStartDistance = 0;
+  state.zoomStartedAt = 0;
 }
 
 function updateCameraClipPlanes() {

@@ -167,9 +167,13 @@ test('facade follows a gable roof with generic material names', async ({ page })
       }
     }
 
+    const wallBounds = new d.THREE.Box3().setFromObject(d.state.facadeWallTargets[0].object);
+
     return {
       sheets: sheets.length,
       axisZ: params.axisZ,
+      origin: params.origin,
+      wallMaxX: wallBounds.max.x,
       length: params.length,
       heightSpread: Math.max(...heights) - Math.min(...heights),
       first: { left: first.topLeft, right: first.topRight },
@@ -186,6 +190,9 @@ test('facade follows a gable roof with generic material names', async ({ page })
   expect(result.sheets).toBeGreaterThan(4);
   expect(Math.abs(result.axisZ[0])).toBeGreaterThan(0.9);
   expect(result.length).toBeGreaterThan(9);
+  const wallGap = Math.abs(result.origin[0] - result.wallMaxX);
+  expect(wallGap).toBeGreaterThan(0.002);
+  expect(wallGap).toBeLessThan(0.008);
   expect(result.heightSpread).toBeGreaterThan(0.5);
   expect(Math.abs(result.first.right - result.first.left)).toBeGreaterThan(0.2);
   expect(Math.abs(result.last.right - result.last.left)).toBeGreaterThan(0.2);

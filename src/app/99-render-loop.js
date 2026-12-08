@@ -35,43 +35,39 @@ function animate(now) {
     if (progress >= 1) state.tween = null;
   }
 
-  if (state.customOrbit) {
-    updateCustomOrbit(delta);
-  } else {
-    controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
-    controls.update(delta);
+  if (state.zoomTargetDistance !== null && state.zoomStartedAt
+    && performance.now() - state.zoomStartedAt > 1800) {
+    clearZoomTracking();
   }
 
   if (state.hasModel && state.zoomTargetDistance !== null) {
-    const anchor = state.zoomAnchor;
-    const startCameraOffset = state.zoomStartCameraOffset;
-    const startTargetOffset = state.zoomStartTargetOffset;
+    const anchor = state.zoomAnchor || controls.target;
 
-    if (anchor && startCameraOffset && startTargetOffset) {
-      const current = camera.position.distanceTo(anchor);
+    const current = camera.position.distanceTo(anchor);
+    if (current > 1e-6) {
       const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
       const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
-      const scale = stepped / Math.max(state.zoomStartDistance, 1e-6);
+      const scale = stepped / current;
 
-      camera.position.copy(anchor).addScaledVector(startCameraOffset, scale);
-      controls.target.copy(anchor).addScaledVector(startTargetOffset, scale);
+      // Scale the current camera/target offsets instead of restoring the
+      // offsets captured before the gesture. Otherwise every frame undoes
+      // any orbit or auto-rotation applied in the previous frame.
+      camera.position.sub(anchor).multiplyScalar(scale).add(anchor);
+      controls.target.sub(anchor).multiplyScalar(scale).add(anchor);
 
       if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
         clearZoomTracking();
       }
     } else {
-      const current = camera.position.distanceTo(controls.target);
-      const next = THREE.MathUtils.damp(current, state.zoomTargetDistance, 3.5, delta);
-      const stepped = THREE.MathUtils.clamp(next, 1e-6, 1e9);
-      const direction = camera.position.clone().sub(controls.target);
-      if (direction.lengthSq() > 1e-12) {
-        direction.normalize();
-        camera.position.copy(controls.target).addScaledVector(direction, stepped);
-      }
-      if (Math.abs(stepped - state.zoomTargetDistance) < Math.max(0.00005, state.zoomTargetDistance * 0.0001)) {
-        clearZoomTracking();
-      }
+      clearZoomTracking();
     }
+  }
+
+  if (state.customOrbit) {
+    updateCustomOrbit(delta);
+  } else {
+    controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
+    controls.update(delta);
   }
 
   updateCameraClipPlanes();
