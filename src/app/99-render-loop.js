@@ -39,7 +39,7 @@ function animate(now) {
     updateCustomOrbit(delta);
   } else {
     controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
-    controls.update();
+    controls.update(delta);
   }
 
   if (state.hasModel && state.zoomTargetDistance !== null) {
