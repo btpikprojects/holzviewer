@@ -2521,6 +2521,27 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expect(rightRunEnd).toBeCloseTo(-0.01, 3);
   expect(rightLast.clipPlanes).toBe(1);
 
+  // A second click on the same board must not add another Detail 1 frame.
+  await page.mouse.click(frameScreen.x, frameScreen.y);
+  await page.waitForTimeout(600);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(3);
+
+  const frameRestored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      elements: d.state.facadeRows.map((row) => row.params.elementId),
+    };
+  });
+  expect(frameRestored.rows).toBe(3);
+  expect(frameRestored.sheets).toBe(9);
+  expect(frameRestored.elements.filter((id) => id === 'detail1-blende')).toHaveLength(3);
+  await page.evaluate(() => globalThis.__holzDebug.clearFacadeRows());
+
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(800);
   const spanCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' });
@@ -2564,12 +2585,12 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   await page.waitForTimeout(250);
   await page.mouse.click(spanScreen.b.x, spanScreen.b.y);
   await page.waitForTimeout(1000);
-  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(4);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
 
   const spanResult = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     const round = (value) => Math.round(value * 1000) / 1000;
-    const row = d.state.facadeRows[3];
+    const row = d.state.facadeRows[0];
     const params = row.params;
     const pieces = row.group.children
       .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
@@ -2622,10 +2643,9 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
       elements: d.state.facadeRows.map((row) => row.params.elementId),
     };
   });
-  expect(restored.rows).toBe(4);
-  expect(restored.sheets).toBe(10);
-  expect(restored.elements.filter((id) => id === 'detail1-blende')).toHaveLength(3);
-  expect(restored.elements.filter((id) => id === 'detail1-span')).toHaveLength(1);
+  expect(restored.rows).toBe(1);
+  expect(restored.sheets).toBe(1);
+  expect(restored.elements).toEqual(['detail1-span']);
 });
 
 test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => {
@@ -2720,6 +2740,9 @@ test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => 
   expect(leftRows.filter(isTop)).toHaveLength(1);
   expect(leftRows.filter(isRight)).toHaveLength(1);
   expect(leftRows.filter(isLeft)).toHaveLength(0);
+
+  const leftDuplicate = await placeBoard(0);
+  expect(leftDuplicate).toHaveLength(0);
 
   const middleRows = await placeBoard(1);
   expect(middleRows).toHaveLength(3);

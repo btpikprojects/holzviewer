@@ -2270,6 +2270,10 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       toast(t('facadeDetailSpanNoHit'), 'info', 2400);
       return;
     }
+    if (facadeDetailBoardHasRows(hit.boardBox)) {
+      toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
+      return;
+    }
     if (state.facadeStage === 'first') {
       state.facadeStart = hit;
       state.facadeStage = 'second';
@@ -3779,7 +3783,6 @@ function facadeDetailRowSides(box, normal, widthAxis) {
   const selectedFrontRange = facadeBoxProjection(box, normal);
   const selectedThickness = selectedFrontRange.max - selectedFrontRange.min;
   const selectedWidth = facadeBoxProjection(box, widthAxis);
-  const selectedWidthSize = selectedWidth.max - selectedWidth.min;
   const selectedMinY = box.min.y;
   const selectedMaxY = box.max.y;
   const selectedHeight = selectedMaxY - selectedMinY;
@@ -3807,9 +3810,6 @@ function facadeDetailRowSides(box, normal, widthAxis) {
     const targetWidthRange = facadeBoxProjection(targetBox, widthAxis);
     const targetWidthSize = targetWidthRange.max - targetWidthRange.min;
     if (!(targetWidthSize >= 0.2)) continue;
-    // The same garage row is made of the same Blende width (for example
-    // 550 mm). Wider corner posts or narrower trims must not move the row edge.
-    if (Math.abs(targetWidthSize - selectedWidthSize) > 0.12) continue;
     widths.push(targetWidthRange);
   }
 
@@ -3823,6 +3823,19 @@ function facadeDetailRowSides(box, normal, widthAxis) {
     skipLeft: selectedWidth.min <= min + 0.02,
     skipRight: selectedWidth.max >= max - 0.02,
   };
+}
+
+function facadeDetailBoardHasRows(box) {
+  if (!box || box.isEmpty()) return false;
+  const area = box.clone().expandByScalar(0.02);
+  for (const row of state.facadeRows) {
+    const params = row.params;
+    if (!params) continue;
+    if (params.elementId !== 'detail1-blende' && params.elementId !== 'detail1-span') continue;
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    if (area.containsPoint(origin)) return true;
+  }
+  return false;
 }
 
 function createFacadeDetailFrameRow(hit) {
@@ -3846,6 +3859,10 @@ function createFacadeDetailFrameRow(hit) {
   const width = widthRange.max - widthRange.min;
   if (!(height >= 0.3) || !(thickness >= 0.02) || !(width >= 0.1)) {
     toast(t('facadeDetailNoHit'), 'info', 2400);
+    return;
+  }
+  if (facadeDetailBoardHasRows(box)) {
+    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
     return;
   }
 
@@ -3959,6 +3976,10 @@ function createFacadeDetailSpanRow(startHit, endHit) {
   const axisY = new THREE.Vector3().crossVectors(axisZ, axisX).normalize();
 
   const box = startHit.boardBox?.clone?.() || endHit.boardBox?.clone?.();
+  if (box && facadeDetailBoardHasRows(box)) {
+    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
+    return;
+  }
   if (box && !box.isEmpty()) {
     const center = box.getCenter(new THREE.Vector3());
     const toCenter = center.clone().sub(startHit.point);
