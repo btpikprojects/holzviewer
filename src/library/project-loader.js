@@ -32,7 +32,10 @@ export async function decryptFile(key, project, meta, blob) {
   );
   let result = new Blob([plain]);
   if (meta.encoding === 'gzip') {
-    result = await new Response(result.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+    const decompressed = await new Response(
+      result.stream().pipeThrough(new DecompressionStream('gzip')),
+    ).arrayBuffer();
+    result = new Blob([decompressed]);
   }
   return new File([result], meta.name, { type: mimeType(meta.name) });
 }
@@ -43,8 +46,10 @@ function fetchCandidates(path) {
   if (/^https?:/i.test(path)) return [path];
   const relative = path.replace(/^\/+/, '');
   const cdn = LIBRARY_CDN_BASE + relative;
-  const isGitHubPages = /(^|\.)github\.io$/i.test(window.location.hostname);
-  return isGitHubPages ? [cdn, path] : [path, cdn];
+  // Encrypted project files must match the current catalog IVs. The CDN's
+  // @main cache can lag behind a library save, so always try the site's own
+  // current copy first; the CDN remains a fallback.
+  return [relative, cdn];
 }
 
 async function fetchBlobWithRetry(path, attempts = 2) {
