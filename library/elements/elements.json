@@ -93,6 +93,30 @@
       "placement": "under",
       "anchor": "top",
       "offset": -0.022
+    },
+    {
+      "id": "detail1-blende",
+      "name": "Detail 1 — Blende",
+      "obj": "library/elements/detail1.obj",
+      "width": 1,
+      "height": 0.071,
+      "effectiveWidth": 1,
+      "overlap": 0,
+      "color": "#383e42",
+      "placement": "detail",
+      "detailMode": "frame"
+    },
+    {
+      "id": "detail1-span",
+      "name": "Detail 1 — Протяжка",
+      "obj": "library/elements/detail1.obj",
+      "width": 1,
+      "height": 0.071,
+      "effectiveWidth": 1,
+      "overlap": 0,
+      "color": "#383e42",
+      "placement": "detail",
+      "detailMode": "span"
     }
   ]
 }

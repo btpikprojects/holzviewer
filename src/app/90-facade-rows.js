@@ -89,6 +89,24 @@ function isFacadeBlendeTarget(element) {
   return horizontal[0] <= 0.25 && horizontal[1] >= 1;
 }
 
+function isFacadeDetailTarget(element) {
+  const object = element?.object;
+  if (!object || !isEffectivelyVisible(object)) return false;
+  if (state.facadeConcreteTargets?.includes(element)) return false;
+
+  const bbox = new THREE.Box3().setFromObject(object);
+  if (bbox.isEmpty()) return false;
+  const size = bbox.getSize(new THREE.Vector3());
+  if (size.y < 1.0) return false;
+
+  // A vertical board such as the 550 x 80 mm Blende: one narrow horizontal
+  // side and one wide side. Walls and large panels are excluded by the upper
+  // bound; the 70 mm Detail 1 wrap is meant for board-sized members.
+  const horizontal = [size.x, size.z].sort((a, b) => a - b);
+  return horizontal[0] >= 0.02 && horizontal[0] <= 0.2
+    && horizontal[1] >= 0.3 && horizontal[1] <= 2.5;
+}
+
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
@@ -161,6 +179,7 @@ function prepareFacadeTargets() {
   }
 
   state.facadeBlendeTargets = state.elements.filter(isFacadeBlendeTarget);
+  state.facadeDetailTargets = state.elements.filter(isFacadeDetailTarget);
 
   state.facadePurlinTopY = null;
   if (state.facadePurlinTargets.length) {
@@ -390,6 +409,75 @@ function pickFacadeBlendePoint(clientX, clientY) {
   }
 
   return null;
+}
+
+function pickFacadeDetailPoint(clientX, clientY, targets, broadFaceOnly = false) {
+  if (!state.hasModel) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const objects = (targets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!objects.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(objects)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (!element || !targets?.includes(element)) continue;
+    if (state.facadeConcreteTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (bbox.isEmpty()) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (broadFaceOnly) {
+      if (Math.abs(normal.y) > 0.55) continue;
+      normal.y = 0;
+      if (normal.lengthSq() < 1e-8) continue;
+      normal.normalize();
+      // Only the wide front/back faces can define the wrap frame. The narrow
+      // side faces would make the top run cross the board instead of span it.
+      const size = bbox.getSize(new THREE.Vector3());
+      const longAxis = size.x >= size.z
+        ? new THREE.Vector3(1, 0, 0)
+        : new THREE.Vector3(0, 0, 1);
+      if (Math.abs(normal.dot(longAxis)) > 0.35) continue;
+    }
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    return {
+      point,
+      normal,
+      element,
+      kind: 'surface',
+      hit: resolved,
+      boardBox: bbox,
+    };
+  }
+
+  return null;
+}
+
+function pickFacadeDetailFramePoint(clientX, clientY) {
+  return pickFacadeDetailPoint(clientX, clientY, state.facadeDetailTargets, true);
+}
+
+function pickFacadeDetailSpanPoint(clientX, clientY) {
+  return pickFacadeDetailPoint(clientX, clientY, state.facadeTargets, false);
 }
 
 function pickFacadeBaseSnap(clientX, clientY) {
@@ -1573,6 +1661,22 @@ function updateFacadeHud() {
       ? t('facadeRoofHintSecond')
       : t('facadeRoofHintFirst');
     dom.facadeHudMeta.textContent = t('facadeRoofHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
+  if (state.facadeDetailFrameMode) {
+    dom.facadeHudText.textContent = t('facadeDetailFrameHint');
+    dom.facadeHudMeta.textContent = t('facadeDetailFrameMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
+  if (state.facadeDetailSpanMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeDetailSpanHintSecond')
+      : t('facadeDetailSpanHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeDetailSpanMeta');
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }

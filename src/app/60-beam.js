@@ -556,13 +556,7 @@ function formatBeamLength(meters) {
 }
 
 function formatFacadeSheetLength(meters) {
-  if (meters >= 1) {
-    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(meters)} ${t('rulerUnitM')}`;
-  }
-  if (meters >= 0.01) {
-    return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(meters * 100)} ${t('rulerUnitCm')}`;
-  }
-  return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(meters * 1000)} ${t('rulerUnitMm')}`;
+  return `L = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(meters)} ${t('rulerUnitM')}`;
 }
 
 function createSectionSvg(metrics) {

@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1235,7 +1235,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1338,7 +1338,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1490,7 +1490,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1833,7 +1833,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2203,7 +2203,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(8);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2370,6 +2370,262 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(restored.under).toBe(true);
   expect(restored.originY).toBeCloseTo(screen.bottomY - 0.022, 3);
   expect(restored.originZ).toBeCloseTo(screen.backZ + 0.009, 3);
+});
+
+test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(10);
+  const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
+  await expect(frameCard).toHaveCount(1);
+  await frameCard.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeDetailFrameMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const frameScreen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const board = d.state.facadeDetailTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerY = (bounds.min.y + bounds.max.y) / 2;
+    const frontZ = bounds.max.z;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(centerX, centerY, frontZ).project(d.camera);
+    return {
+      x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      bounds: {
+        min: [bounds.min.x, bounds.min.y, bounds.min.z],
+        max: [bounds.max.x, bounds.max.y, bounds.max.z],
+      },
+    };
+  });
+
+  await page.mouse.click(frameScreen.x, frameScreen.y);
+  await page.waitForTimeout(1200);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(3);
+
+  const frameResult = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const round = (value) => Math.round(value * 1000) / 1000;
+    return d.state.facadeRows.map((row) => {
+      const params = row.params;
+      const pieces = row.group.children
+        .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+        .map((child) => {
+          const box = new d.THREE.Box3().setFromObject(child);
+          return {
+            left: round(child.userData.facadeSheet.leftOffset),
+            visibleWidth: round(child.userData.facadeSheet.visibleWidth),
+            min: [round(box.min.x), round(box.min.y), round(box.min.z)],
+            max: [round(box.max.x), round(box.max.y), round(box.max.z)],
+            clipPlanes: child.material.clippingPlanes?.length || 0,
+          };
+        });
+      return {
+        elementId: params.elementId,
+        origin: params.origin.map(round),
+        axisX: params.axisX.map(round),
+        axisY: params.axisY.map(round),
+        axisZ: params.axisZ.map(round),
+        length: round(params.length),
+        count: params.count,
+        width: params.width,
+        height: round(params.height),
+        rowHeight: round(params.rowHeight),
+        pieces,
+      };
+    });
+  });
+
+  expect(frameResult).toHaveLength(3);
+  const [top, left, right] = frameResult;
+  const expectAxis = (actual, expected) => {
+    expect(actual).toHaveLength(3);
+    actual.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 5));
+  };
+  const minX = frameScreen.bounds.min[0];
+  const maxX = frameScreen.bounds.max[0];
+  const maxZ = frameScreen.bounds.max[2];
+  expect(top.elementId).toBe('detail1-blende');
+  expect(top.origin[0]).toBeCloseTo(minX, 3);
+  expect(top.origin[1]).toBeCloseTo(2.929, 3);
+  expect(top.origin[2]).toBeCloseTo(maxZ, 3);
+  expectAxis(top.axisX, [1, 0, 0]);
+  expectAxis(top.axisY, [0, 1, 0]);
+  expectAxis(top.axisZ, [0, 0, 1]);
+  expect(top.length).toBeCloseTo(0.55, 3);
+  expect(top.count).toBe(1);
+  expect(top.pieces).toHaveLength(1);
+  expect(top.pieces[0].visibleWidth).toBeCloseTo(0.55, 3);
+  expect(top.pieces[0].clipPlanes).toBe(1);
+  const topRunEnd = top.origin[0]
+    + (top.pieces[0].left + top.pieces[0].visibleWidth) * top.axisX[0];
+  expect(topRunEnd).toBeCloseTo(maxX, 3);
+  expect(top.pieces[0].min[1]).toBeCloseTo(2.929, 3);
+  expect(top.pieces[0].max[1]).toBeCloseTo(3, 3);
+  expect(top.pieces[0].min[2]).toBeCloseTo(maxZ, 3);
+  expect(top.pieces[0].max[2]).toBeCloseTo(maxZ + 0.007, 2);
+
+  expect(left.elementId).toBe('detail1-blende');
+  expect(left.origin[0]).toBeCloseTo(minX, 3);
+  expect(left.origin[1]).toBeCloseTo(3, 3);
+  expect(left.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
+  expectAxis(left.axisX, [0, -1, 0]);
+  expectAxis(left.axisY, [0, 0, 1]);
+  expectAxis(left.axisZ, [-1, 0, 0]);
+  expect(left.length).toBeCloseTo(3.01, 3);
+  expect(left.count).toBe(4);
+  expect(left.pieces.map((piece) => piece.visibleWidth)).toEqual([1, 1, 1, 0.01]);
+  const leftLast = left.pieces[left.pieces.length - 1];
+  const leftRunEnd = left.origin[1] + (leftLast.left + leftLast.visibleWidth) * left.axisX[1];
+  expect(leftRunEnd).toBeCloseTo(-0.01, 3);
+  expect(leftLast.clipPlanes).toBe(1);
+
+  expect(right.elementId).toBe('detail1-blende');
+  expect(right.origin[0]).toBeCloseTo(maxX, 3);
+  expect(right.origin[1]).toBeCloseTo(-0.01, 3);
+  expect(right.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
+  expectAxis(right.axisX, [0, 1, 0]);
+  expectAxis(right.axisY, [0, 0, 1]);
+  expectAxis(right.axisZ, [1, 0, 0]);
+  expect(right.length).toBeCloseTo(3.01, 3);
+  expect(right.count).toBe(4);
+  const rightLast = right.pieces[right.pieces.length - 1];
+  const rightRunEnd = right.origin[1] + (rightLast.left + rightLast.visibleWidth) * right.axisX[1];
+  expect(rightRunEnd).toBeCloseTo(3, 3);
+  expect(rightLast.clipPlanes).toBe(1);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(800);
+  const spanCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' });
+  await expect(spanCard).toHaveCount(1);
+  await spanCard.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const spanScreen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const board = d.state.facadeDetailTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerY = (bounds.min.y + bounds.max.y) / 2;
+    const frontZ = bounds.max.z;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 0.1, 2, frontZ),
+      b: project(bounds.min.x + 0.45, 2, frontZ),
+    };
+  });
+
+  await page.mouse.click(spanScreen.a.x, spanScreen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(spanScreen.b.x, spanScreen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(4);
+
+  const spanResult = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const round = (value) => Math.round(value * 1000) / 1000;
+    const row = d.state.facadeRows[3];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: round(child.userData.facadeSheet.leftOffset),
+          visibleWidth: round(child.userData.facadeSheet.visibleWidth),
+          min: [round(box.min.x), round(box.min.y), round(box.min.z)],
+          max: [round(box.max.x), round(box.max.y), round(box.max.z)],
+        };
+      });
+    return {
+      elementId: params.elementId,
+      origin: params.origin.map(round),
+      axisX: params.axisX.map(round),
+      axisY: params.axisY.map(round),
+      axisZ: params.axisZ.map(round),
+      length: round(params.length),
+      pieces,
+    };
+  });
+
+  expect(spanResult.elementId).toBe('detail1-span');
+  expect(spanResult.origin[0]).toBeCloseTo(minX + 0.1, 3);
+  expect(spanResult.origin[1]).toBeCloseTo(1.929, 3);
+  expect(spanResult.origin[2]).toBeCloseTo(maxZ, 3);
+  expectAxis(spanResult.axisX, [1, 0, 0]);
+  expectAxis(spanResult.axisY, [0, 1, 0]);
+  expectAxis(spanResult.axisZ, [0, 0, 1]);
+  expect(spanResult.length).toBeCloseTo(0.35, 3);
+  expect(spanResult.pieces).toHaveLength(1);
+  expect(spanResult.pieces[0].visibleWidth).toBeCloseTo(0.35, 3);
+  const spanRunEnd = spanResult.origin[0]
+    + (spanResult.pieces[0].left + spanResult.pieces[0].visibleWidth) * spanResult.axisX[0];
+  expect(spanRunEnd).toBeCloseTo(minX + 0.45, 3);
+  expect(spanResult.pieces[0].min[1]).toBeCloseTo(1.929, 3);
+  expect(spanResult.pieces[0].max[1]).toBeCloseTo(2, 3);
+  expect(spanResult.pieces[0].min[2]).toBeCloseTo(maxZ, 3);
+  expect(spanResult.pieces[0].max[2]).toBeCloseTo(maxZ + 0.007, 2);
+
+  const restored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      elements: d.state.facadeRows.map((row) => row.params.elementId),
+    };
+  });
+  expect(restored.rows).toBe(4);
+  expect(restored.sheets).toBe(10);
+  expect(restored.elements.filter((id) => id === 'detail1-blende')).toHaveLength(3);
+  expect(restored.elements.filter((id) => id === 'detail1-span')).toHaveLength(1);
 });
 
 async function placeBlendeRowForHeight(page) {
