@@ -772,6 +772,45 @@ function snapRulerPoint(hit, clientX, clientY) {
   return snapRulerPointDetailed(hit, clientX, clientY).point;
 }
 
+function snapFacadeEdgePoint(hit, clientX, clientY) {
+  const mesh = hit?.object;
+  if (!mesh) return { point: hit?.point?.clone?.() ?? new THREE.Vector3(), kind: 'surface' };
+  const edges = getRulerEdges(mesh);
+  if (!edges.length) return { point: hit.point.clone(), kind: 'surface' };
+
+  const rect = dom.canvas.getBoundingClientRect();
+  let bestVertex = null;
+  let bestVertexDistance = 18;
+  for (const edge of edges) {
+    for (const vertex of [edge.a, edge.b]) {
+      const screen = rulerScreenPoint(vertex, rect);
+      if (!screen) continue;
+      const distance = Math.hypot(screen.x - clientX, screen.y - clientY);
+      if (distance < bestVertexDistance) {
+        bestVertexDistance = distance;
+        bestVertex = vertex.clone();
+      }
+    }
+  }
+  if (bestVertex) return { point: bestVertex, kind: 'vertex' };
+
+  let bestEdge = null;
+  let bestEdgeDistance = 14;
+  for (const edge of edges) {
+    rulerEdgeLine.set(edge.a, edge.b);
+    rulerEdgeLine.closestPointToPoint(hit.point, true, rulerEdgeClosest);
+    const screen = rulerScreenPoint(rulerEdgeClosest, rect);
+    if (!screen) continue;
+    const distance = Math.hypot(screen.x - clientX, screen.y - clientY);
+    if (distance < bestEdgeDistance) {
+      bestEdgeDistance = distance;
+      bestEdge = rulerEdgeClosest.clone();
+    }
+  }
+  if (bestEdge) return { point: bestEdge, kind: 'edge' };
+  return { point: hit.point.clone(), kind: 'surface' };
+}
+
 function getRulerEdges(mesh) {
   const cached = rulerEdgeCache.get(mesh);
   if (cached) return cached;
@@ -6425,7 +6464,7 @@ function pickFacadeBasePoint(clientX, clientY) {
     const point = rawHit.point.clone();
     if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
-    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
     const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
     const snapDistance = snapped.point.distanceTo(rawHit.point);
     const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
@@ -6433,12 +6472,47 @@ function pickFacadeBasePoint(clientX, clientY) {
       point: useSnap ? snapped.point : rawHit.point.clone(),
       normal,
       element,
-      kind: isConcrete ? 'concrete' : (useSnap ? snapped.kind : 'surface'),
+      kind: useSnap ? snapped.kind : (isConcrete ? 'concrete' : 'surface'),
       hit: resolved,
       concrete: isConcrete,
     };
   }
 
+  return null;
+}
+
+function pickFacadeBaseSnap(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const targets = [
+    ...(state.facadeWallTargets || []),
+    ...(state.facadeConcreteTargets || []),
+    ...(state.facadePurlinTargets || []),
+  ]
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    if (snapped.kind !== 'vertex' && snapped.kind !== 'edge') return null;
+    return {
+      point: snapped.point,
+      kind: snapped.kind,
+      element: facadeElementForHit(rawHit),
+      hit: resolved,
+    };
+  }
   return null;
 }
 
@@ -8770,12 +8844,24 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
   const referenceOrigin = new THREE.Vector3().fromArray(drag.referenceOrigin);
   const axisX = new THREE.Vector3().fromArray(drag.referenceAxisX);
   const axisZ = new THREE.Vector3().fromArray(drag.referenceAxisZ);
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
-  const ray = facadePointerRay(clientX, clientY);
-  const point = ray.intersectPlane(plane, new THREE.Vector3());
-  if (!point) return;
 
-  const rawT = point.clone().sub(referenceOrigin).dot(axisX);
+  const snap = pickFacadeBaseSnap(clientX, clientY);
+  let rawT = null;
+  if (snap) {
+    rawT = snap.point.clone().sub(referenceOrigin).dot(axisX);
+    positionRulerCursor(snap.point);
+    rulerCursor.material = snap.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : rulerEdgeCursorMaterial;
+  } else {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
+    const ray = facadePointerRay(clientX, clientY);
+    const point = ray?.intersectPlane(plane, new THREE.Vector3());
+    if (!point) return;
+    rawT = point.clone().sub(referenceOrigin).dot(axisX);
+    rulerCursor.visible = false;
+  }
+  if (!Number.isFinite(rawT)) return;
   let nextLength = drag.length;
   let nextOrigin = null;
 
@@ -8810,6 +8896,7 @@ function finishFacadeBaseDrag() {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  rulerCursor.visible = false;
   updateFacadeBaseHandle(drag.rowIndex);
   if (Math.abs(drag.length - drag.startLength) >= 0.002) {
     openFacadeBaseAdjust(drag.rowIndex, drag.beforeParams, drag.startLength);
@@ -8820,6 +8907,7 @@ function cancelFacadeBaseDrag(restore = true) {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  rulerCursor.visible = false;
   if (restore && drag.beforeParams) {
     replaceFacadeBaseRow(drag.rowIndex, drag.beforeParams);
   }
@@ -10550,7 +10638,9 @@ function updateFacadeCursor(clientX, clientY) {
 
   const hit = state.facadeRoofMode
     ? pickFacadeRoofPoint(clientX, clientY)
-    : pickFacadePoint(clientX, clientY);
+    : state.facadeBaseMode
+      ? pickFacadeBasePoint(clientX, clientY)
+      : pickFacadePoint(clientX, clientY);
   if (!hit) {
     hideRulerCursor();
     return;
@@ -10950,7 +11040,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
 }
 
 let lastViewKey = '';

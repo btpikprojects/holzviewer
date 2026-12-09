@@ -282,6 +282,45 @@ function snapRulerPoint(hit, clientX, clientY) {
   return snapRulerPointDetailed(hit, clientX, clientY).point;
 }
 
+function snapFacadeEdgePoint(hit, clientX, clientY) {
+  const mesh = hit?.object;
+  if (!mesh) return { point: hit?.point?.clone?.() ?? new THREE.Vector3(), kind: 'surface' };
+  const edges = getRulerEdges(mesh);
+  if (!edges.length) return { point: hit.point.clone(), kind: 'surface' };
+
+  const rect = dom.canvas.getBoundingClientRect();
+  let bestVertex = null;
+  let bestVertexDistance = 18;
+  for (const edge of edges) {
+    for (const vertex of [edge.a, edge.b]) {
+      const screen = rulerScreenPoint(vertex, rect);
+      if (!screen) continue;
+      const distance = Math.hypot(screen.x - clientX, screen.y - clientY);
+      if (distance < bestVertexDistance) {
+        bestVertexDistance = distance;
+        bestVertex = vertex.clone();
+      }
+    }
+  }
+  if (bestVertex) return { point: bestVertex, kind: 'vertex' };
+
+  let bestEdge = null;
+  let bestEdgeDistance = 14;
+  for (const edge of edges) {
+    rulerEdgeLine.set(edge.a, edge.b);
+    rulerEdgeLine.closestPointToPoint(hit.point, true, rulerEdgeClosest);
+    const screen = rulerScreenPoint(rulerEdgeClosest, rect);
+    if (!screen) continue;
+    const distance = Math.hypot(screen.x - clientX, screen.y - clientY);
+    if (distance < bestEdgeDistance) {
+      bestEdgeDistance = distance;
+      bestEdge = rulerEdgeClosest.clone();
+    }
+  }
+  if (bestEdge) return { point: bestEdge, kind: 'edge' };
+  return { point: hit.point.clone(), kind: 'surface' };
+}
+
 function getRulerEdges(mesh) {
   const cached = rulerEdgeCache.get(mesh);
   if (cached) return cached;

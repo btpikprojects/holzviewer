@@ -296,7 +296,7 @@ function pickFacadeBasePoint(clientX, clientY) {
     const point = rawHit.point.clone();
     if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
-    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
     const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
     const snapDistance = snapped.point.distanceTo(rawHit.point);
     const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
@@ -304,12 +304,47 @@ function pickFacadeBasePoint(clientX, clientY) {
       point: useSnap ? snapped.point : rawHit.point.clone(),
       normal,
       element,
-      kind: isConcrete ? 'concrete' : (useSnap ? snapped.kind : 'surface'),
+      kind: useSnap ? snapped.kind : (isConcrete ? 'concrete' : 'surface'),
       hit: resolved,
       concrete: isConcrete,
     };
   }
 
+  return null;
+}
+
+function pickFacadeBaseSnap(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const targets = [
+    ...(state.facadeWallTargets || []),
+    ...(state.facadeConcreteTargets || []),
+    ...(state.facadePurlinTargets || []),
+  ]
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    if (snapped.kind !== 'vertex' && snapped.kind !== 'edge') return null;
+    return {
+      point: snapped.point,
+      kind: snapped.kind,
+      element: facadeElementForHit(rawHit),
+      hit: resolved,
+    };
+  }
   return null;
 }
 

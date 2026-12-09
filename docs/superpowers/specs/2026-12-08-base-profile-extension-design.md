@@ -34,6 +34,14 @@ cut, the tip points outward, and the handle height is the profile level at that
 end. This keeps them visually attached to the element instead of floating in
 front of the lip.
 
+Base points and arrow drags now snap to the real mesh vertices and edges of the
+wood, curb and concrete (not just triangle diagonals). While placing, the same
+ruler cursor shows on concrete: cyan for a vertex, yellow for an edge, grey for
+a surface. While dragging an arrow, a nearby vertex/edge pulls the row end to
+its position along the run and shows the same cursor; otherwise the drag
+continues freely on the wall plane. This is the indicator and the magnetism the
+user asked for.
+
 ## Amendment — two-sided arrows, any-time access
 
 The first version put one handle on the row end and kept the start fixed. The

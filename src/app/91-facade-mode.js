@@ -979,12 +979,24 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
   const referenceOrigin = new THREE.Vector3().fromArray(drag.referenceOrigin);
   const axisX = new THREE.Vector3().fromArray(drag.referenceAxisX);
   const axisZ = new THREE.Vector3().fromArray(drag.referenceAxisZ);
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
-  const ray = facadePointerRay(clientX, clientY);
-  const point = ray.intersectPlane(plane, new THREE.Vector3());
-  if (!point) return;
 
-  const rawT = point.clone().sub(referenceOrigin).dot(axisX);
+  const snap = pickFacadeBaseSnap(clientX, clientY);
+  let rawT = null;
+  if (snap) {
+    rawT = snap.point.clone().sub(referenceOrigin).dot(axisX);
+    positionRulerCursor(snap.point);
+    rulerCursor.material = snap.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : rulerEdgeCursorMaterial;
+  } else {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
+    const ray = facadePointerRay(clientX, clientY);
+    const point = ray?.intersectPlane(plane, new THREE.Vector3());
+    if (!point) return;
+    rawT = point.clone().sub(referenceOrigin).dot(axisX);
+    rulerCursor.visible = false;
+  }
+  if (!Number.isFinite(rawT)) return;
   let nextLength = drag.length;
   let nextOrigin = null;
 
@@ -1019,6 +1031,7 @@ function finishFacadeBaseDrag() {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  rulerCursor.visible = false;
   updateFacadeBaseHandle(drag.rowIndex);
   if (Math.abs(drag.length - drag.startLength) >= 0.002) {
     openFacadeBaseAdjust(drag.rowIndex, drag.beforeParams, drag.startLength);
@@ -1029,6 +1042,7 @@ function cancelFacadeBaseDrag(restore = true) {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  rulerCursor.visible = false;
   if (restore && drag.beforeParams) {
     replaceFacadeBaseRow(drag.rowIndex, drag.beforeParams);
   }
@@ -2759,7 +2773,9 @@ function updateFacadeCursor(clientX, clientY) {
 
   const hit = state.facadeRoofMode
     ? pickFacadeRoofPoint(clientX, clientY)
-    : pickFacadePoint(clientX, clientY);
+    : state.facadeBaseMode
+      ? pickFacadeBasePoint(clientX, clientY)
+      : pickFacadePoint(clientX, clientY);
   if (!hit) {
     hideRulerCursor();
     return;

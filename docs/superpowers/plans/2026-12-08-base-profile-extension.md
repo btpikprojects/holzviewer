@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-base-profile-extension-design.md`
 
-> **Amendment 2026-12-08:** Both ends use small orange arrows. Either end moves while the opposite stays fixed; the arrows remain available outside facade mode. Step snapping is non-blocking when dragging outward, so the front end can reach the outer beam and the start end can reach the rear curb edge. The base picker accepts points on the wood or the concrete curb; the arrows sit on the end faces.
+> **Amendment 2026-12-08:** Both ends use small orange arrows. Either end moves while the opposite stays fixed; the arrows remain available outside facade mode. Step snapping is non-blocking when dragging outward, so the front end can reach the outer beam and the start end can reach the rear curb edge. The base picker accepts points on the wood or the concrete curb; the arrows sit on the end faces. Points and arrow drags snap to real vertices/edges and show the ruler cursor on concrete too.
 
 ## Global Constraints
 

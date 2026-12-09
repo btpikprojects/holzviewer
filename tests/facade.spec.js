@@ -1157,9 +1157,22 @@ test('base profile can be placed from curb points', async ({ page }) => {
     return {
       low: project(-4.2, 0.5, -0.1),
       high: project(4.2, 1.0, -0.1),
+      edge: project(-4.9, 0.5, -0.1),
       wallZ: bounds.max.z,
     };
   });
+
+  await page.mouse.move(screen.edge.x, screen.edge.y);
+  await page.waitForTimeout(250);
+  const cursor = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      visible: d.rulerCursor.visible,
+      color: d.rulerCursor.material.color.getHexString(),
+    };
+  });
+  expect(cursor.visible).toBe(true);
+  expect(['a5f3ff', 'ffd166']).toContain(cursor.color);
 
   await page.mouse.click(screen.low.x, screen.low.y);
   await page.waitForTimeout(250);
@@ -1420,6 +1433,59 @@ test('base profile can be extended from the start', async ({ page }) => {
   expect(after.end[0]).toBeCloseTo(drag.rowEnd[0], 1);
   expect(after.end[2]).toBeCloseTo(drag.rowEnd[2], 1);
   await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+});
+
+test('base row start snaps to the curb edge', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBaseRowForDrag(page);
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.controls.enabled = true;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const axisZ = new d.THREE.Vector3().fromArray(row.params.axisZ).normalize();
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .sort((a, b) => a.userData.facadeSheet.leftOffset - b.userData.facadeSheet.leftOffset);
+    const first = pieces[0].userData.facadeSheet;
+    const start = origin.clone()
+      .addScaledVector(axisX, -0.07)
+      .addScaledVector(axisZ, 0.01);
+    start.y = first.bottomY + 0.06;
+    const rowEnd = origin.clone().addScaledVector(axisX, row.params.length);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const p = point.clone().project(d.camera);
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const edge = project(new d.THREE.Vector3(-5.0, 0.5, -0.1));
+    return {
+      start: project(start),
+      end: { x: edge.x + 10, y: edge.y },
+      length: row.params.length,
+      rowEnd: rowEnd.toArray(),
+    };
+  });
+  await page.mouse.move(drag.start.x, drag.start.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const end = origin.clone().addScaledVector(axisX, row.params.length);
+    return { origin: origin.toArray(), length: row.params.length, end: end.toArray() };
+  });
+  expect(after.origin[0]).toBeCloseTo(-5.0, 1);
+  expect(after.length).toBeGreaterThan(drag.length + 0.2);
+  expect(after.end[0]).toBeCloseTo(drag.rowEnd[0], 1);
 });
 
 test('base row end snaps to a curb step', async ({ page }) => {
