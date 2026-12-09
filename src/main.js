@@ -12264,6 +12264,42 @@ function facadeBoxProjection(box, axis) {
   return { min, max };
 }
 
+function facadeDetailRowSides(box, normal, widthAxis) {
+  const keep = { skipLeft: false, skipRight: false };
+  const targets = state.facadeDetailTargets || [];
+  if (targets.length < 2) return keep;
+
+  const front = facadeBoxProjection(box, normal).max;
+  const selectedWidth = facadeBoxProjection(box, widthAxis);
+  const selectedMinY = box.min.y;
+  const selectedMaxY = box.max.y;
+  const widths = [];
+
+  for (const element of targets) {
+    if (!element.object) continue;
+    const targetBox = new THREE.Box3().setFromObject(element.object);
+    if (targetBox.isEmpty()) continue;
+    if (targetBox.max.y < selectedMinY - 0.25 || targetBox.min.y > selectedMaxY + 0.25) continue;
+
+    // Only boards on the same front plane belong to this garage row. Boards
+    // on the opposite facade project much further back along the normal.
+    const targetFront = facadeBoxProjection(targetBox, normal).max;
+    if (Math.abs(targetFront - front) > 0.12) continue;
+    widths.push(facadeBoxProjection(targetBox, widthAxis));
+  }
+
+  if (widths.length < 2) return keep;
+  const min = Math.min(...widths.map((entry) => entry.min));
+  const max = Math.max(...widths.map((entry) => entry.max));
+
+  // The outermost board of a garage row does not get a side trim on the
+  // garage-edge side; its inner side and the top trim remain.
+  return {
+    skipLeft: selectedWidth.min <= min + 0.02,
+    skipRight: selectedWidth.max >= max - 0.02,
+  };
+}
+
 function createFacadeDetailFrameRow(hit) {
   const box = hit?.boardBox?.clone?.();
   if (!box || box.isEmpty()) return;
@@ -12302,6 +12338,7 @@ function createFacadeDetailFrameRow(hit) {
   const right = widthRange.max;
   const elementId = state.facadeElement?.id || 'detail1-blende';
   const color = state.facadeElement?.color || state.facadeColor;
+  const rowSides = facadeDetailRowSides(box, normal, widthAxis);
   const rows = [];
 
   // Top: the 70 mm face lies on the front face, mirrored vertically so the
@@ -12316,9 +12353,9 @@ function createFacadeDetailFrameRow(hit) {
     }));
   }
 
-  // Left side: 70 mm face on the left side face, its front edge (the 7 mm
-  // hem) at the board front edge, from 10 mm below the bottom up to the top.
-  {
+  if (!rowSides.skipLeft) {
+    // Left side: 70 mm face on the left side face, its front edge (the 7 mm
+    // hem) at the board front edge, from 10 mm below the bottom up to the top.
     const axisX = up.clone().negate();
     const axisY = normal.clone();
     const axisZ = widthAxis.clone().negate();
@@ -12329,9 +12366,9 @@ function createFacadeDetailFrameRow(hit) {
     }));
   }
 
-  // Right side: same, from 10 mm below the bottom up to the top. The hem is
-  // at the front edge so both side hems form the visible front frame.
-  {
+  if (!rowSides.skipRight) {
+    // Right side: same, from 10 mm below the bottom up to the top. The hem is
+    // at the front edge so both side hems form the visible front frame.
     const axisX = up.clone();
     const axisY = normal.clone();
     const axisZ = widthAxis.clone();

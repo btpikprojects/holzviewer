@@ -2628,6 +2628,114 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expect(restored.elements.filter((id) => id === 'detail1-span')).toHaveLength(1);
 });
 
+test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetailFrameMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const boards = [];
+    for (const element of d.state.facadeDetailTargets || []) {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      if (box.isEmpty()) continue;
+      const size = box.getSize(new d.THREE.Vector3());
+      if (Math.abs(size.x - 0.55) > 0.03 || Math.abs(size.z - 0.08) > 0.03) continue;
+      if (size.y < 2.5) continue;
+      boards.push({ element, box });
+    }
+    boards.sort((a, b) => a.box.min.x - b.box.min.x);
+    const bounds = new d.THREE.Box3();
+    for (const board of boards) bounds.union(board.box);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    d.camera.position.set(center.x, center.y, bounds.max.z + 10);
+    d.controls.target.set(center.x, center.y, bounds.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    return {
+      count: boards.length,
+      points: boards.map(({ box }) => {
+        const boardCenter = box.getCenter(new d.THREE.Vector3());
+        const point = new d.THREE.Vector3(boardCenter.x, boardCenter.y, box.max.z).project(d.camera);
+        return {
+          x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+          y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+        };
+      }),
+    };
+  });
+  expect(screen.count).toBe(3);
+
+  const placeBoard = async (index) => {
+    const before = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length);
+    await page.mouse.click(screen.points[index].x, screen.points[index].y);
+    await page.waitForTimeout(1000);
+    return page.evaluate((start) => {
+      const d = globalThis.__holzDebug;
+      const round = (value) => Math.round(value * 1000) / 1000;
+      return d.state.facadeRows.slice(start).map((row) => {
+        const params = row.params;
+        return {
+          origin: params.origin.map(round),
+          axisX: params.axisX.map(round),
+          axisY: params.axisY.map(round),
+          axisZ: params.axisZ.map(round),
+          length: round(params.length),
+        };
+      });
+    }, before);
+  };
+
+  const isTop = (row) => Math.abs(row.axisZ[0]) < 0.01
+    && Math.abs(row.axisZ[1]) < 0.01
+    && Math.abs(row.axisZ[2] - 1) < 0.01;
+  const isLeft = (row) => Math.abs(row.axisZ[0] + 1) < 0.01;
+  const isRight = (row) => Math.abs(row.axisZ[0] - 1) < 0.01;
+
+  const leftRows = await placeBoard(0);
+  expect(leftRows).toHaveLength(2);
+  expect(leftRows.filter(isTop)).toHaveLength(1);
+  expect(leftRows.filter(isRight)).toHaveLength(1);
+  expect(leftRows.filter(isLeft)).toHaveLength(0);
+
+  const middleRows = await placeBoard(1);
+  expect(middleRows).toHaveLength(3);
+  expect(middleRows.filter(isTop)).toHaveLength(1);
+  expect(middleRows.filter(isLeft)).toHaveLength(1);
+  expect(middleRows.filter(isRight)).toHaveLength(1);
+
+  const rightRows = await placeBoard(2);
+  expect(rightRows).toHaveLength(2);
+  expect(rightRows.filter(isTop)).toHaveLength(1);
+  expect(rightRows.filter(isLeft)).toHaveLength(1);
+  expect(rightRows.filter(isRight)).toHaveLength(0);
+
+  await page.evaluate(() => globalThis.__holzDebug.clearFacadeRows());
+});
+
 async function placeBlendeRowForHeight(page) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
