@@ -3776,9 +3776,12 @@ function facadeDetailRowSides(box, normal, widthAxis) {
   if (targets.length < 2) return keep;
 
   const front = facadeBoxProjection(box, normal).max;
+  const selectedFrontRange = facadeBoxProjection(box, normal);
+  const selectedThickness = selectedFrontRange.max - selectedFrontRange.min;
   const selectedWidth = facadeBoxProjection(box, widthAxis);
   const selectedMinY = box.min.y;
   const selectedMaxY = box.max.y;
+  const selectedHeight = selectedMaxY - selectedMinY;
   const widths = [];
 
   for (const element of targets) {
@@ -3787,10 +3790,16 @@ function facadeDetailRowSides(box, normal, widthAxis) {
     if (targetBox.isEmpty()) continue;
     if (targetBox.max.y < selectedMinY - 0.25 || targetBox.min.y > selectedMaxY + 0.25) continue;
 
-    // Only boards on the same front plane belong to this garage row. Boards
-    // on the opposite facade project much further back along the normal.
-    const targetFront = facadeBoxProjection(targetBox, normal).max;
-    if (Math.abs(targetFront - front) > 0.12) continue;
+    const targetHeight = targetBox.max.y - targetBox.min.y;
+    if (Math.abs(targetHeight - selectedHeight) > 0.3) continue;
+
+    // Only boards on the same front plane and with the same thickness belong
+    // to this garage row. Other vertical boards on the facade (posts, thinner
+    // trims or the horizontal Blende) would otherwise widen the row extremes.
+    const targetFrontRange = facadeBoxProjection(targetBox, normal);
+    if (Math.abs(targetFrontRange.max - front) > 0.12) continue;
+    const targetThickness = targetFrontRange.max - targetFrontRange.min;
+    if (Math.abs(targetThickness - selectedThickness) > 0.03) continue;
     widths.push(facadeBoxProjection(targetBox, widthAxis));
   }
 
