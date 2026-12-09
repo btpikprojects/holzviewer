@@ -50,7 +50,9 @@ function selectFacadeSheet(sheet) {
   } else {
     state.facadeBaseHandleRow = null;
   }
-  state.facadeBlendeHandleRow = sheet.row?.params?.kind === 'blende' ? sheet.rowIndex : null;
+  state.facadeBlendeHandleRow = sheet.row?.params?.kind === 'blende' && !sheet.row?.params?.strip
+    ? sheet.rowIndex
+    : null;
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
   if (Number.isInteger(sheet.rowIndex)) state.facadeExpandedRows.add(sheet.rowIndex);
@@ -1183,7 +1185,7 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   const handles = ensureFacadeBlendeHandles();
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || row.params?.kind !== 'blende') {
+  if (!row || row.params?.kind !== 'blende' || row.params?.strip) {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
     state.facadeBlendeHoverSide = null;
@@ -2028,7 +2030,7 @@ async function enterFacadeMode() {
   if (state.facadeBlendeMode) {
     let lastBlende = null;
     state.facadeRows.forEach((row, index) => {
-      if (row.params?.kind === 'blende') lastBlende = index;
+      if (row.params?.kind === 'blende' && !row.params.strip) lastBlende = index;
     });
     state.facadeBlendeHandleRow = lastBlende;
   }
@@ -3306,13 +3308,18 @@ function createFacadeBlendeRow(startHit, endHit) {
     ? startHit.boardBox.clone()
     : new THREE.Box3().setFromObject(startHit.element.object);
   if (boardBox.isEmpty()) return;
-  const rowHeight = boardBox.max.y - boardBox.min.y;
-  const bottomY = boardBox.min.y;
-  if (!(rowHeight >= 0.05)) return;
 
+  const strip = Boolean(state.facadeElement?.strip);
+  const initialOffset = strip && Number.isFinite(Number(state.facadeElement?.offset))
+    ? Number(state.facadeElement.offset)
+    : 0;
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 1.1293;
   const height = info?.base?.height || state.facadeElement?.height || 1;
+  const rowHeight = strip ? height : boardBox.max.y - boardBox.min.y;
+  const bottomY = strip ? boardBox.min.y + initialOffset : boardBox.min.y;
+  if (!(rowHeight >= 0.05)) return;
+
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
 
@@ -3332,9 +3339,10 @@ function createFacadeBlendeRow(startHit, endHit) {
     count,
     length,
     bottomY,
-    offset: 0,
+    offset: initialOffset,
     color: state.facadeElement?.color || state.facadeColor,
   };
+  if (strip) params.strip = true;
 
   let placed = 0;
   recordHistoryAction(t('historyFacade'), () => {
@@ -3343,7 +3351,7 @@ function createFacadeBlendeRow(startHit, endHit) {
       placed = group.children.length;
       state.facadeRows.push({ group, params });
       state.facadeBaseHandleRow = null;
-      state.facadeBlendeHandleRow = state.facadeRows.length - 1;
+      state.facadeBlendeHandleRow = strip ? null : state.facadeRows.length - 1;
       refreshFacadeSheets(true);
     }
   });

@@ -154,6 +154,7 @@ function normalizeRow(value, index) {
     row.count = count;
     row.effectiveWidth = normalizePositive(value.effectiveWidth, `row ${index} effectiveWidth`);
     row.rowHeight = normalizePositive(value.rowHeight, `row ${index} rowHeight`);
+    if (value.strip === true) row.strip = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }

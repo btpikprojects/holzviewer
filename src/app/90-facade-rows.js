@@ -1477,7 +1477,9 @@ function updateFacadeHud() {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeBlendeHintSecond')
       : t('facadeBlendeHintFirst');
-    dom.facadeHudMeta.textContent = t('facadeBlendeHintMeta');
+    dom.facadeHudMeta.textContent = state.facadeElement?.strip
+      ? t('facadeBlendeStripHintMeta')
+      : t('facadeBlendeHintMeta');
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }
@@ -1640,7 +1642,10 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetRow.className = 'facade-setting-row';
     const offsetLabel = document.createElement('span');
     offsetLabel.className = 'facade-setting-label';
-    offsetLabel.textContent = t('facadePanelOffsetLabel');
+    const offsetLabelText = rowParams.strip
+      ? t('facadePanelBlendeOffsetLabel')
+      : t('facadePanelOffsetLabel');
+    offsetLabel.textContent = offsetLabelText;
     const offsetNumber = document.createElement('span');
     offsetNumber.className = 'facade-number';
     const offsetInput = document.createElement('input');
@@ -1649,7 +1654,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetInput.max = '2000';
     offsetInput.step = '5';
     offsetInput.value = String(Math.round((rowParams.offset ?? state.facadeOffset) * 1000));
-    offsetInput.setAttribute('aria-label', `${t('facadePanelOffsetLabel')}, ${t('facadeOffsetUnit')}`);
+    offsetInput.setAttribute('aria-label', `${offsetLabelText}, ${t('facadeOffsetUnit')}`);
     const offsetUnit = document.createElement('span');
     offsetUnit.textContent = t('facadeOffsetUnit');
     offsetNumber.append(offsetInput, offsetUnit);
@@ -1681,7 +1686,8 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
 
     settings.append(colorButton);
-    if (rowParams.kind !== 'base' && rowParams.kind !== 'blende') settings.prepend(offsetRow);
+    if (rowParams.kind !== 'base'
+      && (rowParams.kind !== 'blende' || rowParams.strip)) settings.prepend(offsetRow);
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 

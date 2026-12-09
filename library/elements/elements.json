@@ -55,6 +55,18 @@
       "overlap": 0.0489,
       "color": "#383e42",
       "placement": "blende"
+    },
+    {
+      "id": "bsh1",
+      "name": "BSH1",
+      "obj": "library/elements/bsh1.obj",
+      "width": 3.55,
+      "height": 0.1219,
+      "effectiveWidth": 3.43,
+      "overlap": 0.12,
+      "color": "#383e42",
+      "placement": "blende",
+      "strip": true
     }
   ]
 }

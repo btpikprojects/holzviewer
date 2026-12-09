@@ -230,6 +230,38 @@ test('creates a blende panel payload with the board height', () => {
   assert.equal(payload.rows[0].effectiveWidth, 1.0804);
 });
 
+test('creates a BSH1 strip payload with a bottom offset', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'blende',
+      elementId: 'bsh1',
+      strip: true,
+      origin: [0, 3.2, 0.125],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 3.55,
+      height: 0.1219,
+      rowHeight: 0.1219,
+      effectiveWidth: 3.43,
+      count: 2,
+      length: 6.16,
+      bottomY: 3.2,
+      color: '#383e42',
+      offset: 0.1,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.kind, 'blende');
+  assert.equal(row.elementId, 'bsh1');
+  assert.equal(row.strip, true);
+  assert.equal(row.width, 3.55);
+  assert.equal(row.effectiveWidth, 3.43);
+  assert.equal(row.rowHeight, 0.1219);
+  assert.equal(row.count, 2);
+  assert.equal(row.offset, 0.1);
+});
+
 test('rejects a blende row without the board height', () => {
   const row = {
     kind: 'blende',
