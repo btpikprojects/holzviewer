@@ -920,6 +920,95 @@
     white-space: nowrap;
   }
 
+  .facade-type-group {
+    margin-bottom: 10px;
+    padding: 4px;
+    border: 1px solid rgba(255, 255, 255, .06);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .018);
+  }
+
+  .facade-type-group:last-child { margin-bottom: 0; }
+  .facade-type-group.is-hidden { opacity: .72; }
+
+  .facade-type-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .05);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .facade-type-caret {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+  }
+
+  .facade-type-caret svg {
+    width: 12px;
+    height: 12px;
+    transition: transform .18s;
+  }
+
+  .facade-type-group.collapsed .facade-type-caret svg { transform: rotate(-90deg); }
+
+  .facade-type-group-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: #eef2f8;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .facade-type-group-count {
+    flex: none;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+
+  .facade-type-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-left: 4px;
+    padding: 6px 0 0 8px;
+    border-left: 1px solid rgba(255, 255, 255, .08);
+  }
+
+  .facade-type-group.collapsed .facade-type-group-body { display: none; }
+  .facade-type-group-body .facade-elements-group { margin-bottom: 0; }
+
+  .facade-elements-group.is-hidden { opacity: .62; }
+  .facade-elements-group.is-hidden .facade-elements-group-name { color: #7a8290; }
+
+  .facade-row-eye,
+  .facade-type-eye,
+  .facade-sheet-eye { flex: none; }
+
+  .facade-row-eye { width: 23px; height: 23px; }
+  .facade-sheet-eye { width: 22px; height: 22px; }
+
+  .facade-sheet-row.is-hidden .facade-sheet-item { opacity: .55; }
+  .facade-sheet-row.is-hidden .facade-sheet-name { text-decoration: line-through; }
+  .facade-sheet-item.is-hidden .facade-sheet-length { color: #7a8290; }
+  .facade-type-group.is-hidden .facade-type-group-name { color: #7a8290; }
+
   @media (max-width: 720px) {
     .library-btn { padding: 0 10px; }
     .library-btn span { display: none; }

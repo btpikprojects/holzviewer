@@ -1404,10 +1404,13 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
           visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
           minY: Math.round(box.min.y * 1000) / 1000,
           maxY: Math.round(box.max.y * 1000) / 1000,
+          minZ: Math.round(box.min.z * 1000) / 1000,
           clipPlanes: child.material.clippingPlanes?.length || 0,
         };
       })
       .sort((a, b) => a.left - b.left);
+    const board = d.state.facadeBlendeTargets[0];
+    const frontZ = new d.THREE.Box3().setFromObject(board.object).max.z;
     return {
       rows: d.state.facadeRows.length,
       kind: params.kind,
@@ -1418,6 +1421,8 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
       effectiveWidth: params.effectiveWidth,
       length: params.length,
       color: params.color,
+      originZ: params.origin[2],
+      frontZ,
       sheets: d.state.facadeSheets.length,
       pieces,
     };
@@ -1432,12 +1437,14 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
   expect(result.effectiveWidth).toBeCloseTo(1.0804, 2);
   expect(result.length).toBeCloseTo(7, 1);
   expect(result.color).toBe('#383e42');
+  expect(result.originZ).toBeCloseTo(result.frontZ, 3);
   expect(result.sheets).toBe(7);
   expect(result.pieces).toHaveLength(7);
 
   for (const piece of result.pieces) {
     expect(piece.minY).toBeCloseTo(3.2, 2);
     expect(piece.maxY).toBeCloseTo(3.64, 2);
+    expect(piece.minZ).toBeCloseTo(result.frontZ, 3);
   }
   expect(result.pieces[0].left).toBeCloseTo(0, 2);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(1.1293, 2);
@@ -2078,6 +2085,104 @@ test('BSH3 automatically caps the garage front side', async ({ page }) => {
   expect(result.bottomY).toBeCloseTo(0.311, 3);
   expect(result.pieceMinX).toBeCloseTo(0.001, 3);
   expect(result.pieceMaxX).toBeCloseTo(0.141, 3);
+});
+
+test('facade groups hide whole element types, rows and individual sheets', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBlendeRowForHeight(page);
+
+  await expect(page.locator('.facade-type-group')).toHaveCount(1);
+  await expect(page.locator('.facade-elements-group')).toHaveCount(1);
+  await expect(page.locator('.facade-type-group-name')).toHaveText('BSH4');
+
+  await page.locator('.facade-elements-group-head').click();
+  await expect(page.locator('.facade-sheet-row')).toHaveCount(7);
+
+  await page.locator('.facade-sheet-row .facade-sheet-eye').first().click();
+  const hiddenSheet = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const mesh = row.group.children.find((child) => (
+      child.userData.facadeSheet?.index === 0 && !child.userData.facadeProxy
+    ));
+    return {
+      hiddenSheets: row.params.hiddenSheets || [],
+      meshVisible: mesh?.visible,
+      hiddenRows: globalThis.document.querySelectorAll('.facade-sheet-row.is-hidden').length,
+    };
+  });
+  expect(hiddenSheet.hiddenSheets).toEqual([0]);
+  expect(hiddenSheet.meshVisible).toBe(false);
+  expect(hiddenSheet.hiddenRows).toBe(1);
+
+  await page.locator('.facade-elements-group-head .facade-row-eye').click();
+  const hiddenRow = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      hidden: row.params.hidden === true,
+      groupVisible: row.group.visible,
+      typeHidden: globalThis.document.querySelectorAll('.facade-type-group.is-hidden').length,
+    };
+  });
+  expect(hiddenRow.hidden).toBe(true);
+  expect(hiddenRow.groupVisible).toBe(false);
+  expect(hiddenRow.typeHidden).toBe(1);
+
+  await page.locator('.facade-type-group-head .facade-type-eye').click();
+  const shownType = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const mesh = row.group.children.find((child) => (
+      child.userData.facadeSheet?.index === 0 && !child.userData.facadeProxy
+    ));
+    return {
+      hidden: row.params.hidden === true,
+      groupVisible: row.group.visible,
+      sheetVisible: mesh?.visible,
+    };
+  });
+  expect(shownType.hidden).toBe(false);
+  expect(shownType.groupVisible).toBe(true);
+  expect(shownType.sheetVisible).toBe(false);
+
+  await page.locator('.facade-type-group-head .facade-type-eye').click();
+  const hiddenType = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const snapshot = d.createFacadeSnapshot();
+    return {
+      hidden: row.params.hidden === true,
+      groupVisible: row.group.visible,
+      snapshotHidden: snapshot.rows[0].hidden === true,
+      snapshotSheets: snapshot.rows[0].hiddenSheets || [],
+    };
+  });
+  expect(hiddenType.hidden).toBe(true);
+  expect(hiddenType.groupVisible).toBe(false);
+  expect(hiddenType.snapshotHidden).toBe(true);
+  expect(hiddenType.snapshotSheets).toEqual([0]);
+
+  const restored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const row = d.state.facadeRows[0];
+    const mesh = row.group.children.find((child) => (
+      child.userData.facadeSheet?.index === 0 && !child.userData.facadeProxy
+    ));
+    return {
+      hidden: row.params.hidden === true,
+      hiddenSheets: row.params.hiddenSheets || [],
+      groupVisible: row.group.visible,
+      meshVisible: mesh?.visible,
+    };
+  });
+  expect(restored.hidden).toBe(true);
+  expect(restored.hiddenSheets).toEqual([0]);
+  expect(restored.groupVisible).toBe(false);
+  expect(restored.meshVisible).toBe(false);
 });
 
 async function placeBlendeRowForHeight(page) {

@@ -3596,9 +3596,7 @@ function createFacadeBlendeRow(startHit, endHit) {
   const params = {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh4',
-    origin: new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
-      .addScaledVector(axisZ, strip ? 0 : FACADE_WALL_STANDOFF)
-      .toArray(),
+    origin: new THREE.Vector3(originPoint.x, bottomY, originPoint.z).toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),
     axisZ: axisZ.toArray(),

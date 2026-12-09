@@ -1636,6 +1636,14 @@ function facadeTrashIcon() {
   return svg;
 }
 
+function setFacadeEyeState(control, visible, label) {
+  if (!control) return;
+  control.use.setAttribute('href', visible ? '#i-eye' : '#i-eye-off');
+  control.button.classList.toggle('is-hidden', !visible);
+  control.button.setAttribute('aria-pressed', String(visible));
+  control.button.setAttribute('aria-label', `${visible ? t('historyHide') : t('historyShow')} ${label}`);
+}
+
 function renderFacadeSheetPanel(openPanel = false) {
   dom.facadeGroups.replaceChildren();
   dom.facadeElementsCount.textContent = String(state.facadeSheets.length);
@@ -1650,14 +1658,120 @@ function renderFacadeSheetPanel(openPanel = false) {
     sheetsByRow.get(sheet.row).push(sheet);
   }
 
+  const typeGroups = new Map();
+
   state.facadeRows.forEach((row, rowIndex) => {
     const sheets = sheetsByRow.get(row) || [];
     if (!sheets.length) return;
+
+    const rowParams = state.facadeRows[rowIndex]?.params || {};
+    const rowElement = state.facadeElements.find((element) => element.id === rowParams.elementId);
+    const typeKey = facadeRowTypeKey(row);
+    let typeGroup = typeGroups.get(typeKey);
+
+    if (!typeGroup) {
+      const typeName = rowElement?.name || typeKey;
+      const typeColor = (rowParams.color || state.facadeColor).toLowerCase();
+      const typeEl = document.createElement('div');
+      typeEl.className = 'facade-type-group';
+      typeEl.dataset.type = typeKey;
+
+      const typeHead = document.createElement('div');
+      typeHead.className = 'facade-type-group-head';
+      typeHead.setAttribute('role', 'button');
+      typeHead.setAttribute('tabindex', '0');
+
+      const typeCaret = document.createElement('button');
+      typeCaret.type = 'button';
+      typeCaret.className = 'facade-type-caret';
+      typeCaret.setAttribute('aria-label', typeName);
+      const typeCaretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
+      typeCaretSvg.setAttribute('viewBox', '0 0 24 24');
+      typeCaretSvg.setAttribute('aria-hidden', 'true');
+      const typeCaretUse = document.createElementNS(SVG_NAMESPACE, 'use');
+      typeCaretUse.setAttribute('href', '#i-chevron');
+      typeCaretSvg.append(typeCaretUse);
+      typeCaret.append(typeCaretSvg);
+
+      const typeDot = document.createElement('span');
+      typeDot.className = 'facade-elements-dot';
+      typeDot.setAttribute('aria-hidden', 'true');
+      typeDot.style.background = typeColor;
+      typeDot.style.boxShadow = `0 0 8px ${typeColor}80`;
+
+      const typeNameEl = document.createElement('span');
+      typeNameEl.className = 'facade-type-group-name';
+      typeNameEl.textContent = typeName;
+
+      const typeCountEl = document.createElement('span');
+      typeCountEl.className = 'facade-type-group-count';
+
+      const typeEye = makeEyeControl();
+      typeEye.button.classList.add('facade-type-eye');
+
+      typeHead.append(typeCaret, typeDot, typeNameEl, typeCountEl, typeEye.button);
+
+      const typeBody = document.createElement('div');
+      typeBody.className = 'facade-type-group-body';
+      typeEl.append(typeHead, typeBody);
+
+      const collapsed = state.facadeCollapsedTypes.has(typeKey);
+      typeEl.classList.toggle('collapsed', collapsed);
+      typeHead.setAttribute('aria-expanded', String(!collapsed));
+      typeCaret.setAttribute('aria-label', collapsed
+        ? `${t('historyShow')} ${typeName}`
+        : `${t('historyHide')} ${typeName}`);
+
+      const toggleType = () => {
+        const isCollapsed = state.facadeCollapsedTypes.has(typeKey);
+        if (isCollapsed) state.facadeCollapsedTypes.delete(typeKey);
+        else state.facadeCollapsedTypes.add(typeKey);
+        typeEl.classList.toggle('collapsed', !isCollapsed);
+        typeHead.setAttribute('aria-expanded', String(isCollapsed));
+        typeCaret.setAttribute('aria-label', isCollapsed
+          ? `${t('historyShow')} ${typeName}`
+          : `${t('historyHide')} ${typeName}`);
+      };
+      typeHead.addEventListener('click', (event) => {
+        if (event.target.closest('.eye-btn')) return;
+        toggleType();
+      });
+      typeHead.addEventListener('keydown', (event) => {
+        if (event.target !== typeHead) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          toggleType();
+        }
+      });
+      typeEye.button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const allHidden = typeGroup.rows.length > 0
+          && typeGroup.rows.every((item) => item.row.params?.hidden === true);
+        setFacadeTypeHidden(typeKey, !allHidden);
+      });
+
+      typeGroup = {
+        key: typeKey,
+        name: typeName,
+        el: typeEl,
+        head: typeHead,
+        body: typeBody,
+        caret: typeCaret,
+        countEl: typeCountEl,
+        eye: typeEye,
+        rows: [],
+      };
+      typeGroups.set(typeKey, typeGroup);
+      dom.facadeGroups.append(typeEl);
+    }
+
+    typeGroup.rows.push({ row, rowIndex, sheets });
 
     const group = document.createElement('div');
     group.className = 'facade-elements-group';
     const expanded = state.facadeExpandedRows.has(rowIndex);
     group.classList.toggle('collapsed', !expanded);
+    group.classList.toggle('is-hidden', rowParams.hidden === true);
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
@@ -1668,7 +1782,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     const caret = document.createElement('button');
     caret.type = 'button';
     caret.className = 'facade-group-caret';
-    caret.setAttribute('aria-label', expanded ? 'РЎРІРµСЂРЅСѓС‚СЊ РіСЂСѓРїРїСѓ' : 'Р Р°Р·РІРµСЂРЅСѓС‚СЊ РіСЂСѓРїРїСѓ');
+    caret.setAttribute('aria-label', expanded ? t('historyHide') : t('historyShow'));
     const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
     caretSvg.setAttribute('viewBox', '0 0 24 24');
     caretSvg.setAttribute('aria-hidden', 'true');
@@ -1683,9 +1797,7 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     const name = document.createElement('span');
     name.className = 'facade-elements-group-name';
-    const rowParamsForName = state.facadeRows[rowIndex]?.params || {};
-    const rowElement = state.facadeElements.find((element) => element.id === rowParamsForName.elementId);
-    const specialKind = rowParamsForName.kind;
+    const specialKind = rowParams.kind;
     if (specialKind === 'roof' || specialKind === 'base' || specialKind === 'blende') {
       const fallback = specialKind === 'roof'
         ? 'facadeRoofGroup'
@@ -1701,6 +1813,14 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
+    const rowEye = makeEyeControl();
+    rowEye.button.classList.add('facade-row-eye');
+    setFacadeEyeState(rowEye, rowParams.hidden !== true, name.textContent);
+    rowEye.button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setFacadeRowHidden(rowIndex, rowParams.hidden !== true);
+    });
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
@@ -1712,7 +1832,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, count, remove);
+    head.append(caret, dot, name, count, rowEye.button, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -1728,7 +1848,6 @@ function renderFacadeSheetPanel(openPanel = false) {
       }
     });
 
-    const rowParams = state.facadeRows[rowIndex]?.params || {};
     const rowColor = (rowParams.color || state.facadeColor).toLowerCase();
     const settings = document.createElement('div');
     settings.className = 'facade-group-settings';
@@ -1792,11 +1911,13 @@ function renderFacadeSheetPanel(openPanel = false) {
     for (const sheet of sheets) {
       const sheetRow = document.createElement('div');
       sheetRow.className = 'facade-sheet-row';
+      sheetRow.classList.toggle('is-hidden', sheet.hidden === true);
 
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
       item.classList.toggle('is-selected', state.facadeSelected === sheet);
+      item.classList.toggle('is-hidden', sheet.hidden === true);
 
       const sheetName = document.createElement('span');
       sheetName.className = 'facade-sheet-name';
@@ -1809,6 +1930,14 @@ function renderFacadeSheetPanel(openPanel = false) {
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
 
+      const sheetEye = makeEyeControl();
+      sheetEye.button.classList.add('facade-sheet-eye');
+      setFacadeEyeState(sheetEye, sheet.hidden !== true, sheet.name);
+      sheetEye.button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setFacadeSheetHidden(row, sheet, sheet.hidden !== true);
+      });
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'facade-sheet-delete';
@@ -1819,28 +1948,123 @@ function renderFacadeSheetPanel(openPanel = false) {
         deleteFacadeSheet(sheet);
       });
 
-      sheetRow.append(item, remove);
+      sheetRow.append(item, sheetEye.button, remove);
       list.append(sheetRow);
     }
 
     group.append(head, settings, list);
-    dom.facadeGroups.append(group);
+    typeGroup.body.append(group);
   });
+
+  for (const typeGroup of typeGroups.values()) {
+    const sheetCount = typeGroup.rows
+      .reduce((total, item) => total + item.sheets.length, 0);
+    const hiddenRows = typeGroup.rows
+      .filter((item) => item.row.params?.hidden === true).length;
+    const allHidden = typeGroup.rows.length > 0 && hiddenRows === typeGroup.rows.length;
+    const mixed = hiddenRows > 0 && !allHidden;
+
+    typeGroup.countEl.textContent = String(sheetCount);
+    typeGroup.el.classList.toggle('is-hidden', allHidden);
+    typeGroup.eye.button.classList.toggle('is-hidden', allHidden);
+    typeGroup.eye.button.classList.toggle('mixed', mixed);
+    typeGroup.eye.use.setAttribute(
+      'href',
+      allHidden ? '#i-eye-off' : mixed ? '#i-eye-mixed' : '#i-eye',
+    );
+    typeGroup.eye.button.setAttribute('aria-pressed', String(!allHidden));
+    typeGroup.eye.button.setAttribute(
+      'aria-label',
+      `${allHidden ? t('historyShow') : t('historyHide')} ${typeGroup.name}`,
+    );
+    typeGroup.head.setAttribute('aria-label', `${typeGroup.name}, ${sheetCount}`);
+  }
 
   if (openPanel && state.facadeSheets.length) setFacadePanelOpen(true);
   else setFacadePanelOpen(state.facadePanelOpen);
+}
+
+function facadeRowTypeKey(row) {
+  const params = row?.params || {};
+  return params.elementId || params.kind || 'wall';
+}
+
+function applyFacadeVisibility() {
+  for (const row of state.facadeRows) {
+    const rowHidden = row.params?.hidden === true;
+    row.group.visible = !rowHidden;
+    const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
+      ? row.params.hiddenSheets
+      : []);
+    for (const mesh of row.group.children) {
+      const sheet = mesh.userData?.facadeSheet;
+      if (!sheet) continue;
+      sheet.hidden = hiddenSheets.has(sheet.index);
+      mesh.visible = !sheet.hidden;
+    }
+  }
+}
+
+function rerenderFacadePanel() {
+  const scroll = dom.facadeGroups.scrollTop;
+  renderFacadeSheetPanel(false);
+  requestAnimationFrame(() => { dom.facadeGroups.scrollTop = scroll; });
+}
+
+function setFacadeSheetHidden(row, sheet, hidden) {
+  if (!row?.params || !sheet) return;
+  const hiddenSheets = new Set(Array.isArray(row.params.hiddenSheets)
+    ? row.params.hiddenSheets
+    : []);
+  if (hidden) hiddenSheets.add(sheet.index);
+  else hiddenSheets.delete(sheet.index);
+  row.params = {
+    ...row.params,
+    hiddenSheets: [...hiddenSheets].sort((a, b) => a - b),
+  };
+  if (hidden && state.facadeSelected === sheet) clearFacadeSelection();
+  applyFacadeVisibility();
+  rerenderFacadePanel();
+}
+
+function setFacadeRowHidden(rowIndex, hidden) {
+  const row = state.facadeRows[rowIndex];
+  if (!row?.params) return;
+  row.params = { ...row.params, hidden: Boolean(hidden) };
+  if (hidden && state.facadeSelected?.row === row) clearFacadeSelection();
+  applyFacadeVisibility();
+  rerenderFacadePanel();
+}
+
+function setFacadeTypeHidden(typeKey, hidden) {
+  let changed = false;
+  state.facadeRows.forEach((row) => {
+    if (!row?.params || facadeRowTypeKey(row) !== typeKey) return;
+    row.params = { ...row.params, hidden: Boolean(hidden) };
+    changed = true;
+  });
+  if (!changed) return;
+  if (hidden && state.facadeSelected && facadeRowTypeKey(state.facadeSelected.row) === typeKey) {
+    clearFacadeSelection();
+  }
+  applyFacadeVisibility();
+  rerenderFacadePanel();
 }
 
 function refreshFacadeSheets(openPanel = false) {
   state.facadeSheets = [];
 
   state.facadeRows.forEach((row, rowIndex) => {
+    const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
+      ? row.params.hiddenSheets
+      : []);
     let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;
       if (!sheet || mesh.userData.facadeProxy) continue;
       sheet.row = row;
       sheet.rowIndex = rowIndex;
+      sheet.hidden = hiddenSheets.has(sheet.index);
       sheet.name = `${t('facadeSheetName')} ${sheetIndex + 1}`;
       sheetIndex += 1;
       state.facadeSheets.push(sheet);
@@ -1852,6 +2076,7 @@ function refreshFacadeSheets(openPanel = false) {
     clearFacadeSheetOutline();
   }
 
+  applyFacadeVisibility();
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();

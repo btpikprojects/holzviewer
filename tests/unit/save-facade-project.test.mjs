@@ -351,6 +351,8 @@ test('commits the new Blende rows into the saved catalog', async () => {
       bottomY: 3.57,
       color: '#383e42',
       offset: -0.02,
+      hidden: true,
+      hiddenSheets: [1],
     },
     {
       kind: 'blende',
@@ -400,6 +402,8 @@ test('commits the new Blende rows into the saved catalog', async () => {
   assert.equal(savedRows[1].kind, 'blende');
   assert.equal(savedRows[1].rowHeight, 0.44);
   assert.equal(savedRows[1].offset, -0.02);
+  assert.equal(savedRows[1].hidden, true);
+  assert.deepEqual(savedRows[1].hiddenSheets, [1]);
   assert.equal(savedRows[2].kind, 'blende');
   assert.equal(savedRows[2].strip, true);
   assert.equal(savedRows[2].offset, -0.02);

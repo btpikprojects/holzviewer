@@ -110,6 +110,10 @@ function normalizeRow(value, index) {
   const skip = normalizeSkip(value.skip, `row ${index} skip`);
   if (skip.length) row.skip = skip;
 
+  if (value.hidden === true) row.hidden = true;
+  const hiddenSheets = normalizeSkip(value.hiddenSheets, `row ${index} hiddenSheets`);
+  if (hiddenSheets.length) row.hiddenSheets = hiddenSheets;
+
   if (isRoof) {
     row.kind = 'roof';
     row.sheetWidth = normalizePositive(value.sheetWidth, `row ${index} sheetWidth`);

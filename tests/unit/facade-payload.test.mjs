@@ -184,6 +184,25 @@ test('rejects invalid skipped sheet indices', () => {
   }
 });
 
+test('keeps hidden row and sheet flags', () => {
+  const payload = createFacadePayload({
+    rows: [{ ...wall, hidden: true, hiddenSheets: [2, 0, 2] }],
+  });
+  assert.equal(payload.rows[0].hidden, true);
+  assert.deepEqual(payload.rows[0].hiddenSheets, [0, 2]);
+});
+
+test('rejects invalid hidden sheet indices', () => {
+  for (const hiddenSheets of [[-1], [1.5], ['x'], '1']) {
+    const broken = clone(wall);
+    broken.hiddenSheets = hiddenSheets;
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+    );
+  }
+});
+
 test('accepts old payloads without skip', () => {
   const payload = normalizeFacadePayload({ schema: 1, rows: [wall, roof] });
   assert.equal('skip' in payload.rows[0], false);
