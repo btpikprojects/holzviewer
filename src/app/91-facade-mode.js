@@ -3779,6 +3779,7 @@ function facadeDetailRowSides(box, normal, widthAxis) {
   const selectedFrontRange = facadeBoxProjection(box, normal);
   const selectedThickness = selectedFrontRange.max - selectedFrontRange.min;
   const selectedWidth = facadeBoxProjection(box, widthAxis);
+  const selectedWidthSize = selectedWidth.max - selectedWidth.min;
   const selectedMinY = box.min.y;
   const selectedMaxY = box.max.y;
   const selectedHeight = selectedMaxY - selectedMinY;
@@ -3800,7 +3801,16 @@ function facadeDetailRowSides(box, normal, widthAxis) {
     if (Math.abs(targetFrontRange.max - front) > 0.12) continue;
     const targetThickness = targetFrontRange.max - targetFrontRange.min;
     if (Math.abs(targetThickness - selectedThickness) > 0.03) continue;
-    widths.push(facadeBoxProjection(targetBox, widthAxis));
+
+    // A perpendicular corner board also has the same thickness and height, but
+    // its narrow side faces the facade; it must not widen the row extremes.
+    const targetWidthRange = facadeBoxProjection(targetBox, widthAxis);
+    const targetWidthSize = targetWidthRange.max - targetWidthRange.min;
+    if (!(targetWidthSize >= 0.2)) continue;
+    // The same garage row is made of the same Blende width (for example
+    // 550 mm). Wider corner posts or narrower trims must not move the row edge.
+    if (Math.abs(targetWidthSize - selectedWidthSize) > 0.12) continue;
+    widths.push(targetWidthRange);
   }
 
   if (widths.length < 2) return keep;
