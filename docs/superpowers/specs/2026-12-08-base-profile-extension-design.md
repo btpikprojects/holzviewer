@@ -21,6 +21,19 @@ and the resulting length.
   screenshot. The user wants the row placed 34 mm lower than the current
   placement, which closes the gap visually.
 
+## Amendment — curb points and arrows on the edge
+
+The base picker now accepts points on the concrete curb as well as the wood.
+When the clicks are on the curb, the row axis comes from the clicked points and
+the back plane is found from the wall behind the curb (or from a wood click);
+both points are projected onto that plane so the profile stays flush to the
+wood. The builder then samples the curb below the wall line as before.
+
+The two arrow handles sit on the row's end faces: the cone base touches the end
+cut, the tip points outward, and the handle height is the profile level at that
+end. This keeps them visually attached to the element instead of floating in
+front of the lip.
+
 ## Amendment — two-sided arrows, any-time access
 
 The first version put one handle on the row end and kept the start fixed. The

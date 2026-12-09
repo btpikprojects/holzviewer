@@ -6391,6 +6391,57 @@ function pickFacadePoint(clientX, clientY) {
   return hitFrom(elementPickTargets());
 }
 
+function pickFacadeBasePoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const wallTargets = (state.facadeWallTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  const concreteTargets = (state.facadeConcreteTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  const targets = [...new Set([...wallTargets, ...concreteTargets])];
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects(targets, true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    const isConcrete = Boolean(element && state.facadeConcreteTargets?.includes(element));
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (!isConcrete && Math.abs(normal.y) > 0.55) continue;
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
+    return {
+      point: useSnap ? snapped.point : rawHit.point.clone(),
+      normal,
+      element,
+      kind: isConcrete ? 'concrete' : (useSnap ? snapped.kind : 'surface'),
+      hit: resolved,
+      concrete: isConcrete,
+    };
+  }
+
+  return null;
+}
+
 function pickFacadeRoofPoint(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -8583,14 +8634,17 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
   const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
   const up = new THREE.Vector3(0, 1, 0);
+  const arrowHalf = 0.07;
 
-  handles.start.position.copy(origin).addScaledVector(axisZ, 0.12);
+  handles.start.position.copy(origin)
+    .addScaledVector(axisX, -arrowHalf)
+    .addScaledVector(axisZ, 0.01);
   handles.start.position.y = first.bottomY + 0.06;
   handles.start.quaternion.setFromUnitVectors(up, axisX.clone().negate());
 
   handles.end.position.copy(origin)
-    .addScaledVector(axisX, last.leftOffset + last.length)
-    .addScaledVector(axisZ, 0.12);
+    .addScaledVector(axisX, last.leftOffset + last.length + arrowHalf)
+    .addScaledVector(axisZ, 0.01);
   handles.end.position.y = last.bottomY + 0.06;
   handles.end.quaternion.setFromUnitVectors(up, axisX);
 
@@ -8702,6 +8756,7 @@ function startFacadeBaseDrag(clientX, clientY) {
       ? buildFacadeBottomProfile(origin, axisX, probeLength, 0)
       : null,
     lastUpdate: 0,
+    lastRawT: null,
   };
   return true;
 }
@@ -8726,11 +8781,11 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
 
   if (drag.side === 'end') {
     let endT = THREE.MathUtils.clamp(rawT, 0.5, 200);
-    const step = nearestFacadeBaseStep(drag.profile, endT, 0.12);
-    if (step !== null) {
-      const crossingOut = drag.length <= step && endT > step;
-      if (!crossingOut) endT = step;
-    }
+    const movingOut = drag.lastRawT === null
+      ? rawT > drag.length
+      : rawT > drag.lastRawT + 0.001;
+    const step = nearestFacadeBaseStep(drag.profile, endT, 0.2);
+    if (step !== null && (!movingOut || rawT <= step)) endT = step;
     nextLength = endT;
   } else {
     const startT = THREE.MathUtils.clamp(rawT, drag.startLength - 200, drag.startLength - 0.5);
@@ -8739,6 +8794,7 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
   }
 
   const now = performance.now();
+  drag.lastRawT = rawT;
   if (!force && now - drag.lastUpdate < 40) return;
   if (Math.abs(nextLength - drag.length) < 0.002 && !nextOrigin) return;
   drag.lastUpdate = now;
@@ -9316,8 +9372,10 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     }
   }
 
-  let hit = pickFacadePoint(clientX, clientY);
-  if (!hit && state.facadeStage === 'second' && state.facadeStart) {
+  let hit = state.facadeBaseMode
+    ? pickFacadeBasePoint(clientX, clientY)
+    : pickFacadePoint(clientX, clientY);
+  if (!hit && !state.facadeBaseMode && state.facadeStage === 'second' && state.facadeStart) {
     const ray = facadePointerRay(clientX, clientY);
     if (ray) {
       const start = state.facadeStart;
@@ -9363,6 +9421,16 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     return;
   }
 
+  if (state.facadeBaseMode) {
+    const best = facadeBaseCandidateFromHits(start, hit);
+    if (!best) {
+      toast(t('facadeBadRow'), 'info', 2600);
+      return;
+    }
+    createFacadeBase(best);
+    return;
+  }
+
   const candidates = [];
   for (const source of [start, hit]) {
     const candidate = facadePlaneCandidate(source);
@@ -9386,11 +9454,6 @@ function handleFacadeClick(clientX, clientY, options = {}) {
 
   if (!best) {
     toast(t('facadeBadRow'), 'info', 2600);
-    return;
-  }
-
-  if (state.facadeBaseMode) {
-    createFacadeBase(best);
     return;
   }
 
@@ -10334,6 +10397,82 @@ function createFacadeRoof(startHit, endHit) {
     length,
     gable: isGable,
   });
+}
+
+function facadeBaseCandidateFromHits(startHit, endHit) {
+  if (!startHit?.point || !endHit?.point) return null;
+
+  const firstPoint = startHit.point.clone();
+  const secondPoint = endHit.point.clone();
+  const raw = secondPoint.clone().sub(firstPoint);
+  raw.y = 0;
+  const length = raw.length();
+  if (length < 0.2) return null;
+  const axisX = raw.clone().normalize();
+  const midpoint = firstPoint.clone().add(secondPoint).multiplyScalar(0.5);
+  const toCamera = camera.position.clone().sub(midpoint);
+
+  const woodNormal = (hit) => {
+    if (!hit || hit.concrete) return null;
+    const normal = hit.normal?.clone();
+    if (!normal) return null;
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-8) return null;
+    return normal.normalize();
+  };
+
+  let normal = woodNormal(startHit) || woodNormal(endHit);
+  if (normal && Math.abs(normal.dot(axisX)) > 0.35) normal = null;
+  if (!normal) normal = new THREE.Vector3(-axisX.z, 0, axisX.x).normalize();
+  if (normal.dot(toCamera) < 0) normal.negate();
+
+  let planePoint = null;
+  if (!startHit.concrete) planePoint = startHit.point.clone();
+  else if (!endHit.concrete) planePoint = endHit.point.clone();
+
+  if (!planePoint) {
+    const origin = midpoint.clone();
+    origin.y += 0.3;
+    facadeRaycaster.set(origin, normal.clone().negate());
+    facadeRaycaster.near = 0;
+    facadeRaycaster.far = 1e6;
+    const wallTargets = (state.facadeWallTargets || [])
+      .filter((element) => element.object && isEffectivelyVisible(element.object))
+      .map((element) => element.object);
+    const hits = facadeRaycaster.intersectObjects(wallTargets, true);
+    for (const rawHit of hits) {
+      if (!rawHit.face) continue;
+      const resolved = resolveBatchedHit(rawHit);
+      if (!resolved.object?.isMesh || !resolved.face) continue;
+      const wallNormal = resolved.face.normal.clone()
+        .applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld))
+        .normalize();
+      if (!Number.isFinite(wallNormal.x) || Math.abs(wallNormal.y) > 0.55) continue;
+      wallNormal.y = 0;
+      if (wallNormal.lengthSq() < 1e-8) continue;
+      wallNormal.normalize();
+      if (Math.abs(wallNormal.dot(axisX)) > 0.35) continue;
+      if (wallNormal.dot(toCamera) < 0) wallNormal.negate();
+      normal.copy(wallNormal);
+      planePoint = rawHit.point.clone();
+      break;
+    }
+  }
+  if (!planePoint) planePoint = midpoint.clone();
+
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, planePoint);
+  const project = (point) => point.clone()
+    .addScaledVector(normal, -plane.distanceToPoint(point));
+  const first = project(firstPoint);
+  const second = project(secondPoint);
+  return {
+    normal,
+    first,
+    second,
+    raw,
+    length,
+    cameraDistance: Math.abs(plane.distanceToPoint(camera.position)),
+  };
 }
 
 function createFacadeBase(best) {

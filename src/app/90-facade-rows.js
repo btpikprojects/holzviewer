@@ -262,6 +262,57 @@ function pickFacadePoint(clientX, clientY) {
   return hitFrom(elementPickTargets());
 }
 
+function pickFacadeBasePoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const wallTargets = (state.facadeWallTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  const concreteTargets = (state.facadeConcreteTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  const targets = [...new Set([...wallTargets, ...concreteTargets])];
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects(targets, true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    const isConcrete = Boolean(element && state.facadeConcreteTargets?.includes(element));
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (!isConcrete && Math.abs(normal.y) > 0.55) continue;
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    const snapped = snapRulerPointDetailed(resolved, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
+    return {
+      point: useSnap ? snapped.point : rawHit.point.clone(),
+      normal,
+      element,
+      kind: isConcrete ? 'concrete' : (useSnap ? snapped.kind : 'surface'),
+      hit: resolved,
+      concrete: isConcrete,
+    };
+  }
+
+  return null;
+}
+
 function pickFacadeRoofPoint(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
