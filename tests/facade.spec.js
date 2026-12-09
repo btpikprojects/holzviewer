@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(3);
+  await expect(page.locator('.facade-card')).toHaveCount(4);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1210,6 +1210,103 @@ test('base profile can be placed from curb points', async ({ page }) => {
   expect(result.pieces.length).toBeGreaterThanOrEqual(2);
   expect(result.pieces.some((piece) => Math.abs(piece.bottomY - 0.466) < 0.02)).toBe(true);
   expect(result.pieces.some((piece) => Math.abs(piece.bottomY - 0.966) < 0.02)).toBe(true);
+  expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
+});
+
+test('rear wall base profile places with the base mode', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.facade-card')).toHaveCount(4);
+  const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
+  await expect(card).toHaveCount(1);
+  await card.click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeBaseMode === true, null, { timeout: 15000 });
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.facadeWallTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(wall.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    d.camera.position.set(centerX, 2.5, bounds.max.z + 15);
+    d.controls.target.set(centerX, 2.5, bounds.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 0.3, 2.5, bounds.max.z),
+      b: project(bounds.max.x - 0.3, 2.5, bounds.max.z),
+      wallZ: bounds.max.z,
+    };
+  });
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1200);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate((wallZ) => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const round = (value) => Math.round(value * 1000) / 1000;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: round(sheet.leftOffset),
+          bottomY: round(sheet.bottomY),
+          minZ: round(box.min.z),
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    return {
+      kind: row.params.kind,
+      elementId: row.params.elementId,
+      height: row.params.height,
+      color: row.params.color,
+      seatOffset: row.params.seatOffset,
+      length: round(row.params.length),
+      pieces,
+      wallZ: round(wallZ),
+    };
+  }, screen.wallZ);
+
+  expect(result.kind).toBe('base');
+  expect(result.elementId).toBe('sockelprofil-rueckwand-standard');
+  expect(result.height).toBeCloseTo(0.2753, 3);
+  expect(result.color).toBe('#383e42');
+  expect(result.seatOffset).toBeCloseTo(-0.034, 3);
+  expect(result.length).toBeCloseTo(9.4, 1);
+  expect(result.pieces.length).toBeGreaterThanOrEqual(2);
+  expect(result.pieces[0].bottomY).toBeCloseTo(0.466, 2);
+  expect(result.pieces[result.pieces.length - 1].bottomY).toBeCloseTo(0.966, 2);
   expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
 });
 

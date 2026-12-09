@@ -32,6 +32,18 @@
       "seatOffset": -0.034,
       "color": "#383e42",
       "placement": "base"
+    },
+    {
+      "id": "sockelprofil-rueckwand-standard",
+      "name": "Sockelprofil Rückwand Standard",
+      "obj": "library/elements/sockelprofil-rueckwand-standard.obj",
+      "width": 4.5,
+      "height": 0.2753,
+      "effectiveWidth": 4.29,
+      "overlap": 0.21,
+      "seatOffset": -0.034,
+      "color": "#383e42",
+      "placement": "base"
     }
   ]
 }
