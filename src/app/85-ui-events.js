@@ -270,6 +270,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
+  if (!state.facadeBaseDrag && !state.facadeBlendeDrag) {
+    updateFacadeBlendeHover(event.clientX, event.clientY);
+    updateFacadeBaseHover(event.clientX, event.clientY);
+  }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
     return;
@@ -377,6 +381,11 @@ window.addEventListener('pointercancel', (event) => {
   }
 });
 
+dom.canvas.addEventListener('pointerleave', () => {
+  if (!state.facadeBlendeDrag) state.facadeBlendeHoverSide = null;
+  if (!state.facadeBaseDrag) state.facadeBaseHoverSide = null;
+});
+
 window.addEventListener('blur', () => {
   hideRulerCursor();
   hideRulerEdgePreview();
@@ -384,6 +393,8 @@ window.addEventListener('blur', () => {
   canvasPress = null;
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
+  state.facadeBlendeHoverSide = null;
+  state.facadeBaseHoverSide = null;
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;

@@ -914,21 +914,12 @@ function buildFacadeBlende(params) {
 
 function ensureFacadeBaseHandles() {
   if (facadeBaseHandles) return facadeBaseHandles;
-  const material = new THREE.MeshBasicMaterial({
-    color: 0xff9a2f,
-    depthTest: false,
-    transparent: true,
-    opacity: 0.96,
-  });
   const makeArrow = () => {
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 12), material);
-    arrow.renderOrder = 1005;
-    arrow.frustumCulled = false;
-    arrow.userData.facadeBaseHandle = true;
+    const arrow = createFacadeHandleArrow();
     facadeBaseHandleGroup.add(arrow);
     return arrow;
   };
-  facadeBaseHandles = { start: makeArrow(), end: makeArrow(), material };
+  facadeBaseHandles = { start: makeArrow(), end: makeArrow() };
   return facadeBaseHandles;
 }
 
@@ -939,6 +930,7 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   if (!row || row.params?.kind !== 'base') {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
+    state.facadeBaseHoverSide = null;
     return false;
   }
 
@@ -948,6 +940,7 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   if (!pieces.length) {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
+    state.facadeBaseHoverSide = null;
     return false;
   }
 
@@ -957,22 +950,23 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
   const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
   const up = new THREE.Vector3(0, 1, 0);
-  const arrowHalf = 0.07;
+  const arrowHalf = 0.12;
 
   handles.start.position.copy(origin)
     .addScaledVector(axisX, -arrowHalf)
-    .addScaledVector(axisZ, 0.01);
-  handles.start.position.y = first.bottomY + 0.06;
+    .addScaledVector(axisZ, 0.02);
+  handles.start.position.y = first.bottomY + 0.07;
   handles.start.quaternion.setFromUnitVectors(up, axisX.clone().negate());
 
   handles.end.position.copy(origin)
     .addScaledVector(axisX, last.leftOffset + last.length + arrowHalf)
-    .addScaledVector(axisZ, 0.01);
-  handles.end.position.y = last.bottomY + 0.06;
+    .addScaledVector(axisZ, 0.02);
+  handles.end.position.y = last.bottomY + 0.07;
   handles.end.quaternion.setFromUnitVectors(up, axisX);
 
   handles.start.userData.facadeBaseHandle = { rowIndex: index, side: 'start' };
   handles.end.userData.facadeBaseHandle = { rowIndex: index, side: 'end' };
+  if (state.facadeBaseHandleRow !== index) state.facadeBaseHoverSide = null;
   state.facadeBaseHandleRow = index;
   facadeBaseHandleGroup.visible = true;
   return true;
@@ -981,20 +975,41 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
 function hideFacadeBaseHandles() {
   facadeBaseHandleGroup.visible = false;
   state.facadeBaseHandleRow = null;
+  state.facadeBaseHoverSide = null;
 }
 
 function pickFacadeBaseHandle(clientX, clientY) {
   if (!facadeBaseHandleGroup.visible || !facadeBaseHandles) return null;
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x >= -1 && x <= 1 && y >= -1 && y <= 1) {
+    facadeBaseHandleGroup.updateWorldMatrix(true, true);
+    facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+    facadeRaycaster.near = 0;
+    facadeRaycaster.far = 1e6;
+    const hits = facadeRaycaster.intersectObjects(
+      [facadeBaseHandles.start, facadeBaseHandles.end],
+      true,
+    );
+    for (const hit of hits) {
+      let node = hit.object;
+      while (node && node.parent !== facadeBaseHandleGroup) node = node.parent;
+      const data = node?.userData?.facadeBaseHandle;
+      if (data && typeof data === 'object') return { side: data.side, distance: 0 };
+    }
+  }
+
   let best = null;
   for (const side of ['start', 'end']) {
     const handle = facadeBaseHandles[side];
     const point = handle.position.clone().project(camera);
-    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
-    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
-    const distance = Math.hypot(clientX - x, clientY - y);
-    if (distance > 18) continue;
+    const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const screenY = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const distance = Math.hypot(clientX - screenX, clientY - screenY);
+    if (distance > 16) continue;
     if (!best || distance < best.distance) best = { side, distance };
   }
   return best;
@@ -1004,83 +1019,164 @@ function cloneFacadeParams(params) {
   return JSON.parse(JSON.stringify(params));
 }
 
+const FACADE_HANDLE_ARROW_COLORS = {
+  idle: new THREE.Color(0xff9a2f),
+  hover: new THREE.Color(0xffb347),
+  drag: new THREE.Color(0xffd166),
+};
+
 let facadeBlendeHandles = null;
 
-function facadeBlendeArrowTexture() {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d');
-  if (!context) return null;
+function createFacadeHandleArrow() {
+  const group = new THREE.Group();
+  group.userData.facadeBlendeHandle = true;
 
-  context.clearRect(0, 0, size, size);
-  context.save();
-  context.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  context.shadowBlur = 14;
-  context.beginPath();
-  context.arc(64, 64, 50, 0, Math.PI * 2);
-  context.fillStyle = 'rgba(12, 16, 22, 0.82)';
-  context.fill();
-  context.restore();
+  const fillMaterial = new THREE.MeshStandardMaterial({
+    color: FACADE_HANDLE_ARROW_COLORS.idle.clone(),
+    emissive: new THREE.Color(0x8a2f00),
+    emissiveIntensity: 0.35,
+    metalness: 0.15,
+    roughness: 0.38,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const outlineMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.BackSide,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
 
-  context.beginPath();
-  context.arc(64, 64, 50, 0, Math.PI * 2);
-  context.lineWidth = 5;
-  context.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-  context.stroke();
+  const shaftGeometry = new THREE.CylinderGeometry(0.032, 0.032, 0.15, 10);
+  const headGeometry = new THREE.ConeGeometry(0.072, 0.095, 12);
+  const parts = [
+    { geometry: shaftGeometry, y: -0.045 },
+    { geometry: headGeometry, y: 0.0775 },
+  ];
 
-  context.beginPath();
-  context.moveTo(64, 22);
-  context.lineTo(98, 62);
-  context.lineTo(78, 62);
-  context.lineTo(78, 104);
-  context.lineTo(50, 104);
-  context.lineTo(50, 62);
-  context.lineTo(30, 62);
-  context.closePath();
-  context.fillStyle = '#ff9a2f';
-  context.fill();
-  context.lineWidth = 4;
-  context.strokeStyle = '#ffffff';
-  context.lineJoin = 'round';
-  context.stroke();
+  for (const part of parts) {
+    const outline = new THREE.Mesh(part.geometry, outlineMaterial);
+    outline.position.y = part.y;
+    outline.scale.set(1.35, 1.12, 1.35);
+    outline.renderOrder = 1005;
+    outline.frustumCulled = false;
+    group.add(outline);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  return texture;
+    const fill = new THREE.Mesh(part.geometry, fillMaterial);
+    fill.position.y = part.y;
+    fill.renderOrder = 1006;
+    fill.frustumCulled = false;
+    group.add(fill);
+  }
+
+  group.userData.fillMaterial = fillMaterial;
+  group.userData.outlineMaterial = outlineMaterial;
+  return group;
 }
 
 function ensureFacadeBlendeHandles() {
   if (facadeBlendeHandles) return facadeBlendeHandles;
-  const texture = facadeBlendeArrowTexture();
-  const makeArrow = (rotation) => {
-    const material = new THREE.SpriteMaterial({
-      map: texture,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      sizeAttenuation: false,
-      toneMapped: false,
-      rotation,
-    });
-    const arrow = new THREE.Sprite(material);
-    arrow.scale.set(0.075, 0.075, 1);
-    arrow.renderOrder = 1006;
-    arrow.frustumCulled = false;
-    arrow.userData.facadeBlendeHandle = true;
+  const makeArrow = (flip) => {
+    const arrow = createFacadeHandleArrow();
+    if (flip) arrow.rotation.z = Math.PI;
     facadeBlendeHandleGroup.add(arrow);
     return arrow;
   };
   facadeBlendeHandles = {
-    top: makeArrow(0),
-    bottom: makeArrow(Math.PI),
-    texture,
+    top: makeArrow(false),
+    bottom: makeArrow(true),
   };
   return facadeBlendeHandles;
+}
+
+function updateFacadeBlendeHandleAnimation(delta, time) {
+  if (!facadeBlendeHandleGroup.visible || !facadeBlendeHandles) return;
+  const dragSide = state.facadeBlendeDrag?.side || null;
+  for (const side of ['top', 'bottom']) {
+    const handle = facadeBlendeHandles[side];
+    const fill = handle.userData.fillMaterial;
+    if (!fill) continue;
+
+    const hovering = state.facadeBlendeHoverSide === side;
+    const dragging = dragSide === side;
+    let targetScale = hovering ? 1.16 : 1;
+    if (dragging) targetScale = 1.28 + Math.sin(time * 10) * 0.06;
+
+    const scale = THREE.MathUtils.damp(handle.scale.x, targetScale, 14, delta);
+    handle.scale.setScalar(scale);
+
+    const color = dragging
+      ? FACADE_HANDLE_ARROW_COLORS.drag
+      : hovering
+        ? FACADE_HANDLE_ARROW_COLORS.hover
+        : FACADE_HANDLE_ARROW_COLORS.idle;
+    fill.color.lerp(color, 1 - Math.exp(-14 * delta));
+    fill.emissiveIntensity = THREE.MathUtils.damp(
+      fill.emissiveIntensity,
+      dragging ? 0.9 : hovering ? 0.6 : 0.35,
+      14,
+      delta,
+    );
+  }
+}
+
+function updateFacadeBlendeHover(clientX, clientY) {
+  if (!facadeBlendeHandleGroup.visible) {
+    state.facadeBlendeHoverSide = null;
+    return;
+  }
+  if (state.facadeBlendeDrag) {
+    state.facadeBlendeHoverSide = state.facadeBlendeDrag.side;
+    return;
+  }
+  const hit = pickFacadeBlendeHandle(clientX, clientY);
+  state.facadeBlendeHoverSide = hit?.side || null;
+}
+
+function updateFacadeBaseHandleAnimation(delta, time) {
+  if (!facadeBaseHandleGroup.visible || !facadeBaseHandles) return;
+  const dragSide = state.facadeBaseDrag?.side || null;
+  for (const side of ['start', 'end']) {
+    const handle = facadeBaseHandles[side];
+    const fill = handle.userData.fillMaterial;
+    if (!fill) continue;
+
+    const hovering = state.facadeBaseHoverSide === side;
+    const dragging = dragSide === side;
+    let targetScale = hovering ? 1.16 : 1;
+    if (dragging) targetScale = 1.28 + Math.sin(time * 10) * 0.06;
+
+    const scale = THREE.MathUtils.damp(handle.scale.x, targetScale, 14, delta);
+    handle.scale.setScalar(scale);
+
+    const color = dragging
+      ? FACADE_HANDLE_ARROW_COLORS.drag
+      : hovering
+        ? FACADE_HANDLE_ARROW_COLORS.hover
+        : FACADE_HANDLE_ARROW_COLORS.idle;
+    fill.color.lerp(color, 1 - Math.exp(-14 * delta));
+    fill.emissiveIntensity = THREE.MathUtils.damp(
+      fill.emissiveIntensity,
+      dragging ? 0.9 : hovering ? 0.6 : 0.35,
+      14,
+      delta,
+    );
+  }
+}
+
+function updateFacadeBaseHover(clientX, clientY) {
+  if (!facadeBaseHandleGroup.visible) {
+    state.facadeBaseHoverSide = null;
+    return;
+  }
+  if (state.facadeBaseDrag) {
+    state.facadeBaseHoverSide = state.facadeBaseDrag.side;
+    return;
+  }
+  const hit = pickFacadeBaseHandle(clientX, clientY);
+  state.facadeBaseHoverSide = hit?.side || null;
 }
 
 function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
@@ -1090,6 +1186,7 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   if (!row || row.params?.kind !== 'blende') {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
+    state.facadeBlendeHoverSide = null;
     return false;
   }
 
@@ -1102,13 +1199,14 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   if (!Number.isFinite(bottomY) || !(rowHeight >= 0.05) || !(length >= 0.05)) {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
+    state.facadeBlendeHoverSide = null;
     return false;
   }
 
   const middle = origin.clone()
     .addScaledVector(axisX, length / 2)
     .addScaledVector(axisZ, 0.02);
-  const gap = 0.08;
+  const gap = 0.12;
 
   handles.top.position.copy(middle);
   handles.top.position.y = bottomY + rowHeight + gap;
@@ -1118,6 +1216,7 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
 
   handles.top.userData.facadeBlendeHandle = { rowIndex: index, side: 'top' };
   handles.bottom.userData.facadeBlendeHandle = { rowIndex: index, side: 'bottom' };
+  if (state.facadeBlendeHandleRow !== index) state.facadeBlendeHoverSide = null;
   state.facadeBlendeHandleRow = index;
   facadeBlendeHandleGroup.visible = true;
   return true;
@@ -1126,20 +1225,41 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
 function hideFacadeBlendeHandles() {
   facadeBlendeHandleGroup.visible = false;
   state.facadeBlendeHandleRow = null;
+  state.facadeBlendeHoverSide = null;
 }
 
 function pickFacadeBlendeHandle(clientX, clientY) {
   if (!facadeBlendeHandleGroup.visible || !facadeBlendeHandles) return null;
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x >= -1 && x <= 1 && y >= -1 && y <= 1) {
+    facadeBlendeHandleGroup.updateWorldMatrix(true, true);
+    facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+    facadeRaycaster.near = 0;
+    facadeRaycaster.far = 1e6;
+    const hits = facadeRaycaster.intersectObjects(
+      [facadeBlendeHandles.top, facadeBlendeHandles.bottom],
+      true,
+    );
+    for (const hit of hits) {
+      let node = hit.object;
+      while (node && node.parent !== facadeBlendeHandleGroup) node = node.parent;
+      const data = node?.userData?.facadeBlendeHandle;
+      if (data && typeof data === 'object') return { side: data.side, distance: 0 };
+    }
+  }
+
   let best = null;
   for (const side of ['top', 'bottom']) {
     const handle = facadeBlendeHandles[side];
     const point = handle.position.clone().project(camera);
-    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
-    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
-    const distance = Math.hypot(clientX - x, clientY - y);
-    if (distance > 30) continue;
+    const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const screenY = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const distance = Math.hypot(clientX - screenX, clientY - screenY);
+    if (distance > 16) continue;
     if (!best || distance < best.distance) best = { side, distance };
   }
   return best;
@@ -1182,6 +1302,7 @@ function startFacadeBlendeDrag(clientX, clientY) {
     beforeParams: cloneFacadeParams(row.params),
     lastUpdate: 0,
   };
+  state.facadeBlendeHoverSide = hit.side;
   return true;
 }
 
@@ -1238,6 +1359,7 @@ function finishFacadeBlendeDrag() {
   const drag = state.facadeBlendeDrag;
   if (!drag) return;
   state.facadeBlendeDrag = null;
+  state.facadeBlendeHoverSide = null;
   rulerCursor.visible = false;
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.kind !== 'blende') return;
@@ -1262,6 +1384,7 @@ function cancelFacadeBlendeDrag(restore = true) {
   const drag = state.facadeBlendeDrag;
   if (!drag) return;
   state.facadeBlendeDrag = null;
+  state.facadeBlendeHoverSide = null;
   rulerCursor.visible = false;
   if (restore && drag.beforeParams) {
     replaceFacadeBlendeRow(drag.rowIndex, drag.beforeParams);
@@ -1346,6 +1469,7 @@ function startFacadeBaseDrag(clientX, clientY) {
     lastUpdate: 0,
     lastRawT: null,
   };
+  state.facadeBaseHoverSide = hit.side;
   return true;
 }
 
@@ -1410,6 +1534,7 @@ function finishFacadeBaseDrag() {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  state.facadeBaseHoverSide = null;
   rulerCursor.visible = false;
   updateFacadeBaseHandle(drag.rowIndex);
   if (Math.abs(drag.length - drag.startLength) >= 0.002) {
@@ -1421,6 +1546,7 @@ function cancelFacadeBaseDrag(restore = true) {
   const drag = state.facadeBaseDrag;
   if (!drag) return;
   state.facadeBaseDrag = null;
+  state.facadeBaseHoverSide = null;
   rulerCursor.visible = false;
   if (restore && drag.beforeParams) {
     replaceFacadeBaseRow(drag.rowIndex, drag.beforeParams);

@@ -1474,8 +1474,31 @@ test('BSH4 row height handles snap to wood edges', async ({ page }) => {
   expect(first.rowHeight).toBeCloseTo(0.44, 2);
 
   await page.mouse.move(first.top.x, first.top.y);
+  await page.waitForTimeout(300);
+  const hover = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const handle = d.facadeBlendeHandleGroup.children[0];
+    return {
+      side: d.state.facadeBlendeHoverSide,
+      scale: handle?.scale.x || 0,
+    };
+  });
+  expect(hover.side).toBe('top');
+  expect(hover.scale).toBeGreaterThan(1.05);
+
   await page.mouse.down();
   await page.mouse.move(first.topTarget.x, first.topTarget.y, { steps: 12 });
+  await page.waitForTimeout(150);
+  const dragging = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const handle = d.facadeBlendeHandleGroup.children[0];
+    return {
+      side: d.state.facadeBlendeDrag?.side || null,
+      scale: handle?.scale.x || 0,
+    };
+  });
+  expect(dragging.side).toBe('top');
+  expect(dragging.scale).toBeGreaterThan(1.15);
   const cursor = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     return {
@@ -1603,9 +1626,9 @@ async function blendeHeightPoints(page) {
       .addScaledVector(axisX, row.params.length / 2)
       .addScaledVector(axisZ, 0.02);
     const top = middle.clone();
-    top.y = row.params.bottomY + row.params.rowHeight + 0.08;
+    top.y = row.params.bottomY + row.params.rowHeight + 0.12;
     const bottom = middle.clone();
-    bottom.y = row.params.bottomY - 0.08;
+    bottom.y = row.params.bottomY - 0.12;
 
     const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
       || d.state.facadeWallTargets[0];
@@ -1712,9 +1735,9 @@ async function baseDragPoints(page, targetLength) {
     ), null);
     const sheet = last.userData.facadeSheet;
     const start = origin.clone()
-      .addScaledVector(axisX, sheet.leftOffset + sheet.length + 0.07)
-      .addScaledVector(axisZ, 0.01);
-    start.y = sheet.bottomY + 0.06;
+      .addScaledVector(axisX, sheet.leftOffset + sheet.length + 0.12)
+      .addScaledVector(axisZ, 0.02);
+    start.y = sheet.bottomY + 0.07;
     const end = origin.clone()
       .addScaledVector(axisX, length)
       .addScaledVector(axisZ, 0.12);
@@ -1745,8 +1768,31 @@ test('base profile can be extended by dragging', async ({ page }) => {
   await placeBaseRowForDrag(page);
   const drag = await baseDragPoints(page, 10.6);
   await page.mouse.move(drag.start.x, drag.start.y);
+  await page.waitForTimeout(300);
+  const hover = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const handle = d.facadeBaseHandleGroup.children[1];
+    return {
+      side: d.state.facadeBaseHoverSide,
+      scale: handle?.scale.x || 0,
+    };
+  });
+  expect(hover.side).toBe('end');
+  expect(hover.scale).toBeGreaterThan(1.05);
+
   await page.mouse.down();
   await page.mouse.move(drag.end.x, drag.end.y, { steps: 12 });
+  await page.waitForTimeout(150);
+  const dragging = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const handle = d.facadeBaseHandleGroup.children[1];
+    return {
+      side: d.state.facadeBaseDrag?.side || null,
+      scale: handle?.scale.x || 0,
+    };
+  });
+  expect(dragging.side).toBe('end');
+  expect(dragging.scale).toBeGreaterThan(1.15);
   await page.mouse.up();
   await page.waitForTimeout(500);
   const after = await page.evaluate(() => {
@@ -1820,9 +1866,9 @@ test('base profile can be extended from the start', async ({ page }) => {
       .sort((a, b) => a.userData.facadeSheet.leftOffset - b.userData.facadeSheet.leftOffset);
     const first = pieces[0].userData.facadeSheet;
     const start = origin.clone()
-      .addScaledVector(axisX, -0.07)
-      .addScaledVector(axisZ, 0.01);
-    start.y = first.bottomY + 0.06;
+      .addScaledVector(axisX, -0.12)
+      .addScaledVector(axisZ, 0.02);
+    start.y = first.bottomY + 0.07;
     const end = start.clone().addScaledVector(axisX, -1.0);
     const rowEnd = origin.clone().addScaledVector(axisX, row.params.length);
     const rect = d.renderer.domElement.getBoundingClientRect();
@@ -1874,9 +1920,9 @@ test('base row start snaps to the curb edge', async ({ page }) => {
       .sort((a, b) => a.userData.facadeSheet.leftOffset - b.userData.facadeSheet.leftOffset);
     const first = pieces[0].userData.facadeSheet;
     const start = origin.clone()
-      .addScaledVector(axisX, -0.07)
-      .addScaledVector(axisZ, 0.01);
-    start.y = first.bottomY + 0.06;
+      .addScaledVector(axisX, -0.12)
+      .addScaledVector(axisZ, 0.02);
+    start.y = first.bottomY + 0.07;
     const rowEnd = origin.clone().addScaledVector(axisX, row.params.length);
     const rect = d.renderer.domElement.getBoundingClientRect();
     const project = (point) => {
