@@ -2270,10 +2270,6 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       toast(t('facadeDetailSpanNoHit'), 'info', 2400);
       return;
     }
-    if (facadeDetailBoardHasRows(hit.boardBox)) {
-      toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
-      return;
-    }
     if (state.facadeStage === 'first') {
       state.facadeStart = hit;
       state.facadeStage = 'second';
@@ -3847,18 +3843,44 @@ function facadeDetailHorizontalBlende(verticalBox, frontNormal, widthAxis = null
   return best;
 }
 
-function facadeDetailBoardHasRows(box) {
+function facadeDetailFrameExists(box) {
   if (!box || box.isEmpty()) return false;
   const area = box.clone().expandByScalar(0.02);
   for (const row of state.facadeRows) {
     const params = row.params;
-    if (!params) continue;
-    if (params.elementId !== 'detail1-blende' && params.elementId !== 'detail1-span') continue;
+    if (!params || params.elementId !== 'detail1-blende') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
     const axisX = new THREE.Vector3().fromArray(params.axisX || []);
     const length = Number.isFinite(Number(params.length)) ? Number(params.length) : 0;
     const end = origin.clone().addScaledVector(axisX, length);
     if (area.containsPoint(origin) || area.containsPoint(end)) return true;
+  }
+  return false;
+}
+
+function facadeDetailSpanExists(startBox, minWidth, maxWidth, widthAxis, frontNormal) {
+  if (!startBox || startBox.isEmpty()) return false;
+  const newMin = Math.min(minWidth, maxWidth);
+  const newMax = Math.max(minWidth, maxWidth);
+  const front = facadeBoxProjection(startBox, frontNormal).max;
+  for (const row of state.facadeRows) {
+    const params = row.params;
+    if (!params || params.elementId !== 'detail1-span') continue;
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    const axisX = new THREE.Vector3().fromArray(params.axisX || []);
+    const length = Number.isFinite(Number(params.length)) ? Number(params.length) : 0;
+    const end = origin.clone().addScaledVector(axisX, length);
+
+    // Only a repeated span across the same opening is blocked. A span on the
+    // other side of a shared board has a disjoint width interval and remains
+    // available; frame rows are a different mode and never block the span.
+    const first = origin.dot(widthAxis);
+    const second = end.dot(widthAxis);
+    const rowMin = Math.min(first, second);
+    const rowMax = Math.max(first, second);
+    if (Math.min(newMax, rowMax) - Math.max(newMin, rowMin) <= 0.005) continue;
+    if (Math.abs(origin.dot(frontNormal) - front) > 0.25) continue;
+    return true;
   }
   return false;
 }
@@ -3886,7 +3908,7 @@ function createFacadeDetailFrameRow(hit) {
     toast(t('facadeDetailNoHit'), 'info', 2400);
     return;
   }
-  if (facadeDetailBoardHasRows(box)) {
+  if (facadeDetailFrameExists(box)) {
     toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
     return;
   }
@@ -3986,10 +4008,6 @@ function createFacadeDetailSpanRow(startHit, endHit) {
     toast(t('facadeDetailNoVertical'), 'info', 2600);
     return;
   }
-  if (facadeDetailBoardHasRows(verticalBox) || facadeDetailBoardHasRows(endBox)) {
-    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
-    return;
-  }
 
   const longAxis = size.x >= size.z
     ? new THREE.Vector3(1, 0, 0)
@@ -4028,10 +4046,14 @@ function createFacadeDetailSpanRow(startHit, endHit) {
   }
   const minWidth = Math.min(first, second);
   const maxWidth = Math.max(first, second);
+  if (facadeDetailSpanExists(verticalBox, minWidth, maxWidth, widthAxis, frontNormal)) {
+    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
+    return;
+  }
 
   // The two picked points sit on two different vertical Blendes. Their
   // edge-to-edge distance is the piece length. The piece itself goes on the
-  // bottom plane of the horizontal Blende above, covering its front 70 mm.
+  // bottom plane of the horizontal Blende above, at its rear 70 mm.
   const horizontal = facadeDetailHorizontalBlende(
     verticalBox,
     frontNormal,

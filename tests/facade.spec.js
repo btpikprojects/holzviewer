@@ -2665,6 +2665,108 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
 });
 
+test('Detail 1 allows the other side and a Blende frame on a shared board', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(800);
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const boards = [];
+    for (const element of d.state.facadeDetailTargets || []) {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      if (box.isEmpty()) continue;
+      const size = box.getSize(new d.THREE.Vector3());
+      if (Math.abs(size.x - 0.55) > 0.03 || Math.abs(size.z - 0.08) > 0.03) continue;
+      if (size.y < 2.5) continue;
+      boards.push({ element, box });
+    }
+    boards.sort((a, b) => a.box.min.x - b.box.min.x);
+    const [left, middle, right] = boards;
+    const centerY = (left.box.min.y + left.box.max.y) / 2;
+    const frontZ = left.box.max.z;
+    const centerX = (left.box.min.x + right.box.max.x) / 2;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      leftMiddleA: project(left.box.max.x, centerY, frontZ),
+      leftMiddleB: project(middle.box.min.x, centerY, frontZ),
+      middleRightA: project(middle.box.max.x - 0.02, centerY, frontZ),
+      middleRightB: project(right.box.min.x + 0.02, centerY, frontZ),
+      middleCenter: project(
+        (middle.box.min.x + middle.box.max.x) / 2,
+        centerY,
+        frontZ,
+      ),
+    };
+  });
+
+  await page.mouse.click(screen.leftMiddleA.x, screen.leftMiddleA.y);
+  await page.waitForTimeout(300);
+  await page.mouse.click(screen.leftMiddleB.x, screen.leftMiddleB.y);
+  await page.waitForTimeout(900);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  // The same shared board gets a second span on its other side.
+  await page.mouse.click(screen.middleRightA.x, screen.middleRightA.y);
+  await page.waitForTimeout(300);
+  await page.mouse.click(screen.middleRightB.x, screen.middleRightB.y);
+  await page.waitForTimeout(900);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(2);
+
+  // And the Blende frame mode is still available on that shared board.
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1000);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetailFrameMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(800);
+  await page.mouse.click(screen.middleCenter.x, screen.middleCenter.y);
+  await page.waitForTimeout(1200);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(5);
+
+  // A second frame on the same board is still blocked.
+  await page.mouse.click(screen.middleCenter.x, screen.middleCenter.y);
+  await page.waitForTimeout(600);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(5);
+});
+
 test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
