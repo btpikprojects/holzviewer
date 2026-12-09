@@ -129,6 +129,11 @@ facadeBaseHandleGroup.name = 'Facade base handle';
 facadeBaseHandleGroup.visible = false;
 scene.add(facadeBaseHandleGroup);
 
+const facadeBlendeHandleGroup = new THREE.Group();
+facadeBlendeHandleGroup.name = 'Facade blende handles';
+facadeBlendeHandleGroup.visible = false;
+scene.add(facadeBlendeHandleGroup);
+
 const hoverHighlightGroup = new THREE.Group();
 hoverHighlightGroup.name = 'Hover highlight';
 scene.add(hoverHighlightGroup);
@@ -5788,6 +5793,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
+  if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   canvasPress = {
     id: event.pointerId,
     x: event.clientX,
@@ -5800,6 +5809,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 window.addEventListener('pointermove', (event) => {
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
+    return;
+  }
+  if (state.facadeBlendeDrag) {
+    updateFacadeBlendeDrag(event.clientX, event.clientY);
     return;
   }
   if (!canvasPress || event.pointerId !== canvasPress.id) return;
@@ -5837,6 +5850,12 @@ window.addEventListener('pointerup', (event) => {
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY, true);
     finishFacadeBaseDrag();
+    canvasPress = null;
+    return;
+  }
+  if (state.facadeBlendeDrag) {
+    updateFacadeBlendeDrag(event.clientX, event.clientY, true);
+    finishFacadeBlendeDrag();
     canvasPress = null;
     return;
   }
@@ -5887,6 +5906,7 @@ window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
+  if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;
@@ -5900,6 +5920,7 @@ window.addEventListener('blur', () => {
   activePointers.clear();
   canvasPress = null;
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
+  if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;
@@ -5984,6 +6005,12 @@ window.addEventListener('keydown', (event) => {
   if (state.facadeBaseDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeBaseDrag();
+    return;
+  }
+
+  if (state.facadeBlendeDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeBlendeDrag();
     return;
   }
 
@@ -6574,6 +6601,46 @@ function pickFacadeBaseSnap(clientX, clientY) {
     ...(state.facadeConcreteTargets || []),
     ...(state.facadePurlinTargets || []),
   ]
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    if (snapped.kind !== 'vertex' && snapped.kind !== 'edge') return null;
+    return {
+      point: snapped.point,
+      kind: snapped.kind,
+      element: facadeElementForHit(rawHit),
+      hit: resolved,
+    };
+  }
+  return null;
+}
+
+function pickFacadeBlendeSnap(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const candidates = [
+    ...(state.facadeWallTargets || []),
+    ...(state.facadePurlinTargets || []),
+  ];
+  if (!candidates.length) {
+    candidates.push(...(state.facadeTargets || []).filter(
+      (element) => !state.facadeConcreteTargets?.includes(element),
+    ));
+  }
+  const targets = candidates
     .filter((element) => element.object && isEffectivelyVisible(element.object))
     .map((element) => element.object);
   if (!targets.length) return null;
@@ -7881,6 +7948,7 @@ function refreshFacadeSheets(openPanel = false) {
 
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
+  updateFacadeBlendeHandle();
 }
 
 function facadeSheetIndex(row, sheet) {
@@ -8011,7 +8079,9 @@ function selectFacadeSheet(sheet) {
   } else {
     state.facadeBaseHandleRow = null;
   }
+  state.facadeBlendeHandleRow = sheet.row?.params?.kind === 'blende' ? sheet.rowIndex : null;
   updateFacadeBaseHandle();
+  updateFacadeBlendeHandle();
   if (Number.isInteger(sheet.rowIndex)) state.facadeExpandedRows.add(sheet.rowIndex);
   clearSelection();
   buildFacadeSheetOutline(sheet);
@@ -8164,6 +8234,7 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
 
 function clearFacadeSelection() {
   hideFacadeBaseHandles();
+  hideFacadeBlendeHandles();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
   clearFacadeSheetOutline();
@@ -8233,9 +8304,12 @@ function clearFacadeRows() {
   state.facadeExpandedRows = new Set();
   state.facadeBaseHandleRow = null;
   state.facadeBaseDrag = null;
+  state.facadeBlendeHandleRow = null;
+  state.facadeBlendeDrag = null;
   closeFacadeBaseAdjustUi();
   clearFacadeSheetOutline();
   updateFacadeBaseHandle();
+  hideFacadeBlendeHandles();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
 }
@@ -8959,6 +9033,218 @@ function cloneFacadeParams(params) {
   return JSON.parse(JSON.stringify(params));
 }
 
+let facadeBlendeHandles = null;
+
+function ensureFacadeBlendeHandles() {
+  if (facadeBlendeHandles) return facadeBlendeHandles;
+  const material = new THREE.MeshBasicMaterial({
+    color: 0xff9a2f,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const makeArrow = () => {
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 12), material);
+    arrow.renderOrder = 1005;
+    arrow.frustumCulled = false;
+    arrow.userData.facadeBlendeHandle = true;
+    facadeBlendeHandleGroup.add(arrow);
+    return arrow;
+  };
+  facadeBlendeHandles = { top: makeArrow(), bottom: makeArrow(), material };
+  return facadeBlendeHandles;
+}
+
+function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
+  const handles = ensureFacadeBlendeHandles();
+  const index = Number.isInteger(rowIndex) ? rowIndex : -1;
+  const row = state.facadeRows[index];
+  if (!row || row.params?.kind !== 'blende') {
+    facadeBlendeHandleGroup.visible = false;
+    state.facadeBlendeHandleRow = null;
+    return false;
+  }
+
+  const origin = new THREE.Vector3().fromArray(row.params.origin);
+  const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
+  const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
+  const bottomY = Number(row.params.bottomY);
+  const rowHeight = Number(row.params.rowHeight);
+  const length = Number(row.params.length);
+  if (!Number.isFinite(bottomY) || !(rowHeight >= 0.05) || !(length >= 0.05)) {
+    facadeBlendeHandleGroup.visible = false;
+    state.facadeBlendeHandleRow = null;
+    return false;
+  }
+
+  const middle = origin.clone()
+    .addScaledVector(axisX, length / 2)
+    .addScaledVector(axisZ, 0.02);
+  const up = new THREE.Vector3(0, 1, 0);
+  const down = new THREE.Vector3(0, -1, 0);
+  const gap = 0.08;
+
+  handles.top.position.copy(middle);
+  handles.top.position.y = bottomY + rowHeight + gap;
+  handles.top.quaternion.setFromUnitVectors(up, up);
+
+  handles.bottom.position.copy(middle);
+  handles.bottom.position.y = bottomY - gap;
+  handles.bottom.quaternion.setFromUnitVectors(up, down);
+
+  handles.top.userData.facadeBlendeHandle = { rowIndex: index, side: 'top' };
+  handles.bottom.userData.facadeBlendeHandle = { rowIndex: index, side: 'bottom' };
+  state.facadeBlendeHandleRow = index;
+  facadeBlendeHandleGroup.visible = true;
+  return true;
+}
+
+function hideFacadeBlendeHandles() {
+  facadeBlendeHandleGroup.visible = false;
+  state.facadeBlendeHandleRow = null;
+}
+
+function pickFacadeBlendeHandle(clientX, clientY) {
+  if (!facadeBlendeHandleGroup.visible || !facadeBlendeHandles) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  let best = null;
+  for (const side of ['top', 'bottom']) {
+    const handle = facadeBlendeHandles[side];
+    const point = handle.position.clone().project(camera);
+    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const distance = Math.hypot(clientX - x, clientY - y);
+    if (distance > 18) continue;
+    if (!best || distance < best.distance) best = { side, distance };
+  }
+  return best;
+}
+
+function replaceFacadeBlendeRow(rowIndex, params) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || params?.kind !== 'blende') return null;
+  const nextParams = cloneFacadeParams(params);
+  const group = buildFacadeBlende(nextParams);
+  if (!group) return null;
+  disposeFacadeRowGroup(row.group);
+  state.facadeRows[rowIndex] = { group, params: nextParams };
+  refreshFacadeSheets(false);
+  if (state.facadeBlendeHandleRow === rowIndex) updateFacadeBlendeHandle(rowIndex);
+  return group;
+}
+
+function setFacadeBlendeHeight(rowIndex, bottomY, rowHeight) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || row.params?.kind !== 'blende') return null;
+  const nextBottom = THREE.MathUtils.clamp(Number(bottomY) || 0, -50, 50);
+  const nextHeight = THREE.MathUtils.clamp(Number(rowHeight) || 0, 0.05, 20);
+  const params = cloneFacadeParams(row.params);
+  params.bottomY = nextBottom;
+  params.rowHeight = nextHeight;
+  if (Array.isArray(params.origin)) params.origin[1] = nextBottom;
+  return replaceFacadeBlendeRow(rowIndex, params);
+}
+
+function startFacadeBlendeDrag(clientX, clientY) {
+  const hit = pickFacadeBlendeHandle(clientX, clientY);
+  if (!hit) return false;
+  const rowIndex = state.facadeBlendeHandleRow;
+  const row = state.facadeRows[rowIndex];
+  if (!row || row.params?.kind !== 'blende') return false;
+  state.facadeBlendeDrag = {
+    rowIndex,
+    side: hit.side,
+    beforeParams: cloneFacadeParams(row.params),
+    lastUpdate: 0,
+  };
+  return true;
+}
+
+function updateFacadeBlendeDrag(clientX, clientY, force = false) {
+  const drag = state.facadeBlendeDrag;
+  if (!drag) return;
+  const row = state.facadeRows[drag.rowIndex];
+  if (!row || row.params?.kind !== 'blende') return;
+
+  const origin = new THREE.Vector3().fromArray(row.params.origin);
+  const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
+  const bottomY = Number(row.params.bottomY);
+  const rowHeight = Number(row.params.rowHeight);
+  const topY = bottomY + rowHeight;
+  if (!Number.isFinite(bottomY) || !Number.isFinite(rowHeight)) return;
+
+  const snap = pickFacadeBlendeSnap(clientX, clientY);
+  let targetY = null;
+  if (snap) {
+    targetY = snap.point.y;
+    positionRulerCursor(snap.point);
+    rulerCursor.material = snap.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : rulerEdgeCursorMaterial;
+  } else {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, origin);
+    const ray = facadePointerRay(clientX, clientY);
+    const point = ray?.intersectPlane(plane, new THREE.Vector3());
+    if (!point) return;
+    targetY = point.y;
+    rulerCursor.visible = false;
+  }
+  if (!Number.isFinite(targetY)) return;
+
+  let nextBottom = bottomY;
+  let nextHeight = rowHeight;
+  if (drag.side === 'top') {
+    const nextTop = THREE.MathUtils.clamp(targetY, bottomY + 0.05, bottomY + 20);
+    nextHeight = nextTop - bottomY;
+  } else {
+    nextBottom = THREE.MathUtils.clamp(targetY, topY - 20, topY - 0.05);
+    nextHeight = topY - nextBottom;
+  }
+
+  const now = performance.now();
+  if (!force && now - drag.lastUpdate < 40) return;
+  if (Math.abs(nextHeight - rowHeight) < 0.002
+    && Math.abs(nextBottom - bottomY) < 0.002) return;
+  drag.lastUpdate = now;
+  setFacadeBlendeHeight(drag.rowIndex, nextBottom, nextHeight);
+}
+
+function finishFacadeBlendeDrag() {
+  const drag = state.facadeBlendeDrag;
+  if (!drag) return;
+  state.facadeBlendeDrag = null;
+  rulerCursor.visible = false;
+  const row = state.facadeRows[drag.rowIndex];
+  if (!row || row.params?.kind !== 'blende') return;
+
+  const before = drag.beforeParams;
+  const unchanged = Math.abs(row.params.rowHeight - before.rowHeight) < 0.002
+    && Math.abs(row.params.bottomY - before.bottomY) < 0.002;
+  if (unchanged) {
+    updateFacadeBlendeHandle(drag.rowIndex);
+    return;
+  }
+
+  const finalParams = cloneFacadeParams(row.params);
+  replaceFacadeBlendeRow(drag.rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeBlendeRow(drag.rowIndex, finalParams);
+  });
+  updateFacadeBlendeHandle(drag.rowIndex);
+}
+
+function cancelFacadeBlendeDrag(restore = true) {
+  const drag = state.facadeBlendeDrag;
+  if (!drag) return;
+  state.facadeBlendeDrag = null;
+  rulerCursor.visible = false;
+  if (restore && drag.beforeParams) {
+    replaceFacadeBlendeRow(drag.rowIndex, drag.beforeParams);
+  }
+  updateFacadeBlendeHandle(drag.rowIndex);
+}
+
 function trimFacadeBaseProfile(profile, length) {
   if (!Array.isArray(profile) || !profile.length) return null;
   const kept = profile.filter((point) => point.t < length - 1e-6);
@@ -9589,7 +9875,15 @@ async function enterFacadeMode() {
     });
     state.facadeBaseHandleRow = lastBase;
   }
+  if (state.facadeBlendeMode) {
+    let lastBlende = null;
+    state.facadeRows.forEach((row, index) => {
+      if (row.params?.kind === 'blende') lastBlende = index;
+    });
+    state.facadeBlendeHandleRow = lastBlende;
+  }
   updateFacadeBaseHandle();
+  updateFacadeBlendeHandle();
   clearFacadeMarker();
   rulerGroup.visible = true;
   document.body.classList.add('facade-mode');
@@ -9599,6 +9893,7 @@ async function enterFacadeMode() {
 function exitFacadeMode() {
   if (!state.facadeMode) return;
   if (state.facadeBaseAdjust) cancelFacadeBaseAdjust();
+  if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   state.facadeMode = false;
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
@@ -10897,6 +11192,8 @@ function createFacadeBlendeRow(startHit, endHit) {
     if (group) {
       placed = group.children.length;
       state.facadeRows.push({ group, params });
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = state.facadeRows.length - 1;
       refreshFacadeSheets(true);
     }
   });
@@ -10964,6 +11261,7 @@ function createFacadeBase(best) {
       placed = group.children.length;
       state.facadeRows.push({ group, params });
       state.facadeBaseHandleRow = state.facadeRows.length - 1;
+      state.facadeBlendeHandleRow = null;
       refreshFacadeSheets(true);
     }
   });
@@ -11400,7 +11698,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, isFacadeBlendeTarget, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeBlendeRow, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, isFacadeBlendeTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeBlendeRow, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
 }
 
 let lastViewKey = '';

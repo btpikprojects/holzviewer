@@ -1465,6 +1465,173 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
   expect(restored.rowHeight).toBeCloseTo(0.44, 2);
 });
 
+test('BSH4 row height handles snap to wood edges', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBlendeRowForHeight(page);
+  const first = await blendeHeightPoints(page);
+
+  expect(first.handlesVisible).toBe(true);
+  expect(first.rowHeight).toBeCloseTo(0.44, 2);
+
+  await page.mouse.move(first.top.x, first.top.y);
+  await page.mouse.down();
+  await page.mouse.move(first.topTarget.x, first.topTarget.y, { steps: 12 });
+  const cursor = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      visible: d.rulerCursor.visible,
+      color: d.rulerCursor.material.color.getHexString(),
+    };
+  });
+  expect(cursor.visible).toBe(true);
+  expect(['a5f3ff', 'ffd166']).toContain(cursor.color);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  const afterTop = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { bottomY: params.bottomY, rowHeight: params.rowHeight };
+  });
+  expect(afterTop.bottomY).toBeCloseTo(3.2, 2);
+  expect(afterTop.bottomY + afterTop.rowHeight).toBeCloseTo(4, 2);
+  expect(afterTop.rowHeight).toBeCloseTo(0.8, 2);
+
+  const second = await blendeHeightPoints(page);
+  await page.mouse.move(second.bottom.x, second.bottom.y);
+  await page.mouse.down();
+  await page.mouse.move(second.bottomTarget.x, second.bottomTarget.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  const afterBottom = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { bottomY: params.bottomY, rowHeight: params.rowHeight };
+  });
+  expect(afterBottom.bottomY).toBeCloseTo(0, 2);
+  expect(afterBottom.bottomY + afterBottom.rowHeight).toBeCloseTo(4, 2);
+  expect(afterBottom.rowHeight).toBeCloseTo(4, 2);
+
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const undoBottom = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { bottomY: params.bottomY, rowHeight: params.rowHeight };
+  });
+  expect(undoBottom.bottomY).toBeCloseTo(3.2, 2);
+  expect(undoBottom.rowHeight).toBeCloseTo(0.8, 2);
+
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const undoTop = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { bottomY: params.bottomY, rowHeight: params.rowHeight };
+  });
+  expect(undoTop.bottomY).toBeCloseTo(3.2, 2);
+  expect(undoTop.rowHeight).toBeCloseTo(0.44, 2);
+});
+
+async function placeBlendeRowForHeight(page) {
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'BSH4' }).first().click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeBlendeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const board = d.state.facadeBlendeTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerY = (bounds.min.y + bounds.max.y) / 2;
+    const frontZ = bounds.max.z;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 1, centerY, frontZ),
+      b: project(bounds.max.x - 1, centerY, frontZ),
+    };
+  });
+
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(800);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+}
+
+async function blendeHeightPoints(page) {
+  return page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const axisZ = new d.THREE.Vector3().fromArray(row.params.axisZ).normalize();
+    const middle = origin.clone()
+      .addScaledVector(axisX, row.params.length / 2)
+      .addScaledVector(axisZ, 0.02);
+    const top = middle.clone();
+    top.y = row.params.bottomY + row.params.rowHeight + 0.08;
+    const bottom = middle.clone();
+    bottom.y = row.params.bottomY - 0.08;
+
+    const wall = d.state.facadeWallTargets.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.facadeWallTargets[0];
+    const wallBox = new d.THREE.Box3().setFromObject(wall.object);
+    const wallCenterX = (wallBox.min.x + wallBox.max.x) / 2;
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const p = point.clone().project(d.camera);
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      top: project(top),
+      bottom: project(bottom),
+      topTarget: project(new d.THREE.Vector3(wallCenterX, wallBox.max.y - 1e-4, wallBox.max.z)),
+      bottomTarget: project(new d.THREE.Vector3(wallCenterX, wallBox.min.y + 1e-4, wallBox.max.z)),
+      rowHeight: row.params.rowHeight,
+      bottomY: row.params.bottomY,
+      handlesVisible: d.state.facadeBlendeHandleRow === 0 && d.facadeBlendeHandleGroup.visible,
+    };
+  });
+}
+
 async function placeBaseRowForDrag(page) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);

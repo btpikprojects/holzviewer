@@ -81,6 +81,8 @@ export const state = {
   facadeBaseDrag: null,
   facadeBaseHandleRow: null,
   facadeBaseAdjust: null,
+  facadeBlendeDrag: null,
+  facadeBlendeHandleRow: null,
   facadeOffset: 0.07,
   facadeColor: '#c7d0da',
   facadeColorTarget: null,

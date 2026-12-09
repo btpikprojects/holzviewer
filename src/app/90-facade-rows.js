@@ -427,6 +427,46 @@ function pickFacadeBaseSnap(clientX, clientY) {
   return null;
 }
 
+function pickFacadeBlendeSnap(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const candidates = [
+    ...(state.facadeWallTargets || []),
+    ...(state.facadePurlinTargets || []),
+  ];
+  if (!candidates.length) {
+    candidates.push(...(state.facadeTargets || []).filter(
+      (element) => !state.facadeConcreteTargets?.includes(element),
+    ));
+  }
+  const targets = candidates
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    if (snapped.kind !== 'vertex' && snapped.kind !== 'edge') return null;
+    return {
+      point: snapped.point,
+      kind: snapped.kind,
+      element: facadeElementForHit(rawHit),
+      hit: resolved,
+    };
+  }
+  return null;
+}
+
 function pickFacadeRoofPoint(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -1713,6 +1753,7 @@ function refreshFacadeSheets(openPanel = false) {
 
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
+  updateFacadeBlendeHandle();
 }
 
 function facadeSheetIndex(row, sheet) {
