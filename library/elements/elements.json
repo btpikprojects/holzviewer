@@ -44,6 +44,17 @@
       "seatOffset": -0.034,
       "color": "#383e42",
       "placement": "base"
+    },
+    {
+      "id": "bsh4",
+      "name": "BSH4",
+      "obj": "library/elements/bsh4.obj",
+      "width": 1.1293,
+      "height": 1,
+      "effectiveWidth": 1.0804,
+      "overlap": 0.0489,
+      "color": "#383e42",
+      "placement": "blende"
     }
   ]
 }

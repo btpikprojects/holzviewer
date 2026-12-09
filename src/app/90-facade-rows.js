@@ -74,6 +74,21 @@ function measureFacadeElement(element) {
   };
 }
 
+function isFacadeBlendeTarget(element) {
+  const object = element?.object;
+  if (!object || !isEffectivelyVisible(object)) return false;
+
+  const bbox = new THREE.Box3().setFromObject(object);
+  if (bbox.isEmpty()) return false;
+  const size = bbox.getSize(new THREE.Vector3());
+  if (size.y < 0.3 || size.y > 0.65) return false;
+
+  // A Blende 440x120 is a long, shallow board. The short horizontal side is
+  // its depth; the long side is the face the sheets are mounted on.
+  const horizontal = [size.x, size.z].sort((a, b) => a - b);
+  return horizontal[0] <= 0.25 && horizontal[1] >= 1;
+}
+
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
@@ -144,6 +159,8 @@ function prepareFacadeTargets() {
   ]) {
     element.object?.updateWorldMatrix(true, true);
   }
+
+  state.facadeBlendeTargets = state.elements.filter(isFacadeBlendeTarget);
 
   state.facadePurlinTopY = null;
   if (state.facadePurlinTargets.length) {
@@ -307,6 +324,68 @@ function pickFacadeBasePoint(clientX, clientY) {
       kind: useSnap ? snapped.kind : (isConcrete ? 'concrete' : 'surface'),
       hit: resolved,
       concrete: isConcrete,
+    };
+  }
+
+  return null;
+}
+
+function pickFacadeBlendePoint(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const targets = (state.facadeBlendeTargets || [])
+    .filter((element) => element.object && isEffectivelyVisible(element.object))
+    .map((element) => element.object);
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (!element || !state.facadeBlendeTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (bbox.isEmpty()) continue;
+    const size = bbox.getSize(new THREE.Vector3());
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (Math.abs(normal.y) > 0.55) continue;
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-8) continue;
+    normal.normalize();
+
+    // Only the long front/back faces are usable; the small end caps would
+    // start a row across the board instead of along it.
+    const longAxis = size.x >= size.z
+      ? new THREE.Vector3(1, 0, 0)
+      : new THREE.Vector3(0, 0, 1);
+    if (Math.abs(normal.dot(longAxis)) > 0.35) continue;
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
+    return {
+      point: useSnap ? snapped.point : rawHit.point.clone(),
+      normal,
+      element,
+      kind: useSnap ? snapped.kind : 'surface',
+      hit: resolved,
+      boardBox: bbox,
     };
   }
 
@@ -1354,6 +1433,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeBlendeMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeBlendeHintSecond')
+      : t('facadeBlendeHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeBlendeHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeBaseMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeBaseHintSecond')
@@ -1459,9 +1547,17 @@ function renderFacadeSheetPanel(openPanel = false) {
     name.className = 'facade-elements-group-name';
     const rowParamsForName = state.facadeRows[rowIndex]?.params || {};
     const rowElement = state.facadeElements.find((element) => element.id === rowParamsForName.elementId);
-    name.textContent = rowParamsForName.kind === 'roof' || rowParamsForName.kind === 'base'
-      ? (rowElement?.name || t(rowParamsForName.kind === 'roof' ? 'facadeRoofGroup' : 'facadeBaseGroup'))
-      : `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+    const specialKind = rowParamsForName.kind;
+    if (specialKind === 'roof' || specialKind === 'base' || specialKind === 'blende') {
+      const fallback = specialKind === 'roof'
+        ? 'facadeRoofGroup'
+        : specialKind === 'base'
+          ? 'facadeBaseGroup'
+          : 'facadeBlendeGroup';
+      name.textContent = rowElement?.name || t(fallback);
+    } else {
+      name.textContent = `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+    }
 
     const count = document.createElement('span');
     count.className = 'facade-elements-group-count';
@@ -1545,7 +1641,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
 
     settings.append(colorButton);
-    if (rowParams.kind !== 'base') settings.prepend(offsetRow);
+    if (rowParams.kind !== 'base' && rowParams.kind !== 'blende') settings.prepend(offsetRow);
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 

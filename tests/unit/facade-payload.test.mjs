@@ -202,6 +202,57 @@ test('keeps a wall row bottom profile', () => {
   assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
 });
 
+test('creates a blende panel payload with the board height', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'blende',
+      elementId: 'bsh4',
+      origin: [0, 3.2, 0.125],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.1293,
+      height: 1,
+      rowHeight: 0.44,
+      effectiveWidth: 1.0804,
+      count: 7,
+      length: 7,
+      bottomY: 3.2,
+      color: '#383e42',
+      offset: 0,
+    }],
+  });
+  assert.equal(payload.rows[0].kind, 'blende');
+  assert.equal(payload.rows[0].elementId, 'bsh4');
+  assert.equal(payload.rows[0].rowHeight, 0.44);
+  assert.equal(payload.rows[0].count, 7);
+  assert.equal(payload.rows[0].width, 1.1293);
+  assert.equal(payload.rows[0].effectiveWidth, 1.0804);
+});
+
+test('rejects a blende row without the board height', () => {
+  const row = {
+    kind: 'blende',
+    elementId: 'bsh4',
+    origin: [0, 3.2, 0.125],
+    axisX: [1, 0, 0],
+    axisY: [0, 1, 0],
+    axisZ: [0, 0, 1],
+    width: 1.1293,
+    height: 1,
+    effectiveWidth: 1.0804,
+    count: 7,
+    length: 7,
+    bottomY: 3.2,
+    color: '#383e42',
+    offset: 0,
+  };
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [row] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
 test('creates a base profile payload with overlap and curb profile', () => {
   const bottomProfile = [
     { t: 0, y: 0.5 },

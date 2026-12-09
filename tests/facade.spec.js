@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(4);
+  await expect(page.locator('.facade-card')).toHaveCount(5);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1235,7 +1235,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(4);
+  await expect(page.locator('.facade-card')).toHaveCount(5);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1318,6 +1318,151 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   expect(result.pieces[0].bottomY).toBeCloseTo(0.466, 2);
   expect(result.pieces[result.pieces.length - 1].bottomY).toBeCloseTo(0.966, 2);
   expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
+});
+
+test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(5);
+  const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
+  await expect(card).toHaveCount(1);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeBlendeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const board = d.state.facadeBlendeTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerY = (bounds.min.y + bounds.max.y) / 2;
+    const frontZ = bounds.max.z;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const wall = project(centerX, bounds.min.y - 1, frontZ - 0.2);
+    return {
+      wallHit: Boolean(d.pickFacadeBlendePoint(wall.x, wall.y)),
+      a: project(bounds.min.x + 1, centerY, frontZ),
+      b: project(bounds.max.x - 1, centerY, frontZ),
+    };
+  });
+
+  expect(screen.wallHit).toBe(false);
+
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: Math.round(sheet.leftOffset * 1000) / 1000,
+          visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
+          minY: Math.round(box.min.y * 1000) / 1000,
+          maxY: Math.round(box.max.y * 1000) / 1000,
+          clipPlanes: child.material.clippingPlanes?.length || 0,
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    return {
+      rows: d.state.facadeRows.length,
+      kind: params.kind,
+      elementId: params.elementId,
+      width: params.width,
+      height: params.height,
+      rowHeight: params.rowHeight,
+      effectiveWidth: params.effectiveWidth,
+      length: params.length,
+      color: params.color,
+      sheets: d.state.facadeSheets.length,
+      pieces,
+    };
+  });
+
+  expect(result.rows).toBe(1);
+  expect(result.kind).toBe('blende');
+  expect(result.elementId).toBe('bsh4');
+  expect(result.width).toBeCloseTo(1.1293, 2);
+  expect(result.height).toBeCloseTo(1, 2);
+  expect(result.rowHeight).toBeCloseTo(0.44, 2);
+  expect(result.effectiveWidth).toBeCloseTo(1.0804, 2);
+  expect(result.length).toBeCloseTo(7, 1);
+  expect(result.color).toBe('#383e42');
+  expect(result.sheets).toBe(7);
+  expect(result.pieces).toHaveLength(7);
+
+  for (const piece of result.pieces) {
+    expect(piece.minY).toBeCloseTo(3.2, 2);
+    expect(piece.maxY).toBeCloseTo(3.64, 2);
+  }
+  expect(result.pieces[0].left).toBeCloseTo(0, 2);
+  expect(result.pieces[0].visibleWidth).toBeCloseTo(1.1293, 2);
+  expect(result.pieces[0].clipPlanes).toBe(0);
+  expect(result.pieces[6].left).toBeCloseTo(6.482, 2);
+  expect(result.pieces[6].visibleWidth).toBeCloseTo(result.length - result.pieces[6].left, 2);
+  expect(result.pieces[6].visibleWidth).toBeLessThan(0.6);
+  expect(result.pieces[6].clipPlanes).toBe(1);
+
+  const restored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      kind: d.state.facadeRows[0]?.params?.kind,
+      rowHeight: d.state.facadeRows[0]?.params?.rowHeight,
+    };
+  });
+  expect(restored.rows).toBe(1);
+  expect(restored.sheets).toBe(7);
+  expect(restored.kind).toBe('blende');
+  expect(restored.rowHeight).toBeCloseTo(0.44, 2);
 });
 
 async function placeBaseRowForDrag(page) {

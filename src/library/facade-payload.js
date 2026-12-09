@@ -84,7 +84,8 @@ function normalizeRow(value, index) {
 
   const isRoof = value.kind === 'roof';
   const isBase = value.kind === 'base';
-  if (value.kind != null && !isRoof && !isBase) {
+  const isBlende = value.kind === 'blende';
+  if (value.kind != null && !isRoof && !isBase && !isBlende) {
     throw invalid(`Facade row ${index} has an unsupported kind.`);
   }
 
@@ -141,6 +142,21 @@ function normalizeRow(value, index) {
     }
     const bottomProfile = normalizeBottomProfile(value.bottomProfile, `row ${index} bottomProfile`);
     if (bottomProfile) row.bottomProfile = bottomProfile;
+    return row;
+  }
+
+  if (isBlende) {
+    row.kind = 'blende';
+    const count = Number(value.count);
+    if (!Number.isInteger(count) || count < 1 || count > 200) {
+      throw invalid(`Facade row ${index} has an invalid sheet count.`);
+    }
+    row.count = count;
+    row.effectiveWidth = normalizePositive(value.effectiveWidth, `row ${index} effectiveWidth`);
+    row.rowHeight = normalizePositive(value.rowHeight, `row ${index} rowHeight`);
+    if (value.height != null) {
+      row.height = normalizePositive(value.height, `row ${index} height`);
+    }
     return row;
   }
 
