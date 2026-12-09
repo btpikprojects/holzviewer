@@ -459,11 +459,15 @@ function pickFacadeDetailPoint(clientX, clientY, targets, broadFaceOnly = false)
     const point = rawHit.point.clone();
     if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
 
+    const snapped = snapFacadeEdgePoint(resolved, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(rawHit.point).dot(normal));
+    const snapDistance = snapped.point.distanceTo(rawHit.point);
+    const useSnap = snapOffset <= 0.35 && snapDistance <= 0.75;
     return {
-      point,
+      point: useSnap ? snapped.point : rawHit.point.clone(),
       normal,
       element,
-      kind: 'surface',
+      kind: useSnap ? snapped.kind : 'surface',
       hit: resolved,
       boardBox: bbox,
     };
@@ -477,7 +481,7 @@ function pickFacadeDetailFramePoint(clientX, clientY) {
 }
 
 function pickFacadeDetailSpanPoint(clientX, clientY) {
-  return pickFacadeDetailPoint(clientX, clientY, state.facadeTargets, false);
+  return pickFacadeDetailPoint(clientX, clientY, state.facadeDetailTargets, false);
 }
 
 function pickFacadeBaseSnap(clientX, clientY) {

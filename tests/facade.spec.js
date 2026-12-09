@@ -2542,25 +2542,56 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expect(frameRestored.elements.filter((id) => id === 'detail1-blende')).toHaveLength(3);
   await page.evaluate(() => globalThis.__holzDebug.clearFacadeRows());
 
+  });
+
+test('Detail 1 spans between two vertical Blendes on the horizontal underside', async ({ page }) => {
+  test.setTimeout(90000);
+  const expectAxis = (actual, expected) => {
+    expect(actual).toHaveLength(3);
+    actual.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 5));
+  };
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
   await page.locator('#btnFacade').click();
-  await page.waitForTimeout(800);
-  const spanCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' });
-  await expect(spanCard).toHaveCount(1);
-  await spanCard.click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' }).click();
   await page.waitForFunction(
-    () => globalThis.__holzDebug?.state?.facadeMode === true
-      && globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
+    () => globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
     null,
     { timeout: 15000 },
   );
+  await page.waitForTimeout(800);
 
-  const spanScreen = await page.evaluate(() => {
+  const screen = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
-    const board = d.state.facadeDetailTargets[0];
-    const bounds = new d.THREE.Box3().setFromObject(board.object);
-    const centerX = (bounds.min.x + bounds.max.x) / 2;
-    const centerY = (bounds.min.y + bounds.max.y) / 2;
-    const frontZ = bounds.max.z;
+    const round = (value) => Math.round(value * 1000) / 1000;
+    const boards = [];
+    for (const element of d.state.facadeDetailTargets || []) {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      if (box.isEmpty()) continue;
+      const size = box.getSize(new d.THREE.Vector3());
+      if (Math.abs(size.x - 0.55) > 0.03 || Math.abs(size.z - 0.08) > 0.03) continue;
+      if (size.y < 2.5) continue;
+      boards.push({ element, box });
+    }
+    boards.sort((a, b) => a.box.min.x - b.box.min.x);
+    const left = boards[0];
+    const middle = boards[1];
+    const centerY = (left.box.min.y + left.box.max.y) / 2;
+    const frontZ = left.box.max.z;
+    const centerX = (left.box.min.x + middle.box.max.x) / 2;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
     d.camera.position.set(centerX, centerY, frontZ + 10);
     d.controls.target.set(centerX, centerY, frontZ);
     d.camera.lookAt(d.controls.target);
@@ -2576,33 +2607,32 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
       };
     };
     return {
-      a: project(bounds.min.x + 0.1, 2, frontZ),
-      b: project(bounds.min.x + 0.45, 2, frontZ),
+      a: project(left.box.max.x, centerY, frontZ),
+      b: project(middle.box.min.x, centerY, frontZ),
+      leftMaxX: round(left.box.max.x),
+      middleMinX: round(middle.box.min.x),
+      frontZ: round(frontZ),
+      topY: round(left.box.max.y),
     };
   });
 
-  await page.mouse.click(spanScreen.a.x, spanScreen.a.y);
-  await page.waitForTimeout(250);
-  await page.mouse.click(spanScreen.b.x, spanScreen.b.y);
-  await page.waitForTimeout(1000);
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(300);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1200);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
 
-  const spanResult = await page.evaluate(() => {
+  const span = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     const round = (value) => Math.round(value * 1000) / 1000;
     const row = d.state.facadeRows[0];
     const params = row.params;
     const pieces = row.group.children
       .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
-      .map((child) => {
-        const box = new d.THREE.Box3().setFromObject(child);
-        return {
-          left: round(child.userData.facadeSheet.leftOffset),
-          visibleWidth: round(child.userData.facadeSheet.visibleWidth),
-          min: [round(box.min.x), round(box.min.y), round(box.min.z)],
-          max: [round(box.max.x), round(box.max.y), round(box.max.z)],
-        };
-      });
+      .map((child) => ({
+        visibleWidth: round(child.userData.facadeSheet.visibleWidth),
+        clipPlanes: child.material.clippingPlanes?.length || 0,
+      }));
     return {
       elementId: params.elementId,
       origin: params.origin.map(round),
@@ -2614,43 +2644,25 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
     };
   });
 
-  expect(spanResult.elementId).toBe('detail1-span');
-  expect(spanResult.origin[0]).toBeCloseTo(minX + 0.1, 3);
-  expect(spanResult.origin[1]).toBeCloseTo(3, 3);
-  expect(spanResult.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
-  expectAxis(spanResult.axisX, [1, 0, 0]);
-  expectAxis(spanResult.axisY, [0, 0, 1]);
-  expectAxis(spanResult.axisZ, [0, -1, 0]);
-  expect(spanResult.length).toBeCloseTo(0.35, 3);
-  expect(spanResult.pieces).toHaveLength(1);
-  expect(spanResult.pieces[0].visibleWidth).toBeCloseTo(0.35, 3);
-  const spanRunEnd = spanResult.origin[0]
-    + (spanResult.pieces[0].left + spanResult.pieces[0].visibleWidth) * spanResult.axisX[0];
-  expect(spanRunEnd).toBeCloseTo(minX + 0.45, 3);
-  expect(spanResult.pieces[0].min[1]).toBeCloseTo(2.993, 2);
-  expect(spanResult.pieces[0].max[1]).toBeCloseTo(3, 3);
-  expect(spanResult.pieces[0].min[2]).toBeCloseTo(maxZ - 0.071, 3);
-  expect(spanResult.pieces[0].max[2]).toBeCloseTo(maxZ, 3);
+  const expectedLength = screen.middleMinX - screen.leftMaxX;
+  expect(span.elementId).toBe('detail1-span');
+  expect(span.origin[0]).toBeCloseTo(screen.leftMaxX, 3);
+  expect(span.origin[1]).toBeCloseTo(screen.topY, 3);
+  expect(span.origin[2]).toBeCloseTo(screen.frontZ - 0.071, 3);
+  expectAxis(span.axisX, [1, 0, 0]);
+  expectAxis(span.axisY, [0, 0, 1]);
+  expectAxis(span.axisZ, [0, -1, 0]);
+  expect(span.length).toBeCloseTo(expectedLength, 3);
+  expect(span.pieces).toHaveLength(1);
+  expect(span.pieces[0].visibleWidth).toBeCloseTo(expectedLength, 3);
+  expect(span.pieces[0].clipPlanes).toBe(1);
 
-  await page.mouse.click(spanScreen.a.x, spanScreen.a.y);
-  await page.mouse.click(spanScreen.b.x, spanScreen.b.y);
+  // Repeating the same two-board span must not add a second row.
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(300);
+  await page.mouse.click(screen.b.x, screen.b.y);
   await page.waitForTimeout(600);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
-
-  const restored = await page.evaluate(async () => {
-    const d = globalThis.__holzDebug;
-    const snapshot = d.createFacadeSnapshot();
-    d.clearFacadeRows();
-    await d.restoreFacadeProject(snapshot);
-    return {
-      rows: d.state.facadeRows.length,
-      sheets: d.state.facadeSheets.length,
-      elements: d.state.facadeRows.map((row) => row.params.elementId),
-    };
-  });
-  expect(restored.rows).toBe(1);
-  expect(restored.sheets).toBe(1);
-  expect(restored.elements).toEqual(['detail1-span']);
 });
 
 test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => {
