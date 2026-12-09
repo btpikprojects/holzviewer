@@ -467,7 +467,7 @@ function pickFacadeBlendeSnap(clientX, clientY) {
   return null;
 }
 
-function pickFacadeCapPoint(clientX, clientY) {
+function pickFacadeBoardEdgePoint(clientX, clientY, edge = 'top') {
   if (!state.hasModel) return null;
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -481,8 +481,8 @@ function pickFacadeCapPoint(clientX, clientY) {
   const bbox = new THREE.Box3().setFromObject(element.object);
   if (bbox.isEmpty()) return null;
   const size = bbox.getSize(new THREE.Vector3());
-  const topY = bbox.max.y;
-  if (size.y < 0.06) return null;
+  const edgeY = edge === 'bottom' ? bbox.min.y : bbox.max.y;
+  if (size.y < 0.01) return null;
   if (Math.max(size.x, size.z) < 0.5) return null;
 
   facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
@@ -511,14 +511,20 @@ function pickFacadeCapPoint(clientX, clientY) {
   }
   if (!hitPoint) hitPoint = pickScenePointAt(clientX, clientY);
   if (!hitPoint) return null;
-  // Only the top edge is a valid cap line; ignore clicks deep on a wall.
-  if (hitPoint.y < topY - 0.35) return null;
+
+  const nearEdge = edge === 'bottom'
+    ? hitPoint.y <= edgeY + 0.35
+    : hitPoint.y >= edgeY - 0.35;
+  if (!nearEdge) return null;
 
   if (resolvedHit) {
     const snapped = snapFacadeEdgePoint(resolvedHit, clientX, clientY);
     const snapOffset = Math.abs(snapped.point.clone().sub(hitPoint).dot(normal));
     const snapDistance = snapped.point.distanceTo(hitPoint);
-    if (snapOffset <= 0.35 && snapDistance <= 0.75 && snapped.point.y >= topY - 0.35) {
+    const snappedNearEdge = edge === 'bottom'
+      ? snapped.point.y <= edgeY + 0.35
+      : snapped.point.y >= edgeY - 0.35;
+    if (snapOffset <= 0.35 && snapDistance <= 0.75 && snappedNearEdge) {
       hitPoint = snapped.point.clone();
       kind = snapped.kind;
     }
@@ -529,13 +535,24 @@ function pickFacadeCapPoint(clientX, clientY) {
     normal,
     element,
     kind,
+    edge,
+    edgeY,
     hit: resolvedHit,
     boardBox: bbox,
-    topY,
+    topY: bbox.max.y,
+    bottomY: bbox.min.y,
     longAxis: size.x >= size.z
       ? new THREE.Vector3(1, 0, 0)
       : new THREE.Vector3(0, 0, 1),
   };
+}
+
+function pickFacadeCapPoint(clientX, clientY) {
+  return pickFacadeBoardEdgePoint(clientX, clientY, 'top');
+}
+
+function pickFacadeUnderPoint(clientX, clientY) {
+  return pickFacadeBoardEdgePoint(clientX, clientY, 'bottom');
 }
 
 function facadeFrontNormal() {
@@ -1556,6 +1573,15 @@ function updateFacadeHud() {
       ? t('facadeRoofHintSecond')
       : t('facadeRoofHintFirst');
     dom.facadeHudMeta.textContent = t('facadeRoofHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
+  if (state.facadeUnderMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeUnderHintSecond')
+      : t('facadeUnderHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeUnderHintMeta');
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }

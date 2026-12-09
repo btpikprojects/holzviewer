@@ -80,6 +80,18 @@
       "color": "#383e42",
       "placement": "cap",
       "anchor": "top"
+    },
+    {
+      "id": "bsh2",
+      "name": "BSH2",
+      "obj": "library/elements/bsh2.obj",
+      "width": 3.55,
+      "height": 0.0191,
+      "effectiveWidth": 3.45,
+      "overlap": 0.1,
+      "color": "#383e42",
+      "placement": "under",
+      "anchor": "top"
     }
   ]
 }

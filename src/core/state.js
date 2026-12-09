@@ -79,6 +79,7 @@ export const state = {
   facadeBaseMode: false,
   facadeBlendeMode: false,
   facadeCapMode: false,
+  facadeUnderMode: false,
   facadeBaseDrag: null,
   facadeBaseHandleRow: null,
   facadeBaseAdjust: null,
