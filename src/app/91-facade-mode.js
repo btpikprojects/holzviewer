@@ -3859,6 +3859,7 @@ function createFacadeDetailFrameRow(hit) {
   };
 
   const front = frontRange.max;
+  const back = front - thickness;
   const left = widthRange.min;
   const right = widthRange.max;
   const elementId = state.facadeElement?.id || 'detail1-blende';
@@ -3879,12 +3880,12 @@ function createFacadeDetailFrameRow(hit) {
   }
 
   if (!rowSides.skipLeft) {
-    // Left side: 70 mm face on the left side face, its front edge (the 7 mm
-    // hem) at the board front edge, from 10 mm below the bottom up to the top.
-    const axisX = up.clone().negate();
-    const axisY = normal.clone();
+    // Left side: mirrored side trim, its 7 mm hem at the rear board edge and
+    // the 70 mm face running forward, flush to that rear edge.
+    const axisX = up.clone();
+    const axisY = normal.clone().negate();
     const axisZ = widthAxis.clone().negate();
-    const origin = pointAt(left, box.max.y, front - FACADE_DETAIL_WIDTH)
+    const origin = pointAt(left, box.min.y - FACADE_DETAIL_BELOW, back + FACADE_DETAIL_WIDTH)
       .addScaledVector(axisZ, -FACADE_DETAIL_SEAT);
     rows.push(facadeDetailRowParams({
       elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color,
@@ -3892,12 +3893,12 @@ function createFacadeDetailFrameRow(hit) {
   }
 
   if (!rowSides.skipRight) {
-    // Right side: same, from 10 mm below the bottom up to the top. The hem is
-    // at the front edge so both side hems form the visible front frame.
-    const axisX = up.clone();
-    const axisY = normal.clone();
+    // Right side: same mirrored side trim, from the top down to 10 mm below
+    // the bottom. The hem is at the rear edge on this side too.
+    const axisX = up.clone().negate();
+    const axisY = normal.clone().negate();
     const axisZ = widthAxis.clone();
-    const origin = pointAt(right, box.min.y - FACADE_DETAIL_BELOW, front - FACADE_DETAIL_WIDTH)
+    const origin = pointAt(right, box.max.y, back + FACADE_DETAIL_WIDTH)
       .addScaledVector(axisZ, -FACADE_DETAIL_SEAT);
     rows.push(facadeDetailRowParams({
       elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color,

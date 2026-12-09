@@ -2494,31 +2494,31 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   expect(left.elementId).toBe('detail1-blende');
   expect(left.origin[0]).toBeCloseTo(minX, 3);
-  expect(left.origin[1]).toBeCloseTo(3, 3);
-  expect(left.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
-  expectAxis(left.axisX, [0, -1, 0]);
-  expectAxis(left.axisY, [0, 0, 1]);
+  expect(left.origin[1]).toBeCloseTo(-0.01, 3);
+  expect(left.origin[2]).toBeCloseTo(maxZ - 0.009, 3);
+  expectAxis(left.axisX, [0, 1, 0]);
+  expectAxis(left.axisY, [0, 0, -1]);
   expectAxis(left.axisZ, [-1, 0, 0]);
   expect(left.length).toBeCloseTo(3.01, 3);
   expect(left.count).toBe(4);
   expect(left.pieces.map((piece) => piece.visibleWidth)).toEqual([1, 1, 1, 0.01]);
   const leftLast = left.pieces[left.pieces.length - 1];
   const leftRunEnd = left.origin[1] + (leftLast.left + leftLast.visibleWidth) * left.axisX[1];
-  expect(leftRunEnd).toBeCloseTo(-0.01, 3);
+  expect(leftRunEnd).toBeCloseTo(3, 3);
   expect(leftLast.clipPlanes).toBe(1);
 
   expect(right.elementId).toBe('detail1-blende');
   expect(right.origin[0]).toBeCloseTo(maxX, 3);
-  expect(right.origin[1]).toBeCloseTo(-0.01, 3);
-  expect(right.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
-  expectAxis(right.axisX, [0, 1, 0]);
-  expectAxis(right.axisY, [0, 0, 1]);
+  expect(right.origin[1]).toBeCloseTo(3, 3);
+  expect(right.origin[2]).toBeCloseTo(maxZ - 0.009, 3);
+  expectAxis(right.axisX, [0, -1, 0]);
+  expectAxis(right.axisY, [0, 0, -1]);
   expectAxis(right.axisZ, [1, 0, 0]);
   expect(right.length).toBeCloseTo(3.01, 3);
   expect(right.count).toBe(4);
   const rightLast = right.pieces[right.pieces.length - 1];
   const rightRunEnd = right.origin[1] + (rightLast.left + rightLast.visibleWidth) * right.axisX[1];
-  expect(rightRunEnd).toBeCloseTo(3, 3);
+  expect(rightRunEnd).toBeCloseTo(-0.01, 3);
   expect(rightLast.clipPlanes).toBe(1);
 
   await page.locator('#btnFacade').click();
