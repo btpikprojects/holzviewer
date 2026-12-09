@@ -469,11 +469,14 @@ function pickFacadeBlendeSnap(clientX, clientY) {
 
 function pickFacadeCapPoint(clientX, clientY) {
   if (!state.hasModel) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
   const element = pickElementAt(clientX, clientY);
   if (!element || state.facadeConcreteTargets?.includes(element)) return null;
-
-  const point = pickScenePointAt(clientX, clientY);
-  if (!point) return null;
 
   const bbox = new THREE.Box3().setFromObject(element.object);
   if (bbox.isEmpty()) return null;
@@ -481,15 +484,52 @@ function pickFacadeCapPoint(clientX, clientY) {
   const topY = bbox.max.y;
   if (size.y < 0.06) return null;
   if (Math.max(size.x, size.z) < 0.5) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  const hits = facadeRaycaster.intersectObject(element.object, true);
+
+  let hitPoint = null;
+  let normal = new THREE.Vector3(0, 1, 0);
+  let resolvedHit = null;
+  let kind = 'surface';
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    hitPoint = rawHit.point.clone();
+    resolvedHit = resolved;
+    normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) {
+      normal.set(0, 1, 0);
+    } else if (normal.dot(camera.position.clone().sub(hitPoint)) < 0) {
+      normal.negate();
+    }
+    break;
+  }
+  if (!hitPoint) hitPoint = pickScenePointAt(clientX, clientY);
+  if (!hitPoint) return null;
   // Only the top edge is a valid cap line; ignore clicks deep on a wall.
-  if (point.y < topY - 0.35) return null;
+  if (hitPoint.y < topY - 0.35) return null;
+
+  if (resolvedHit) {
+    const snapped = snapFacadeEdgePoint(resolvedHit, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(hitPoint).dot(normal));
+    const snapDistance = snapped.point.distanceTo(hitPoint);
+    if (snapOffset <= 0.35 && snapDistance <= 0.75 && snapped.point.y >= topY - 0.35) {
+      hitPoint = snapped.point.clone();
+      kind = snapped.kind;
+    }
+  }
 
   return {
-    point,
-    normal: new THREE.Vector3(0, 1, 0),
+    point: hitPoint,
+    normal,
     element,
-    kind: 'surface',
-    hit: null,
+    kind,
+    hit: resolvedHit,
     boardBox: bbox,
     topY,
     longAxis: size.x >= size.z

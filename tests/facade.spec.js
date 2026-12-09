@@ -1865,11 +1865,24 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
     return {
       a: project(bounds.min.x + 1.2, topY, centerZ),
       b: project(bounds.max.x - 1.2, topY, centerZ),
+      corner: project(bounds.min.x + 0.05, topY, bounds.max.z - 0.05),
       topY,
       centerZ,
       frontZ: bounds.max.z,
     };
   });
+
+  await page.mouse.move(screen.corner.x, screen.corner.y);
+  await page.waitForTimeout(250);
+  const cursor = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      visible: d.rulerCursor.visible,
+      color: d.rulerCursor.material.color.getHexString(),
+    };
+  });
+  expect(cursor.visible).toBe(true);
+  expect(['a5f3ff', 'ffd166']).toContain(cursor.color);
 
   await page.mouse.click(screen.a.x, screen.a.y);
   await page.waitForTimeout(250);
@@ -1935,9 +1948,9 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   expect(result.handles).toBeNull();
   expect(result.handleGroupVisible).toBe(false);
   expect(result.axisZ[2]).toBeGreaterThan(0.98);
-  expect(result.origin[1]).toBeCloseTo(screen.topY, 2);
-  expect(result.origin[2]).toBeCloseTo(screen.frontZ, 2);
-  expect(result.bottomY).toBeCloseTo(screen.topY - 0.13, 2);
+  expect(result.origin[1]).toBeCloseTo(screen.topY + 0.001, 3);
+  expect(result.origin[2]).toBeCloseTo(screen.frontZ + 0.001, 3);
+  expect(result.bottomY).toBeCloseTo(screen.topY - 0.129, 3);
   expect(result.labels).not.toContain('Offset from the Blende bottom');
   expect(result.pieces).toHaveLength(2);
   expect(result.pieces[0].left).toBeCloseTo(0, 2);
@@ -1947,10 +1960,10 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   expect(result.pieces[1].visibleWidth).toBeCloseTo(result.length - result.pieces[1].left, 2);
   expect(result.pieces[1].clipPlanes).toBe(1);
   for (const piece of result.pieces) {
-    expect(piece.minY).toBeCloseTo(screen.topY - 0.13, 2);
-    expect(piece.maxY).toBeCloseTo(screen.topY, 2);
-    expect(piece.minZ).toBeCloseTo(screen.frontZ - 0.12, 2);
-    expect(piece.maxZ).toBeCloseTo(screen.frontZ + 0.02, 2);
+    expect(piece.minY).toBeCloseTo(screen.topY - 0.129, 3);
+    expect(piece.maxY).toBeCloseTo(screen.topY + 0.001, 3);
+    expect(piece.minZ).toBeCloseTo(screen.frontZ - 0.119, 3);
+    expect(piece.maxZ).toBeCloseTo(screen.frontZ + 0.021, 3);
   }
 
   const restored = await page.evaluate(async () => {
@@ -1973,7 +1986,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   expect(restored.cap).toBe(true);
   expect(restored.elementId).toBe('bsh3');
   expect(restored.rowHeight).toBeCloseTo(0.13, 2);
-  expect(restored.originY).toBeCloseTo(screen.topY, 2);
+  expect(restored.originY).toBeCloseTo(screen.topY + 0.001, 3);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
@@ -2060,11 +2073,11 @@ test('BSH3 automatically caps the garage front side', async ({ page }) => {
   expect(result.cap).toBe(true);
   expect(result.axisZ[0]).toBeCloseTo(1, 2);
   expect(result.axisZ[2]).toBeCloseTo(0, 2);
-  expect(result.origin[0]).toBeCloseTo(0.12, 2);
-  expect(result.origin[1]).toBeCloseTo(0.44, 2);
-  expect(result.bottomY).toBeCloseTo(0.31, 2);
-  expect(result.pieceMinX).toBeCloseTo(0, 2);
-  expect(result.pieceMaxX).toBeCloseTo(0.14, 2);
+  expect(result.origin[0]).toBeCloseTo(0.121, 3);
+  expect(result.origin[1]).toBeCloseTo(0.441, 3);
+  expect(result.bottomY).toBeCloseTo(0.311, 3);
+  expect(result.pieceMinX).toBeCloseTo(0.001, 3);
+  expect(result.pieceMaxX).toBeCloseTo(0.141, 3);
 });
 
 async function placeBlendeRowForHeight(page) {

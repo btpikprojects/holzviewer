@@ -6675,11 +6675,14 @@ function pickFacadeBlendeSnap(clientX, clientY) {
 
 function pickFacadeCapPoint(clientX, clientY) {
   if (!state.hasModel) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
   const element = pickElementAt(clientX, clientY);
   if (!element || state.facadeConcreteTargets?.includes(element)) return null;
-
-  const point = pickScenePointAt(clientX, clientY);
-  if (!point) return null;
 
   const bbox = new THREE.Box3().setFromObject(element.object);
   if (bbox.isEmpty()) return null;
@@ -6687,15 +6690,52 @@ function pickFacadeCapPoint(clientX, clientY) {
   const topY = bbox.max.y;
   if (size.y < 0.06) return null;
   if (Math.max(size.x, size.z) < 0.5) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  const hits = facadeRaycaster.intersectObject(element.object, true);
+
+  let hitPoint = null;
+  let normal = new THREE.Vector3(0, 1, 0);
+  let resolvedHit = null;
+  let kind = 'surface';
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+    hitPoint = rawHit.point.clone();
+    resolvedHit = resolved;
+    normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) {
+      normal.set(0, 1, 0);
+    } else if (normal.dot(camera.position.clone().sub(hitPoint)) < 0) {
+      normal.negate();
+    }
+    break;
+  }
+  if (!hitPoint) hitPoint = pickScenePointAt(clientX, clientY);
+  if (!hitPoint) return null;
   // Only the top edge is a valid cap line; ignore clicks deep on a wall.
-  if (point.y < topY - 0.35) return null;
+  if (hitPoint.y < topY - 0.35) return null;
+
+  if (resolvedHit) {
+    const snapped = snapFacadeEdgePoint(resolvedHit, clientX, clientY);
+    const snapOffset = Math.abs(snapped.point.clone().sub(hitPoint).dot(normal));
+    const snapDistance = snapped.point.distanceTo(hitPoint);
+    if (snapOffset <= 0.35 && snapDistance <= 0.75 && snapped.point.y >= topY - 0.35) {
+      hitPoint = snapped.point.clone();
+      kind = snapped.kind;
+    }
+  }
 
   return {
-    point,
-    normal: new THREE.Vector3(0, 1, 0),
+    point: hitPoint,
+    normal,
     element,
-    kind: 'surface',
-    hit: null,
+    kind,
+    hit: resolvedHit,
     boardBox: bbox,
     topY,
     longAxis: size.x >= size.z
@@ -8104,6 +8144,7 @@ function deleteFacadeSheet(sheet) {
 // The wall sheet geometry starts at its back face. Keep only a small
 // ventilation gap from the wood; the corrugation adds its own depth.
 const FACADE_WALL_STANDOFF = 0.005;
+const FACADE_CAP_BOARD_GAP = 0.001;
 
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
@@ -11580,19 +11621,20 @@ function createFacadeCapRow(startHit, endHit) {
   const first = projectToFront(startHit.point);
   const second = projectToFront(endHit.point);
   const originPoint = axisX.dot(raw) >= 0 ? first : second;
+  originPoint.addScaledVector(axisZ, FACADE_CAP_BOARD_GAP);
 
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 3.55;
   const height = info?.base?.height || state.facadeElement?.height || 0.13;
   const rowHeight = height;
-  const bottomY = topY - rowHeight;
+  const bottomY = topY + FACADE_CAP_BOARD_GAP - rowHeight;
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
 
   const params = {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh3',
-    origin: new THREE.Vector3(originPoint.x, topY, originPoint.z).toArray(),
+    origin: new THREE.Vector3(originPoint.x, topY + FACADE_CAP_BOARD_GAP, originPoint.z).toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),
     axisZ: axisZ.toArray(),

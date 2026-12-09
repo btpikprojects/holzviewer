@@ -3,6 +3,7 @@
 // The wall sheet geometry starts at its back face. Keep only a small
 // ventilation gap from the wood; the corrugation adds its own depth.
 const FACADE_WALL_STANDOFF = 0.005;
+const FACADE_CAP_BOARD_GAP = 0.001;
 
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
@@ -3479,19 +3480,20 @@ function createFacadeCapRow(startHit, endHit) {
   const first = projectToFront(startHit.point);
   const second = projectToFront(endHit.point);
   const originPoint = axisX.dot(raw) >= 0 ? first : second;
+  originPoint.addScaledVector(axisZ, FACADE_CAP_BOARD_GAP);
 
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 3.55;
   const height = info?.base?.height || state.facadeElement?.height || 0.13;
   const rowHeight = height;
-  const bottomY = topY - rowHeight;
+  const bottomY = topY + FACADE_CAP_BOARD_GAP - rowHeight;
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
 
   const params = {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh3',
-    origin: new THREE.Vector3(originPoint.x, topY, originPoint.z).toArray(),
+    origin: new THREE.Vector3(originPoint.x, topY + FACADE_CAP_BOARD_GAP, originPoint.z).toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),
     axisZ: axisZ.toArray(),
