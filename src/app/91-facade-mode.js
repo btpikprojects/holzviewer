@@ -4043,18 +4043,18 @@ function createFacadeDetailSpanRow(startHit, endHit) {
     return;
   }
   const horizontalBox = horizontal.box;
-  const horizontalFront = facadeBoxProjection(horizontalBox, frontNormal).max;
+  const horizontalRange = facadeBoxProjection(horizontalBox, frontNormal);
   const center = horizontalBox.getCenter(new THREE.Vector3());
   const origin = center.clone();
   origin.y = horizontalBox.min.y;
-  origin.addScaledVector(widthAxis, minWidth - center.dot(widthAxis));
+  origin.addScaledVector(widthAxis, maxWidth - center.dot(widthAxis));
   origin.addScaledVector(
     frontNormal,
-    horizontalFront - FACADE_DETAIL_WIDTH - center.dot(frontNormal),
+    horizontalRange.min + FACADE_DETAIL_WIDTH - center.dot(frontNormal),
   );
 
-  const axisX = widthAxis.clone();
-  const axisY = frontNormal.clone();
+  const axisX = widthAxis.clone().negate();
+  const axisY = frontNormal.clone().negate();
   const axisZ = new THREE.Vector3(0, -1, 0);
 
   const params = facadeDetailRowParams({

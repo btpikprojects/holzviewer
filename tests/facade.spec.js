@@ -2646,11 +2646,11 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
 
   const expectedLength = screen.middleMinX - screen.leftMaxX;
   expect(span.elementId).toBe('detail1-span');
-  expect(span.origin[0]).toBeCloseTo(screen.leftMaxX, 3);
+  expect(span.origin[0]).toBeCloseTo(screen.middleMinX, 3);
   expect(span.origin[1]).toBeCloseTo(screen.topY, 3);
-  expect(span.origin[2]).toBeCloseTo(screen.frontZ - 0.071, 3);
-  expectAxis(span.axisX, [1, 0, 0]);
-  expectAxis(span.axisY, [0, 0, 1]);
+  expect(span.origin[2]).toBeCloseTo(screen.frontZ - 0.049, 3);
+  expectAxis(span.axisX, [-1, 0, 0]);
+  expectAxis(span.axisY, [0, 0, -1]);
   expectAxis(span.axisZ, [0, -1, 0]);
   expect(span.length).toBeCloseTo(expectedLength, 3);
   expect(span.pieces).toHaveLength(1);
