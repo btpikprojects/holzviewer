@@ -4,6 +4,7 @@
 // ventilation gap from the wood; the corrugation adds its own depth.
 const FACADE_WALL_STANDOFF = 0.005;
 const FACADE_CAP_BOARD_GAP = 0.001;
+const FACADE_UNDER_FORWARD_OFFSET = 0.009;
 
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
@@ -898,7 +899,7 @@ function buildFacadeBlende(params) {
     const sheetData = {
       mesh: null,
       index,
-      length: rowHeight,
+      length: visibleWidth,
       bottomY: origin.y,
       visibleTop: origin.y + rowHeight,
       topLeft: origin.y + rowHeight,
@@ -1005,7 +1006,7 @@ function buildFacadeCap(params) {
     const sheetData = {
       mesh: null,
       index,
-      length: rowHeight,
+      length: visibleWidth,
       bottomY: origin.y - rowHeight,
       visibleTop: origin.y,
       topLeft: origin.y,
@@ -3621,6 +3622,7 @@ function createFacadeUnderRow(startHit, endHit) {
   const first = projectToBack(startHit.point);
   const second = projectToBack(endHit.point);
   const originPoint = axisX.dot(raw) >= 0 ? first : second;
+  originPoint.addScaledVector(axisZ, FACADE_UNDER_FORWARD_OFFSET);
 
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 3.55;

@@ -2310,7 +2310,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(result.handles).toBeNull();
   expect(result.axisZ[2]).toBeGreaterThan(0.98);
   expect(result.origin[1]).toBeCloseTo(screen.bottomY, 2);
-  expect(result.origin[2]).toBeCloseTo(screen.backZ, 2);
+  expect(result.origin[2]).toBeCloseTo(screen.backZ + 0.009, 3);
   expect(result.bottomY).toBeCloseTo(screen.bottomY - 0.0191, 3);
   expect(result.pieces).toHaveLength(2);
   expect(result.pieces[0].left).toBeCloseTo(0, 2);
@@ -2322,9 +2322,16 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   for (const piece of result.pieces) {
     expect(piece.minY).toBeCloseTo(screen.bottomY - 0.0191, 3);
     expect(piece.maxY).toBeCloseTo(screen.bottomY, 2);
-    expect(piece.minZ).toBeCloseTo(screen.backZ, 2);
-    expect(piece.maxZ).toBeCloseTo(screen.backZ + 0.1418, 2);
+    expect(piece.minZ).toBeCloseTo(screen.backZ + 0.009, 3);
+    expect(piece.maxZ).toBeCloseTo(screen.backZ + 0.1508, 3);
   }
+
+  await page.locator('.facade-elements-group-head').last().click();
+  await page.waitForTimeout(200);
+  const lengths = await page.locator('.facade-sheet-length').allTextContents();
+  expect(lengths).toHaveLength(2);
+  expect(lengths[0]).toContain('3,55');
+  expect(lengths[1]).toContain('3,1');
 
   const restored = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
@@ -2348,7 +2355,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(restored.elementId).toBe('bsh2');
   expect(restored.rowHeight).toBeCloseTo(0.0191, 3);
   expect(restored.originY).toBeCloseTo(screen.bottomY, 2);
-  expect(restored.originZ).toBeCloseTo(screen.backZ, 2);
+  expect(restored.originZ).toBeCloseTo(screen.backZ + 0.009, 3);
 });
 
 async function placeBlendeRowForHeight(page) {
