@@ -467,6 +467,53 @@ function pickFacadeBlendeSnap(clientX, clientY) {
   return null;
 }
 
+function pickFacadeCapPoint(clientX, clientY) {
+  if (!state.hasModel) return null;
+  const element = pickElementAt(clientX, clientY);
+  if (!element || state.facadeConcreteTargets?.includes(element)) return null;
+
+  const point = pickScenePointAt(clientX, clientY);
+  if (!point) return null;
+
+  const bbox = new THREE.Box3().setFromObject(element.object);
+  if (bbox.isEmpty()) return null;
+  const size = bbox.getSize(new THREE.Vector3());
+  const topY = bbox.max.y;
+  if (size.y < 0.06) return null;
+  if (Math.max(size.x, size.z) < 0.5) return null;
+  // Only the top edge is a valid cap line; ignore clicks deep on a wall.
+  if (point.y < topY - 0.35) return null;
+
+  return {
+    point,
+    normal: new THREE.Vector3(0, 1, 0),
+    element,
+    kind: 'surface',
+    hit: null,
+    boardBox: bbox,
+    topY,
+    longAxis: size.x >= size.z
+      ? new THREE.Vector3(1, 0, 0)
+      : new THREE.Vector3(0, 0, 1),
+  };
+}
+
+function facadeFrontNormal() {
+  const sum = new THREE.Vector3();
+  for (const row of state.facadeRows || []) {
+    const params = row.params || {};
+    if (params.kind && params.kind !== 'wall') continue;
+    const normal = new THREE.Vector3().fromArray(params.axisZ || []);
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-8) continue;
+    normal.normalize();
+    const weight = Number.isFinite(Number(params.length)) ? Number(params.length) : 1;
+    sum.addScaledVector(normal, Math.max(weight, 0.1));
+  }
+  if (sum.lengthSq() < 1e-8) return null;
+  return sum.normalize();
+}
+
 function pickFacadeRoofPoint(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -1473,6 +1520,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeCapMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeCapHintSecond')
+      : t('facadeCapHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeCapHintMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeBlendeMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeBlendeHintSecond')
@@ -1642,7 +1698,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetRow.className = 'facade-setting-row';
     const offsetLabel = document.createElement('span');
     offsetLabel.className = 'facade-setting-label';
-    const offsetLabelText = rowParams.strip
+    const offsetLabelText = rowParams.kind === 'blende'
       ? t('facadePanelBlendeOffsetLabel')
       : t('facadePanelOffsetLabel');
     offsetLabel.textContent = offsetLabelText;
@@ -1650,7 +1706,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetNumber.className = 'facade-number';
     const offsetInput = document.createElement('input');
     offsetInput.type = 'number';
-    offsetInput.min = rowParams.strip ? '-2000' : '0';
+    offsetInput.min = rowParams.kind === 'blende' ? '-2000' : '0';
     offsetInput.max = '2000';
     offsetInput.step = '5';
     offsetInput.value = String(Math.round((rowParams.offset ?? state.facadeOffset) * 1000));
@@ -1686,8 +1742,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
 
     settings.append(colorButton);
-    if (rowParams.kind !== 'base'
-      && (rowParams.kind !== 'blende' || rowParams.strip)) settings.prepend(offsetRow);
+    if (rowParams.kind !== 'base' && !rowParams.cap) settings.prepend(offsetRow);
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 

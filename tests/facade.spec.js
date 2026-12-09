@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(6);
+  await expect(page.locator('.facade-card')).toHaveCount(7);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1235,7 +1235,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(6);
+  await expect(page.locator('.facade-card')).toHaveCount(7);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1338,7 +1338,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(6);
+  await expect(page.locator('.facade-card')).toHaveCount(7);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1483,7 +1483,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(6);
+  await expect(page.locator('.facade-card')).toHaveCount(7);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1730,6 +1730,341 @@ test('BSH4 row height handles snap to wood edges', async ({ page }) => {
   });
   expect(undoTop.bottomY).toBeCloseTo(3.2, 2);
   expect(undoTop.rowHeight).toBeCloseTo(0.44, 2);
+});
+
+test('BSH4 row has an adjustable offset from the Blende bottom', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBlendeRowForHeight(page);
+  const before = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const params = d.state.facadeRows[0].params;
+    return {
+      handles: d.state.facadeBlendeHandleRow,
+      rowHeight: params.rowHeight,
+      bottomY: params.bottomY,
+      offset: params.offset,
+    };
+  });
+  expect(before.handles).toBe(0);
+  expect(before.rowHeight).toBeCloseTo(0.44, 2);
+  expect(before.bottomY).toBeCloseTo(3.2, 2);
+  expect(before.offset).toBe(0);
+
+  await page.locator('.facade-elements-group-head').first().click();
+  await page.waitForTimeout(200);
+  const labels = await page.evaluate(() => (
+    [...globalThis.document.querySelectorAll('.facade-setting-label')].map((el) => el.textContent)
+  ));
+  expect(labels).toContain('Offset from the Blende bottom');
+
+  const offsetInput = page.locator('.facade-setting-row input[type="number"]').first();
+  await expect(offsetInput).toHaveValue('0');
+  await offsetInput.fill('100');
+  await offsetInput.press('Enter');
+  await page.waitForTimeout(500);
+
+  const moved = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const box = new d.THREE.Box3().setFromObject(child);
+        return { minY: box.min.y, maxY: box.max.y };
+      });
+    return {
+      bottomY: params.bottomY,
+      rowHeight: params.rowHeight,
+      offset: params.offset,
+      handles: d.state.facadeBlendeHandleRow,
+      minY: Math.min(...pieces.map((piece) => piece.minY)),
+      maxY: Math.max(...pieces.map((piece) => piece.maxY)),
+    };
+  });
+  expect(moved.offset).toBeCloseTo(0.1, 3);
+  expect(moved.bottomY).toBeCloseTo(3.3, 2);
+  expect(moved.rowHeight).toBeCloseTo(0.44, 2);
+  expect(moved.minY).toBeCloseTo(3.3, 2);
+  expect(moved.maxY).toBeCloseTo(3.74, 2);
+  expect(moved.handles).toBe(0);
+
+  const restored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const params = d.state.facadeRows[0]?.params || {};
+    return {
+      rows: d.state.facadeRows.length,
+      bottomY: params.bottomY,
+      rowHeight: params.rowHeight,
+      offset: params.offset,
+    };
+  });
+  expect(restored.rows).toBe(1);
+  expect(restored.offset).toBeCloseTo(0.1, 3);
+  expect(restored.bottomY).toBeCloseTo(3.3, 2);
+  expect(restored.rowHeight).toBeCloseTo(0.44, 2);
+});
+
+test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(7);
+  const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
+  await expect(card).toHaveCount(1);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeCapMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const board = d.state.facadeBlendeTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerZ = (bounds.min.z + bounds.max.z) / 2;
+    const topY = bounds.max.y;
+    d.camera.position.set(centerX, topY + 4, bounds.max.z + 12);
+    d.controls.target.set(centerX, topY - 0.1, centerZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      a: project(bounds.min.x + 1.2, topY, centerZ),
+      b: project(bounds.max.x - 1.2, topY, centerZ),
+      topY,
+      centerZ,
+      frontZ: bounds.max.z,
+    };
+  });
+
+  await page.mouse.click(screen.a.x, screen.a.y);
+  await page.waitForTimeout(250);
+  await page.mouse.click(screen.b.x, screen.b.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: Math.round(sheet.leftOffset * 1000) / 1000,
+          visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
+          minY: Math.round(box.min.y * 1000) / 1000,
+          maxY: Math.round(box.max.y * 1000) / 1000,
+          minZ: Math.round(box.min.z * 1000) / 1000,
+          maxZ: Math.round(box.max.z * 1000) / 1000,
+          clipPlanes: child.material.clippingPlanes?.length || 0,
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    return {
+      kind: params.kind,
+      elementId: params.elementId,
+      cap: params.cap === true,
+      strip: params.strip === true,
+      width: params.width,
+      height: params.height,
+      rowHeight: params.rowHeight,
+      effectiveWidth: params.effectiveWidth,
+      count: params.count,
+      length: params.length,
+      bottomY: params.bottomY,
+      origin: params.origin,
+      axisZ: params.axisZ,
+      color: params.color,
+      sheets: d.state.facadeSheets.length,
+      handles: d.state.facadeBlendeHandleRow,
+      handleGroupVisible: d.facadeBlendeHandleGroup.visible,
+      labels: [...globalThis.document.querySelectorAll('.facade-setting-label')].map((el) => el.textContent),
+      pieces,
+    };
+  });
+
+  expect(result.kind).toBe('blende');
+  expect(result.elementId).toBe('bsh3');
+  expect(result.cap).toBe(true);
+  expect(result.strip).toBe(true);
+  expect(result.width).toBeCloseTo(3.55, 2);
+  expect(result.height).toBeCloseTo(0.13, 2);
+  expect(result.rowHeight).toBeCloseTo(0.13, 2);
+  expect(result.effectiveWidth).toBeCloseTo(3.45, 2);
+  expect(result.count).toBe(2);
+  expect(result.length).toBeCloseTo(6.6, 1);
+  expect(result.color).toBe('#383e42');
+  expect(result.sheets).toBe(2);
+  expect(result.handles).toBeNull();
+  expect(result.handleGroupVisible).toBe(false);
+  expect(result.axisZ[2]).toBeGreaterThan(0.98);
+  expect(result.origin[1]).toBeCloseTo(screen.topY, 2);
+  expect(result.origin[2]).toBeCloseTo(screen.frontZ, 2);
+  expect(result.bottomY).toBeCloseTo(screen.topY - 0.13, 2);
+  expect(result.labels).not.toContain('Offset from the Blende bottom');
+  expect(result.pieces).toHaveLength(2);
+  expect(result.pieces[0].left).toBeCloseTo(0, 2);
+  expect(result.pieces[0].visibleWidth).toBeCloseTo(3.55, 2);
+  expect(result.pieces[0].clipPlanes).toBe(0);
+  expect(result.pieces[1].left).toBeCloseTo(3.45, 2);
+  expect(result.pieces[1].visibleWidth).toBeCloseTo(result.length - result.pieces[1].left, 2);
+  expect(result.pieces[1].clipPlanes).toBe(1);
+  for (const piece of result.pieces) {
+    expect(piece.minY).toBeCloseTo(screen.topY - 0.13, 2);
+    expect(piece.maxY).toBeCloseTo(screen.topY, 2);
+    expect(piece.minZ).toBeCloseTo(screen.frontZ - 0.12, 2);
+    expect(piece.maxZ).toBeCloseTo(screen.frontZ + 0.02, 2);
+  }
+
+  const restored = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const params = d.state.facadeRows[0]?.params || {};
+    return {
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      cap: params.cap === true,
+      elementId: params.elementId,
+      rowHeight: params.rowHeight,
+      originY: params.origin?.[1],
+    };
+  });
+  expect(restored.rows).toBe(1);
+  expect(restored.sheets).toBe(2);
+  expect(restored.cap).toBe(true);
+  expect(restored.elementId).toBe('bsh3');
+  expect(restored.rowHeight).toBeCloseTo(0.13, 2);
+  expect(restored.originY).toBeCloseTo(screen.topY, 2);
+});
+
+test('BSH3 automatically caps the garage front side', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'BSH3' }).first().click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    // Existing wall rows define the garage front (+X). A board along Z must
+    // receive its cap on that +X side, not on the camera side.
+    const fakeGroup = new d.THREE.Group();
+    d.state.facadeRows.push({
+      group: fakeGroup,
+      params: {
+        origin: [0, 0, 0],
+        axisX: [0, 0, 1],
+        axisY: [0, 1, 0],
+        axisZ: [1, 0, 0],
+        width: 1,
+        length: 10,
+        bottomY: 0,
+        color: '#c7d0da',
+        offset: 0,
+      },
+    });
+    const box = new d.THREE.Box3(
+      new d.THREE.Vector3(0, 0, 0),
+      new d.THREE.Vector3(0.12, 0.44, 4),
+    );
+    const hit = (z) => ({
+      point: new d.THREE.Vector3(0.06, 0.44, z),
+      normal: new d.THREE.Vector3(0, 1, 0),
+      element: null,
+      kind: 'surface',
+      boardBox: box.clone(),
+      topY: 0.44,
+      longAxis: new d.THREE.Vector3(0, 0, 1),
+    });
+    d.createFacadeCapRow(hit(0.4), hit(3.6));
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    const params = row.params;
+    const piece = row.group.children.find((child) => child.userData.facadeSheet);
+    const pieceBox = piece ? new d.THREE.Box3().setFromObject(piece) : null;
+    const info = d.state.facadeGeometries?.bsh3 || null;
+    return {
+      front: d.facadeFrontNormal()?.toArray() || null,
+      rows: d.state.facadeRows.length,
+      elementId: params.elementId,
+      cap: params.cap === true,
+      axisZ: params.axisZ,
+      origin: params.origin,
+      bottomY: params.bottomY,
+      anchorTop: info?.base?.anchorTop || false,
+      geometryZ: info?.geometry?.boundingBox
+        ? [info.geometry.boundingBox.min.z, info.geometry.boundingBox.max.z]
+        : null,
+      pieceMinX: pieceBox ? pieceBox.min.x : null,
+      pieceMaxX: pieceBox ? pieceBox.max.x : null,
+    };
+  });
+
+  expect(result.front[0]).toBeCloseTo(1, 2);
+  expect(result.elementId).toBe('bsh3');
+  expect(result.cap).toBe(true);
+  expect(result.axisZ[0]).toBeCloseTo(1, 2);
+  expect(result.axisZ[2]).toBeCloseTo(0, 2);
+  expect(result.origin[0]).toBeCloseTo(0.12, 2);
+  expect(result.origin[1]).toBeCloseTo(0.44, 2);
+  expect(result.bottomY).toBeCloseTo(0.31, 2);
+  expect(result.pieceMinX).toBeCloseTo(0, 2);
+  expect(result.pieceMaxX).toBeCloseTo(0.14, 2);
 });
 
 async function placeBlendeRowForHeight(page) {

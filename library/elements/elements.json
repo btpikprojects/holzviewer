@@ -68,6 +68,18 @@
       "placement": "blende",
       "strip": true,
       "offset": -0.02
+    },
+    {
+      "id": "bsh3",
+      "name": "BSH3",
+      "obj": "library/elements/bsh3.obj",
+      "width": 3.55,
+      "height": 0.13,
+      "effectiveWidth": 3.45,
+      "overlap": 0.1,
+      "color": "#383e42",
+      "placement": "cap",
+      "anchor": "top"
     }
   ]
 }

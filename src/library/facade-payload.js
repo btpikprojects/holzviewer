@@ -104,7 +104,7 @@ function normalizeRow(value, index) {
     length: normalizeSize(value.length, `row ${index} length`),
     bottomY: normalizeFinite(value.bottomY, `row ${index} bottomY`),
     color: normalizeColor(value.color),
-    offset: normalizeOffset(value.offset, value.strip === true),
+    offset: normalizeOffset(value.offset, value.kind === 'blende'),
   };
 
   const skip = normalizeSkip(value.skip, `row ${index} skip`);
@@ -155,6 +155,7 @@ function normalizeRow(value, index) {
     row.effectiveWidth = normalizePositive(value.effectiveWidth, `row ${index} effectiveWidth`);
     row.rowHeight = normalizePositive(value.rowHeight, `row ${index} rowHeight`);
     if (value.strip === true) row.strip = true;
+    if (value.cap === true) row.cap = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }

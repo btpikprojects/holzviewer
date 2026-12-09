@@ -262,6 +262,40 @@ test('creates a BSH1 strip payload with a bottom offset', () => {
   assert.equal(row.offset, -0.02);
 });
 
+test('creates a BSH3 cap payload', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'blende',
+      elementId: 'bsh3',
+      strip: true,
+      cap: true,
+      origin: [0, 3.64, 0.06],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 3.55,
+      height: 0.13,
+      rowHeight: 0.13,
+      effectiveWidth: 3.45,
+      count: 2,
+      length: 6.6,
+      bottomY: 3.51,
+      color: '#383e42',
+      offset: 0,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.kind, 'blende');
+  assert.equal(row.elementId, 'bsh3');
+  assert.equal(row.strip, true);
+  assert.equal(row.cap, true);
+  assert.equal(row.width, 3.55);
+  assert.equal(row.effectiveWidth, 3.45);
+  assert.equal(row.rowHeight, 0.13);
+  assert.equal(row.count, 2);
+  assert.equal(row.origin[1], 3.64);
+});
+
 test('rejects a blende row without the board height', () => {
   const row = {
     kind: 'blende',

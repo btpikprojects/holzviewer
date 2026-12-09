@@ -174,7 +174,7 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
 
   const mm = Math.round(THREE.MathUtils.clamp(
     raw,
-    row.params?.strip ? -2000 : 0,
+    row.params?.kind === 'blende' ? -2000 : 0,
     2000,
   ));
   const nextOffset = mm / 1000;
@@ -200,6 +200,14 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
       ...point,
       y: point.y + delta,
     }));
+  }
+
+  if (row.params.kind === 'blende') {
+    const panelScroll = dom.facadeGroups.scrollTop;
+    replaceFacadeBlendeRow(rowIndex, nextParams);
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+    updateFacadeHud();
+    return;
   }
 
   state.facadeRows[rowIndex] = { ...row, params: nextParams };
@@ -918,6 +926,113 @@ function buildFacadeBlende(params) {
   return group;
 }
 
+/**
+ * Caps the top edge of a board with BSH3. The geometry is anchored at the
+ * profile top (local Y=0), so the mesh sits on the board top and hangs down.
+ */
+function buildFacadeCap(params) {
+  const info = state.facadeGeometries?.[params.elementId] || null;
+  const base = info?.geometry || state.facadeGeometry;
+  if (!base) return null;
+
+  const origin = new THREE.Vector3().fromArray(params.origin);
+  const axisX = new THREE.Vector3().fromArray(params.axisX).normalize();
+  const axisY = new THREE.Vector3().fromArray(params.axisY).normalize();
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ).normalize();
+  const basis = new THREE.Matrix4().makeBasis(axisX, axisY, axisZ);
+
+  const rowLength = Number(params.length) || 0;
+  const panelWidth = Number(params.width) || info?.base?.width || 3.55;
+  const panelHeight = Number(params.height) || info?.base?.height || 0.13;
+  const rowHeight = Number(params.rowHeight) || panelHeight;
+  const effectiveWidth = Number(params.effectiveWidth) || panelWidth;
+  if (rowLength < 0.05 || rowHeight < 0.05) return null;
+
+  const count = Math.max(1, Math.min(200, Number.isInteger(params.count)
+    ? params.count
+    : Math.ceil((rowLength - panelWidth) / Math.max(effectiveWidth, 1e-6)) + 1));
+  const yScale = rowHeight / Math.max(panelHeight, 1e-6);
+
+  const material = info?.material
+    ? info.material.clone()
+    : (state.facadeMaterial
+      ? state.facadeMaterial.clone()
+      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+  material.color.set(params.color || state.facadeColor);
+
+  const group = new THREE.Group();
+  group.name = 'Facade cap';
+  group.userData.rowMaterial = material;
+
+  const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
+  for (let index = 0; index < count; index += 1) {
+    if (skipped.has(index)) continue;
+    const leftOffset = index * effectiveWidth;
+    const remaining = rowLength - leftOffset;
+    if (remaining <= 0.015) continue;
+
+    const clipped = remaining < panelWidth - 0.001;
+    const visibleWidth = clipped ? Math.min(panelWidth, remaining) : panelWidth;
+
+    const geometry = base.clone();
+    geometry.scale(1, yScale, 1);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    const clippingPlanes = [];
+    if (clipped) {
+      clippingPlanes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(
+        axisX.clone().negate(),
+        origin.clone().addScaledVector(axisX, rowLength),
+      ));
+    }
+
+    let sheetMaterial = material;
+    let ownsMaterial = false;
+    if (clippingPlanes.length) {
+      sheetMaterial = material.clone();
+      sheetMaterial.clippingPlanes = clippingPlanes;
+      sheetMaterial.clipShadows = true;
+      ownsMaterial = true;
+    }
+
+    const mesh = new THREE.Mesh(geometry, sheetMaterial);
+    mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
+    mesh.quaternion.setFromRotationMatrix(basis);
+    mesh.userData.ownsFacadeMaterial = ownsMaterial;
+
+    const sheetData = {
+      mesh: null,
+      index,
+      length: rowHeight,
+      bottomY: origin.y - rowHeight,
+      visibleTop: origin.y,
+      topLeft: origin.y,
+      topRight: origin.y,
+      visibleWidth,
+      origin: origin.clone(),
+      axisX: axisX.clone(),
+      leftOffset,
+      width: panelWidth,
+    };
+    mesh.userData.facadeSheet = sheetData;
+    sheetData.mesh = mesh;
+    group.add(mesh);
+  }
+
+  if (!group.children.length) {
+    group.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+      if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
+    });
+    group.userData.rowMaterial?.dispose?.();
+    return null;
+  }
+
+  facadeGroup.add(group);
+  return group;
+}
+
 function ensureFacadeBaseHandles() {
   if (facadeBaseHandles) return facadeBaseHandles;
   const makeArrow = () => {
@@ -1275,7 +1390,7 @@ function replaceFacadeBlendeRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row || params?.kind !== 'blende') return null;
   const nextParams = cloneFacadeParams(params);
-  const group = buildFacadeBlende(nextParams);
+  const group = nextParams.cap ? buildFacadeCap(nextParams) : buildFacadeBlende(nextParams);
   if (!group) return null;
   disposeFacadeRowGroup(row.group);
   state.facadeRows[rowIndex] = { group, params: nextParams };
@@ -1734,7 +1849,7 @@ function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
       : params.kind === 'base'
         ? buildFacadeBase(params)
         : params.kind === 'blende'
-          ? buildFacadeBlende(params)
+          ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
           : buildFacadeRow(params);
     if (group) state.facadeRows.push({ group, params });
   }
@@ -1962,7 +2077,12 @@ async function ensureFacadeElement(element = null) {
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
-    geometry.translate(-box.min.x, -box.min.y, -box.min.z);
+    const anchorTop = target.anchor === 'top';
+    geometry.translate(
+      -box.min.x,
+      anchorTop ? -box.max.y : -box.min.y,
+      anchorTop ? 0 : -box.min.z,
+    );
     geometry.computeBoundingBox();
     geometry.computeVertexNormals();
 
@@ -1970,6 +2090,7 @@ async function ensureFacadeElement(element = null) {
       width: box.max.x - box.min.x,
       height: box.max.y - box.min.y,
       depth: box.max.z - box.min.z,
+      anchorTop,
       seatOffset: Number(target.seatOffset) || 0,
     };
     const material = new THREE.MeshStandardMaterial({
@@ -2021,6 +2142,7 @@ async function enterFacadeMode() {
   state.facadeRoofMode = state.facadeElement?.placement === 'roof';
   state.facadeBaseMode = state.facadeElement?.placement === 'base';
   state.facadeBlendeMode = state.facadeElement?.placement === 'blende';
+  state.facadeCapMode = state.facadeElement?.placement === 'cap';
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2054,6 +2176,7 @@ function exitFacadeMode() {
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
   state.facadeBlendeMode = false;
+  state.facadeCapMode = false;
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2106,6 +2229,36 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       return;
     }
     createFacadeRoof(start, hit);
+    return;
+  }
+
+  if (state.facadeCapMode) {
+    if (options.altKey) {
+      const existingSheet = pickFacadeSheetAt(clientX, clientY);
+      if (existingSheet) {
+        selectFacadeSheet(existingSheet);
+        return;
+      }
+    }
+    const hit = pickFacadeCapPoint(clientX, clientY);
+    if (!hit) {
+      toast(t('facadeCapNoHit'), 'info', 2400);
+      return;
+    }
+    if (state.facadeStage === 'first') {
+      state.facadeStart = hit;
+      state.facadeStage = 'second';
+      setFacadeMarker(hit.point);
+      updateFacadeHud();
+      return;
+    }
+    const start = state.facadeStart;
+    if (!start) {
+      state.facadeStage = 'first';
+      updateFacadeHud();
+      return;
+    }
+    createFacadeCapRow(start, hit);
     return;
   }
 
@@ -3264,6 +3417,117 @@ function facadeBaseCandidateFromHits(startHit, endHit) {
   };
 }
 
+function createFacadeCapRow(startHit, endHit) {
+  if (!startHit?.point || !endHit?.point || !startHit.boardBox) return;
+  const topY = Number(startHit.topY);
+  const endTopY = Number(endHit.topY);
+  if (!Number.isFinite(topY) || !Number.isFinite(endTopY)) return;
+  if (Math.abs(topY - endTopY) > 0.2) {
+    toast(t('facadeCapBad'), 'info', 2600);
+    return;
+  }
+
+  const raw = endHit.point.clone().sub(startHit.point);
+  raw.y = 0;
+  if (raw.lengthSq() < 0.04) {
+    toast(t('facadeBadRow'), 'info', 2600);
+    return;
+  }
+
+  const axisX = startHit.longAxis?.clone?.() || new THREE.Vector3(1, 0, 0);
+  if (axisX.lengthSq() < 1e-8) return;
+  axisX.normalize();
+  if (axisX.dot(raw) < 0) axisX.negate();
+  const length = Math.abs(raw.dot(axisX));
+  if (!(length >= 0.2)) {
+    toast(t('facadeBadRow'), 'info', 2600);
+    return;
+  }
+
+  const midpoint = startHit.point.clone().add(endHit.point).multiplyScalar(0.5);
+  midpoint.y = 0;
+  const perpendicular = new THREE.Vector3(-axisX.z, 0, axisX.x);
+  const front = facadeFrontNormal();
+  if (front && Math.abs(perpendicular.dot(front)) > 0.2) {
+    if (perpendicular.dot(front) < 0) perpendicular.negate();
+  } else {
+    const toCamera = camera.position.clone().sub(midpoint);
+    toCamera.y = 0;
+    if (perpendicular.dot(toCamera) < 0) perpendicular.negate();
+  }
+  const axisZ = perpendicular.normalize();
+  const axisY = new THREE.Vector3(0, 1, 0);
+  // The profile is extruded along local X, which must form a right-handed
+  // basis with up and the outward normal. Flip the run direction if needed;
+  // the extrusion is symmetric along its length.
+  const rightZ = new THREE.Vector3().crossVectors(axisX, axisY);
+  if (rightZ.dot(axisZ) < 0) axisX.negate();
+
+  const box = startHit.boardBox;
+  let frontCoord = -Infinity;
+  for (const x of [box.min.x, box.max.x]) {
+    for (const z of [box.min.z, box.max.z]) {
+      frontCoord = Math.max(frontCoord, x * axisZ.x + z * axisZ.z);
+    }
+  }
+  const projectToFront = (point) => {
+    const projected = point.clone();
+    projected.y = 0;
+    projected.addScaledVector(axisZ, frontCoord - (projected.x * axisZ.x + projected.z * axisZ.z));
+    return projected;
+  };
+  const first = projectToFront(startHit.point);
+  const second = projectToFront(endHit.point);
+  const originPoint = axisX.dot(raw) >= 0 ? first : second;
+
+  const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
+  const width = info?.base?.width || state.facadeElement?.width || 3.55;
+  const height = info?.base?.height || state.facadeElement?.height || 0.13;
+  const rowHeight = height;
+  const bottomY = topY - rowHeight;
+  const effectiveWidth = state.facadeElement?.effectiveWidth || width;
+  const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
+
+  const params = {
+    kind: 'blende',
+    elementId: state.facadeElement?.id || 'bsh3',
+    origin: new THREE.Vector3(originPoint.x, topY, originPoint.z).toArray(),
+    axisX: axisX.toArray(),
+    axisY: axisY.toArray(),
+    axisZ: axisZ.toArray(),
+    width,
+    height,
+    rowHeight,
+    effectiveWidth,
+    count,
+    length,
+    bottomY,
+    offset: 0,
+    color: state.facadeElement?.color || state.facadeColor,
+    strip: true,
+    cap: true,
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (group) {
+      placed = group.children.length;
+      state.facadeRows.push({ group, params });
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    toast(t('facadeCapPlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
 function createFacadeBlendeRow(startHit, endHit) {
   if (!startHit?.point || !endHit?.point) return;
 
@@ -3314,14 +3578,14 @@ function createFacadeBlendeRow(startHit, endHit) {
   if (boardBox.isEmpty()) return;
 
   const strip = Boolean(state.facadeElement?.strip);
-  const initialOffset = strip && Number.isFinite(Number(state.facadeElement?.offset))
+  const initialOffset = Number.isFinite(Number(state.facadeElement?.offset))
     ? Number(state.facadeElement.offset)
     : 0;
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 1.1293;
   const height = info?.base?.height || state.facadeElement?.height || 1;
   const rowHeight = strip ? height : boardBox.max.y - boardBox.min.y;
-  const bottomY = strip ? boardBox.min.y + initialOffset : boardBox.min.y;
+  const bottomY = boardBox.min.y + initialOffset;
   if (!(rowHeight >= 0.05)) return;
 
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
@@ -3448,7 +3712,9 @@ function updateFacadeCursor(clientX, clientY) {
       ? pickFacadeBasePoint(clientX, clientY)
       : state.facadeBlendeMode
         ? pickFacadeBlendePoint(clientX, clientY)
-        : pickFacadePoint(clientX, clientY);
+        : state.facadeCapMode
+          ? pickFacadeCapPoint(clientX, clientY)
+          : pickFacadePoint(clientX, clientY);
   if (!hit) {
     hideRulerCursor();
     return;
@@ -3746,7 +4012,19 @@ function selectFacadeElement(element) {
     setFacadeOpen(false);
     state.facadeRoofMode = false;
     state.facadeBaseMode = false;
+    state.facadeCapMode = false;
     state.facadeBlendeMode = true;
+    void enterFacadeMode();
+    return;
+  }
+
+  if (element.placement === 'cap') {
+    closeFacadeOffset();
+    setFacadeOpen(false);
+    state.facadeRoofMode = false;
+    state.facadeBaseMode = false;
+    state.facadeBlendeMode = false;
+    state.facadeCapMode = true;
     void enterFacadeMode();
     return;
   }
@@ -3754,6 +4032,7 @@ function selectFacadeElement(element) {
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
   state.facadeBlendeMode = false;
+  state.facadeCapMode = false;
   openFacadeOffset();
 }
 

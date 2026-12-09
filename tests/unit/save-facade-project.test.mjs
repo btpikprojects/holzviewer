@@ -350,7 +350,7 @@ test('commits the new Blende rows into the saved catalog', async () => {
       length: 5.2,
       bottomY: 3.57,
       color: '#383e42',
-      offset: 0,
+      offset: -0.02,
     },
     {
       kind: 'blende',
@@ -370,6 +370,25 @@ test('commits the new Blende rows into the saved catalog', async () => {
       color: '#383e42',
       offset: -0.02,
     },
+    {
+      kind: 'blende',
+      elementId: 'bsh3',
+      strip: true,
+      cap: true,
+      origin: [0, 3.64, 15.88],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 3.55,
+      height: 0.13,
+      rowHeight: 0.13,
+      effectiveWidth: 3.45,
+      count: 2,
+      length: 6.16,
+      bottomY: 3.51,
+      color: '#383e42',
+      offset: 0,
+    },
   ];
 
   await save(api, fixture, { facade: { ...facade, rows } });
@@ -377,10 +396,14 @@ test('commits the new Blende rows into the saved catalog', async () => {
   const committedCatalog = await readCommittedCatalog(api, fixture.key);
   const savedProject = committedCatalog.catalog.projects.find((project) => project.baseProjectId === 'base-1');
   const savedRows = savedProject.facade.rows;
-  assert.deepEqual(savedRows.map((row) => row.elementId), ['wandtrapezblech', 'bsh4', 'bsh1']);
+  assert.deepEqual(savedRows.map((row) => row.elementId), ['wandtrapezblech', 'bsh4', 'bsh1', 'bsh3']);
   assert.equal(savedRows[1].kind, 'blende');
   assert.equal(savedRows[1].rowHeight, 0.44);
+  assert.equal(savedRows[1].offset, -0.02);
   assert.equal(savedRows[2].kind, 'blende');
   assert.equal(savedRows[2].strip, true);
   assert.equal(savedRows[2].offset, -0.02);
+  assert.equal(savedRows[3].kind, 'blende');
+  assert.equal(savedRows[3].strip, true);
+  assert.equal(savedRows[3].cap, true);
 });
