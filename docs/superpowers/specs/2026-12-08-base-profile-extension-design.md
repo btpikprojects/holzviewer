@@ -42,6 +42,11 @@ its position along the run and shows the same cursor; otherwise the drag
 continues freely on the wall plane. This is the indicator and the magnetism the
 user asked for.
 
+When both clicks are on concrete, the wall search from the curb midpoint is
+limited to 0.9 m and checks both directions along the normal, taking the nearest
+wood wall. A rear-wall curb point therefore no longer projects across the
+building onto the opposite (front) wall.
+
 ## Amendment — two-sided arrows, any-time access
 
 The first version put one handle on the row end and kept the start fixed. The

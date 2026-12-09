@@ -1130,7 +1130,12 @@ test('base profile can be placed from curb points', async ({ page }) => {
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
   await page.locator('.facade-card').filter({ hasText: 'Sockelprofil Giebelwand Standard' }).first().click();
-  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeBaseMode === true, null, { timeout: 15000 });
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeBaseMode === true,
+    null,
+    { timeout: 15000 },
+  );
 
   const screen = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -1234,7 +1239,12 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
-  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeBaseMode === true, null, { timeout: 15000 });
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeBaseMode === true,
+    null,
+    { timeout: 15000 },
+  );
 
   const screen = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -1327,7 +1337,12 @@ async function placeBaseRowForDrag(page) {
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
   await page.locator('.facade-card').filter({ hasText: 'Sockelprofil Giebelwand Standard' }).first().click();
-  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeBaseMode === true, null, { timeout: 15000 });
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeMode === true
+      && globalThis.__holzDebug?.state?.facadeBaseMode === true,
+    null,
+    { timeout: 15000 },
+  );
   const screen = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     d.state.autoRotate = false;

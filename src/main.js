@@ -10521,29 +10521,41 @@ function facadeBaseCandidateFromHits(startHit, endHit) {
   if (!planePoint) {
     const origin = midpoint.clone();
     origin.y += 0.3;
-    facadeRaycaster.set(origin, normal.clone().negate());
-    facadeRaycaster.near = 0;
-    facadeRaycaster.far = 1e6;
     const wallTargets = (state.facadeWallTargets || [])
       .filter((element) => element.object && isEffectivelyVisible(element.object))
       .map((element) => element.object);
-    const hits = facadeRaycaster.intersectObjects(wallTargets, true);
-    for (const rawHit of hits) {
-      if (!rawHit.face) continue;
-      const resolved = resolveBatchedHit(rawHit);
-      if (!resolved.object?.isMesh || !resolved.face) continue;
-      const wallNormal = resolved.face.normal.clone()
-        .applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld))
-        .normalize();
-      if (!Number.isFinite(wallNormal.x) || Math.abs(wallNormal.y) > 0.55) continue;
-      wallNormal.y = 0;
-      if (wallNormal.lengthSq() < 1e-8) continue;
-      wallNormal.normalize();
-      if (Math.abs(wallNormal.dot(axisX)) > 0.35) continue;
-      if (wallNormal.dot(toCamera) < 0) wallNormal.negate();
-      normal.copy(wallNormal);
-      planePoint = rawHit.point.clone();
-      break;
+    let bestWall = null;
+    for (const direction of [normal.clone().negate(), normal.clone()]) {
+      facadeRaycaster.set(origin, direction);
+      facadeRaycaster.near = 0;
+      facadeRaycaster.far = 0.9;
+      const hits = facadeRaycaster.intersectObjects(wallTargets, true);
+      for (const rawHit of hits) {
+        if (!rawHit.face) continue;
+        const resolved = resolveBatchedHit(rawHit);
+        if (!resolved.object?.isMesh || !resolved.face) continue;
+        const wallNormal = resolved.face.normal.clone()
+          .applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld))
+          .normalize();
+        if (!Number.isFinite(wallNormal.x) || Math.abs(wallNormal.y) > 0.55) continue;
+        wallNormal.y = 0;
+        if (wallNormal.lengthSq() < 1e-8) continue;
+        wallNormal.normalize();
+        if (Math.abs(wallNormal.dot(axisX)) > 0.35) continue;
+        if (wallNormal.dot(toCamera) < 0) wallNormal.negate();
+        if (!bestWall || rawHit.distance < bestWall.distance) {
+          bestWall = {
+            distance: rawHit.distance,
+            point: rawHit.point.clone(),
+            normal: wallNormal,
+          };
+        }
+        break;
+      }
+    }
+    if (bestWall) {
+      normal.copy(bestWall.normal);
+      planePoint = bestWall.point;
     }
   }
   if (!planePoint) planePoint = midpoint.clone();
