@@ -1006,23 +1006,80 @@ function cloneFacadeParams(params) {
 
 let facadeBlendeHandles = null;
 
+function facadeBlendeArrowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  context.clearRect(0, 0, size, size);
+  context.save();
+  context.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  context.shadowBlur = 14;
+  context.beginPath();
+  context.arc(64, 64, 50, 0, Math.PI * 2);
+  context.fillStyle = 'rgba(12, 16, 22, 0.82)';
+  context.fill();
+  context.restore();
+
+  context.beginPath();
+  context.arc(64, 64, 50, 0, Math.PI * 2);
+  context.lineWidth = 5;
+  context.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  context.stroke();
+
+  context.beginPath();
+  context.moveTo(64, 22);
+  context.lineTo(98, 62);
+  context.lineTo(78, 62);
+  context.lineTo(78, 104);
+  context.lineTo(50, 104);
+  context.lineTo(50, 62);
+  context.lineTo(30, 62);
+  context.closePath();
+  context.fillStyle = '#ff9a2f';
+  context.fill();
+  context.lineWidth = 4;
+  context.strokeStyle = '#ffffff';
+  context.lineJoin = 'round';
+  context.stroke();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function ensureFacadeBlendeHandles() {
   if (facadeBlendeHandles) return facadeBlendeHandles;
-  const material = new THREE.MeshBasicMaterial({
-    color: 0xff9a2f,
-    depthTest: false,
-    transparent: true,
-    opacity: 0.96,
-  });
-  const makeArrow = () => {
-    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 12), material);
-    arrow.renderOrder = 1005;
+  const texture = facadeBlendeArrowTexture();
+  const makeArrow = (rotation) => {
+    const material = new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      sizeAttenuation: false,
+      toneMapped: false,
+      rotation,
+    });
+    const arrow = new THREE.Sprite(material);
+    arrow.scale.set(0.075, 0.075, 1);
+    arrow.renderOrder = 1006;
     arrow.frustumCulled = false;
     arrow.userData.facadeBlendeHandle = true;
     facadeBlendeHandleGroup.add(arrow);
     return arrow;
   };
-  facadeBlendeHandles = { top: makeArrow(), bottom: makeArrow(), material };
+  facadeBlendeHandles = {
+    top: makeArrow(0),
+    bottom: makeArrow(Math.PI),
+    texture,
+  };
   return facadeBlendeHandles;
 }
 
@@ -1051,17 +1108,13 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   const middle = origin.clone()
     .addScaledVector(axisX, length / 2)
     .addScaledVector(axisZ, 0.02);
-  const up = new THREE.Vector3(0, 1, 0);
-  const down = new THREE.Vector3(0, -1, 0);
   const gap = 0.08;
 
   handles.top.position.copy(middle);
   handles.top.position.y = bottomY + rowHeight + gap;
-  handles.top.quaternion.setFromUnitVectors(up, up);
 
   handles.bottom.position.copy(middle);
   handles.bottom.position.y = bottomY - gap;
-  handles.bottom.quaternion.setFromUnitVectors(up, down);
 
   handles.top.userData.facadeBlendeHandle = { rowIndex: index, side: 'top' };
   handles.bottom.userData.facadeBlendeHandle = { rowIndex: index, side: 'bottom' };
@@ -1086,7 +1139,7 @@ function pickFacadeBlendeHandle(clientX, clientY) {
     const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
     const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
     const distance = Math.hypot(clientX - x, clientY - y);
-    if (distance > 18) continue;
+    if (distance > 30) continue;
     if (!best || distance < best.distance) best = { side, distance };
   }
   return best;
