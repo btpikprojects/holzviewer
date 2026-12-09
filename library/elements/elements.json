@@ -91,7 +91,8 @@
       "overlap": 0.1,
       "color": "#383e42",
       "placement": "under",
-      "anchor": "top"
+      "anchor": "top",
+      "offset": -0.022
     }
   ]
 }

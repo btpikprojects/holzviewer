@@ -160,6 +160,7 @@ function normalizeRow(value, index) {
     row.rowHeight = normalizePositive(value.rowHeight, `row ${index} rowHeight`);
     if (value.strip === true) row.strip = true;
     if (value.cap === true) row.cap = true;
+    if (value.under === true) row.under = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }

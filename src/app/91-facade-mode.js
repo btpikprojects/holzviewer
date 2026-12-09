@@ -3628,13 +3628,17 @@ function createFacadeUnderRow(startHit, endHit) {
   const width = info?.base?.width || state.facadeElement?.width || 3.55;
   const height = info?.base?.height || state.facadeElement?.height || 0.0191;
   const rowHeight = height;
+  const initialOffset = Number.isFinite(Number(state.facadeElement?.offset))
+    ? Number(state.facadeElement.offset)
+    : 0;
+  const originY = bottomY + initialOffset;
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
 
   const params = {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh2',
-    origin: new THREE.Vector3(originPoint.x, bottomY, originPoint.z).toArray(),
+    origin: new THREE.Vector3(originPoint.x, originY, originPoint.z).toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),
     axisZ: axisZ.toArray(),
@@ -3644,11 +3648,12 @@ function createFacadeUnderRow(startHit, endHit) {
     effectiveWidth,
     count,
     length,
-    bottomY: bottomY - rowHeight,
-    offset: 0,
+    bottomY: originY - rowHeight,
+    offset: initialOffset,
     color: state.facadeElement?.color || state.facadeColor,
     strip: true,
     cap: true,
+    under: true,
   };
 
   let placed = 0;

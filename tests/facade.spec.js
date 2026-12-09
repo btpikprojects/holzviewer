@@ -2286,6 +2286,8 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
       count: params.count,
       length: params.length,
       bottomY: params.bottomY,
+      offset: params.offset,
+      under: params.under === true,
       origin: params.origin,
       axisZ: params.axisZ,
       color: params.color,
@@ -2309,9 +2311,11 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(result.sheets).toBe(2);
   expect(result.handles).toBeNull();
   expect(result.axisZ[2]).toBeGreaterThan(0.98);
-  expect(result.origin[1]).toBeCloseTo(screen.bottomY, 2);
+  expect(result.offset).toBeCloseTo(-0.022, 3);
+  expect(result.under).toBe(true);
+  expect(result.origin[1]).toBeCloseTo(screen.bottomY - 0.022, 3);
   expect(result.origin[2]).toBeCloseTo(screen.backZ + 0.009, 3);
-  expect(result.bottomY).toBeCloseTo(screen.bottomY - 0.0191, 3);
+  expect(result.bottomY).toBeCloseTo(screen.bottomY - 0.022 - 0.0191, 3);
   expect(result.pieces).toHaveLength(2);
   expect(result.pieces[0].left).toBeCloseTo(0, 2);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(3.55, 2);
@@ -2320,8 +2324,8 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(result.pieces[1].visibleWidth).toBeCloseTo(result.length - result.pieces[1].left, 2);
   expect(result.pieces[1].clipPlanes).toBe(1);
   for (const piece of result.pieces) {
-    expect(piece.minY).toBeCloseTo(screen.bottomY - 0.0191, 3);
-    expect(piece.maxY).toBeCloseTo(screen.bottomY, 2);
+    expect(piece.minY).toBeCloseTo(screen.bottomY - 0.022 - 0.0191, 3);
+    expect(piece.maxY).toBeCloseTo(screen.bottomY - 0.022, 3);
     expect(piece.minZ).toBeCloseTo(screen.backZ + 0.009, 3);
     expect(piece.maxZ).toBeCloseTo(screen.backZ + 0.1508, 3);
   }
@@ -2332,6 +2336,12 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(lengths).toHaveLength(2);
   expect(lengths[0]).toContain('3,55');
   expect(lengths[1]).toContain('3,1');
+  const offsetInput = page.locator('.facade-setting-row input[type="number"]').last();
+  await expect(offsetInput).toHaveValue('-22');
+  const labels = await page.evaluate(() => (
+    [...globalThis.document.querySelectorAll('.facade-setting-label')].map((el) => el.textContent)
+  ));
+  expect(labels).toContain('Offset from the board bottom');
 
   const restored = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
@@ -2345,6 +2355,8 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
       cap: params.cap === true,
       elementId: params.elementId,
       rowHeight: params.rowHeight,
+      offset: params.offset,
+      under: params.under === true,
       originY: params.origin?.[1],
       originZ: params.origin?.[2],
     };
@@ -2354,7 +2366,9 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   expect(restored.cap).toBe(true);
   expect(restored.elementId).toBe('bsh2');
   expect(restored.rowHeight).toBeCloseTo(0.0191, 3);
-  expect(restored.originY).toBeCloseTo(screen.bottomY, 2);
+  expect(restored.offset).toBeCloseTo(-0.022, 3);
+  expect(restored.under).toBe(true);
+  expect(restored.originY).toBeCloseTo(screen.bottomY - 0.022, 3);
   expect(restored.originZ).toBeCloseTo(screen.backZ + 0.009, 3);
 });
 

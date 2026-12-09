@@ -1883,9 +1883,11 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetRow.className = 'facade-setting-row';
     const offsetLabel = document.createElement('span');
     offsetLabel.className = 'facade-setting-label';
-    const offsetLabelText = rowParams.kind === 'blende'
-      ? t('facadePanelBlendeOffsetLabel')
-      : t('facadePanelOffsetLabel');
+    const offsetLabelText = rowParams.under
+      ? t('facadePanelUnderOffsetLabel')
+      : rowParams.kind === 'blende'
+        ? t('facadePanelBlendeOffsetLabel')
+        : t('facadePanelOffsetLabel');
     offsetLabel.textContent = offsetLabelText;
     const offsetNumber = document.createElement('span');
     offsetNumber.className = 'facade-number';
@@ -1927,7 +1929,9 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
 
     settings.append(colorButton);
-    if (rowParams.kind !== 'base' && !rowParams.cap) settings.prepend(offsetRow);
+    if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
+      settings.prepend(offsetRow);
+    }
     dot.style.background = rowColor;
     dot.style.boxShadow = `0 0 8px ${rowColor}80`;
 
