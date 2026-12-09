@@ -2616,21 +2616,26 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   expect(spanResult.elementId).toBe('detail1-span');
   expect(spanResult.origin[0]).toBeCloseTo(minX + 0.1, 3);
-  expect(spanResult.origin[1]).toBeCloseTo(1.929, 3);
-  expect(spanResult.origin[2]).toBeCloseTo(maxZ, 3);
+  expect(spanResult.origin[1]).toBeCloseTo(3, 3);
+  expect(spanResult.origin[2]).toBeCloseTo(maxZ - 0.071, 3);
   expectAxis(spanResult.axisX, [1, 0, 0]);
-  expectAxis(spanResult.axisY, [0, 1, 0]);
-  expectAxis(spanResult.axisZ, [0, 0, 1]);
+  expectAxis(spanResult.axisY, [0, 0, 1]);
+  expectAxis(spanResult.axisZ, [0, -1, 0]);
   expect(spanResult.length).toBeCloseTo(0.35, 3);
   expect(spanResult.pieces).toHaveLength(1);
   expect(spanResult.pieces[0].visibleWidth).toBeCloseTo(0.35, 3);
   const spanRunEnd = spanResult.origin[0]
     + (spanResult.pieces[0].left + spanResult.pieces[0].visibleWidth) * spanResult.axisX[0];
   expect(spanRunEnd).toBeCloseTo(minX + 0.45, 3);
-  expect(spanResult.pieces[0].min[1]).toBeCloseTo(1.929, 3);
-  expect(spanResult.pieces[0].max[1]).toBeCloseTo(2, 3);
-  expect(spanResult.pieces[0].min[2]).toBeCloseTo(maxZ, 3);
-  expect(spanResult.pieces[0].max[2]).toBeCloseTo(maxZ + 0.007, 2);
+  expect(spanResult.pieces[0].min[1]).toBeCloseTo(2.993, 2);
+  expect(spanResult.pieces[0].max[1]).toBeCloseTo(3, 3);
+  expect(spanResult.pieces[0].min[2]).toBeCloseTo(maxZ - 0.071, 3);
+  expect(spanResult.pieces[0].max[2]).toBeCloseTo(maxZ, 3);
+
+  await page.mouse.click(spanScreen.a.x, spanScreen.a.y);
+  await page.mouse.click(spanScreen.b.x, spanScreen.b.y);
+  await page.waitForTimeout(600);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
 
   const restored = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;

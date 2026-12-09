@@ -12319,6 +12319,24 @@ function facadeDetailRowSides(box, normal, widthAxis) {
   };
 }
 
+function facadeDetailHorizontalBlende(verticalBox, frontNormal) {
+  if (!verticalBox || verticalBox.isEmpty()) return null;
+  const verticalFront = facadeBoxProjection(verticalBox, frontNormal).max;
+  let best = null;
+  for (const element of state.facadeBlendeTargets || []) {
+    const box = new THREE.Box3().setFromObject(element.object);
+    if (box.isEmpty()) continue;
+    if (Math.abs(box.min.y - verticalBox.max.y) > 0.06) continue;
+    if (box.max.x < verticalBox.min.x - 0.02 || box.min.x > verticalBox.max.x + 0.02) continue;
+    if (box.max.z < verticalBox.min.z - 0.02 || box.min.z > verticalBox.max.z + 0.02) continue;
+    const front = facadeBoxProjection(box, frontNormal).max;
+    if (Math.abs(front - verticalFront) > 0.06) continue;
+    const gap = Math.abs(box.min.y - verticalBox.max.y) + Math.abs(front - verticalFront);
+    if (!best || gap < best.gap) best = { element, box, gap };
+  }
+  return best;
+}
+
 function facadeDetailBoardHasRows(box) {
   if (!box || box.isEmpty()) return false;
   const area = box.clone().expandByScalar(0.02);
@@ -12440,57 +12458,75 @@ function createFacadeDetailFrameRow(hit) {
 }
 
 function createFacadeDetailSpanRow(startHit, endHit) {
-  if (!startHit?.point || !endHit?.point) return;
-  const normal = startHit.normal?.clone();
-  const endNormal = endHit.normal?.clone();
-  if (!normal || !endNormal) return;
-  normal.normalize();
-  endNormal.normalize();
-  if (normal.dot(endNormal) < 0.98) {
+  if (!startHit?.point || !endHit?.point || !startHit.boardBox) return;
+  if (startHit.element !== endHit.element) {
     toast(t('facadeDetailSpanBad'), 'info', 2600);
     return;
   }
 
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, startHit.point);
-  if (Math.abs(plane.distanceToPoint(endHit.point)) > 0.02) {
-    toast(t('facadeDetailSpanBad'), 'info', 2600);
+  const verticalBox = startHit.boardBox.clone();
+  if (verticalBox.isEmpty()) return;
+  const size = verticalBox.getSize(new THREE.Vector3());
+  if (!(size.y >= 1.0)) {
+    toast(t('facadeDetailNoVertical'), 'info', 2600);
     return;
   }
-
-  const raw = endHit.point.clone().sub(startHit.point);
-  raw.addScaledVector(normal, -raw.dot(normal));
-  const length = raw.length();
-  if (!(length >= 0.05)) {
-    toast(t('facadeBadRow'), 'info', 2600);
-    return;
-  }
-
-  const axisZ = normal.clone();
-  const axisX = raw.clone().normalize();
-  const axisY = new THREE.Vector3().crossVectors(axisZ, axisX).normalize();
-
-  const box = startHit.boardBox?.clone?.() || endHit.boardBox?.clone?.();
-  if (box && facadeDetailBoardHasRows(box)) {
+  if (facadeDetailBoardHasRows(verticalBox)) {
     toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
     return;
   }
-  if (box && !box.isEmpty()) {
-    const center = box.getCenter(new THREE.Vector3());
-    const toCenter = center.clone().sub(startHit.point);
-    toCenter.addScaledVector(axisZ, -toCenter.dot(axisZ));
-    // The hem must sit on the picked line, so the 70 mm face runs from the
-    // board interior out to that line: axisY points away from the interior.
-    if (toCenter.lengthSq() > 1e-8 && axisY.dot(toCenter) > 0) {
-      axisX.negate();
-      axisY.negate();
-    }
+
+  const longAxis = size.x >= size.z
+    ? new THREE.Vector3(1, 0, 0)
+    : new THREE.Vector3(0, 0, 1);
+  const shortAxis = size.x >= size.z
+    ? new THREE.Vector3(0, 0, 1)
+    : new THREE.Vector3(1, 0, 0);
+  const faceNormal = startHit.normal?.clone() || shortAxis.clone();
+  let frontNormal = shortAxis.clone();
+  if (Math.abs(faceNormal.dot(longAxis)) > 0.6) {
+    const toCamera = camera.position.clone().sub(verticalBox.getCenter(new THREE.Vector3()));
+    frontNormal.multiplyScalar(toCamera.dot(shortAxis) < 0 ? -1 : 1);
+  } else {
+    frontNormal.multiplyScalar(faceNormal.dot(shortAxis) < 0 ? -1 : 1);
+  }
+  if (frontNormal.lengthSq() < 1e-8) return;
+  frontNormal.normalize();
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const widthAxis = new THREE.Vector3().crossVectors(up, frontNormal).normalize();
+  if (widthAxis.lengthSq() < 1e-8) return;
+
+  const first = startHit.point.dot(widthAxis);
+  const second = endHit.point.dot(widthAxis);
+  const length = Math.abs(second - first);
+  if (!(length >= 0.05)) {
+    toast(t('facadeDetailSpanBad'), 'info', 2600);
+    return;
   }
 
-  const origin = axisX.dot(endHit.point.clone().sub(startHit.point)) >= 0
-    ? startHit.point.clone()
-    : endHit.point.clone();
-  origin.addScaledVector(axisY, -FACADE_DETAIL_WIDTH);
-  origin.addScaledVector(axisZ, -FACADE_DETAIL_SEAT);
+  // The distance between the two picked vertical-board edges is the piece
+  // length. The piece itself goes on the bottom plane of the horizontal
+  // Blende above this board, covering its front 70 mm.
+  const horizontal = facadeDetailHorizontalBlende(verticalBox, frontNormal);
+  if (!horizontal) {
+    toast(t('facadeDetailNoHorizontal'), 'info', 3000);
+    return;
+  }
+  const horizontalBox = horizontal.box;
+  const horizontalFront = facadeBoxProjection(horizontalBox, frontNormal).max;
+  const center = horizontalBox.getCenter(new THREE.Vector3());
+  const origin = center.clone();
+  origin.y = horizontalBox.min.y;
+  origin.addScaledVector(widthAxis, Math.min(first, second) - center.dot(widthAxis));
+  origin.addScaledVector(
+    frontNormal,
+    horizontalFront - FACADE_DETAIL_WIDTH - center.dot(frontNormal),
+  );
+
+  const axisX = widthAxis.clone();
+  const axisY = frontNormal.clone();
+  const axisZ = new THREE.Vector3(0, -1, 0);
 
   const params = facadeDetailRowParams({
     elementId: state.facadeElement?.id || 'detail1-span',
