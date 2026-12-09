@@ -317,3 +317,70 @@ test('retries a ref conflict from the fresh base', async () => {
   assert.equal(api.calls.commits.at(-1).parents[0], 'base-2');
   assert.equal(result.commitSha, 'commit-2');
 });
+
+test('recovers from several ref conflicts with the extended retry budget', async () => {
+  const fixture = await makeFixture([baseProject]);
+  const api = createApi(fixture, { conflicts: 4 });
+
+  const result = await save(api, fixture);
+
+  assert.equal(result.created, true);
+  assert.equal(api.calls.bases, 5);
+  assert.equal(api.calls.commits.length, 5);
+  assert.equal(result.commitSha, 'commit-5');
+});
+
+test('commits the new Blende rows into the saved catalog', async () => {
+  const fixture = await makeFixture([baseProject]);
+  const api = createApi(fixture);
+  const rows = [
+    ...facade.rows,
+    {
+      kind: 'blende',
+      elementId: 'bsh4',
+      origin: [0, 3.57, 15.885],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.1293,
+      height: 1,
+      rowHeight: 0.44,
+      effectiveWidth: 1.0804,
+      count: 5,
+      length: 5.2,
+      bottomY: 3.57,
+      color: '#383e42',
+      offset: 0,
+    },
+    {
+      kind: 'blende',
+      elementId: 'bsh1',
+      strip: true,
+      origin: [0, 3.55, 15.88],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 3.55,
+      height: 0.1219,
+      rowHeight: 0.1219,
+      effectiveWidth: 3.43,
+      count: 2,
+      length: 6.16,
+      bottomY: 3.55,
+      color: '#383e42',
+      offset: -0.02,
+    },
+  ];
+
+  await save(api, fixture, { facade: { ...facade, rows } });
+
+  const committedCatalog = await readCommittedCatalog(api, fixture.key);
+  const savedProject = committedCatalog.catalog.projects.find((project) => project.baseProjectId === 'base-1');
+  const savedRows = savedProject.facade.rows;
+  assert.deepEqual(savedRows.map((row) => row.elementId), ['wandtrapezblech', 'bsh4', 'bsh1']);
+  assert.equal(savedRows[1].kind, 'blende');
+  assert.equal(savedRows[1].rowHeight, 0.44);
+  assert.equal(savedRows[2].kind, 'blende');
+  assert.equal(savedRows[2].strip, true);
+  assert.equal(savedRows[2].offset, -0.02);
+});

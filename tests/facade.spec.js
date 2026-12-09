@@ -1545,10 +1545,13 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
           visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
           minY: Math.round(box.min.y * 1000) / 1000,
           maxY: Math.round(box.max.y * 1000) / 1000,
+          minZ: Math.round(box.min.z * 1000) / 1000,
           clipPlanes: child.material.clippingPlanes?.length || 0,
         };
       })
       .sort((a, b) => a.left - b.left);
+    const board = d.state.facadeBlendeTargets[0];
+    const frontZ = new d.THREE.Box3().setFromObject(board.object).max.z;
     return {
       kind: params.kind,
       elementId: params.elementId,
@@ -1560,6 +1563,9 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
       count: params.count,
       length: params.length,
       bottomY: params.bottomY,
+      offset: params.offset,
+      originZ: params.origin[2],
+      frontZ,
       color: params.color,
       sheets: d.state.facadeSheets.length,
       handles: d.state.facadeBlendeHandleRow,
@@ -1578,7 +1584,9 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
   expect(result.effectiveWidth).toBeCloseTo(3.43, 2);
   expect(result.count).toBe(2);
   expect(result.length).toBeCloseTo(6.6, 1);
-  expect(result.bottomY).toBeCloseTo(3.2, 2);
+  expect(result.bottomY).toBeCloseTo(3.18, 2);
+  expect(result.offset).toBeCloseTo(-0.02, 3);
+  expect(result.originZ).toBeCloseTo(result.frontZ, 3);
   expect(result.color).toBe('#383e42');
   expect(result.sheets).toBe(2);
   expect(result.handles).toBeNull();
@@ -1593,13 +1601,15 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
   expect(result.pieces[1].visibleWidth).toBeLessThan(3.55);
   expect(result.pieces[1].clipPlanes).toBe(1);
   for (const piece of result.pieces) {
-    expect(piece.minY).toBeCloseTo(3.2, 2);
-    expect(piece.maxY).toBeCloseTo(3.3219, 3);
+    expect(piece.minY).toBeCloseTo(3.18, 2);
+    expect(piece.maxY).toBeCloseTo(3.3019, 3);
+    expect(piece.minZ).toBeCloseTo(result.frontZ, 3);
   }
 
   await page.locator('.facade-elements-group-head').first().click();
   await page.waitForTimeout(200);
   const offsetInput = page.locator('.facade-setting-row input[type="number"]').first();
+  await expect(offsetInput).toHaveValue('-20');
   await offsetInput.fill('100');
   await offsetInput.press('Enter');
   await page.waitForTimeout(500);

@@ -7856,7 +7856,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     offsetNumber.className = 'facade-number';
     const offsetInput = document.createElement('input');
     offsetInput.type = 'number';
-    offsetInput.min = '0';
+    offsetInput.min = rowParams.strip ? '-2000' : '0';
     offsetInput.max = '2000';
     offsetInput.step = '5';
     offsetInput.value = String(Math.round((rowParams.offset ?? state.facadeOffset) * 1000));
@@ -8218,7 +8218,11 @@ function applyFacadeRowOffset(rowIndex, rawValue) {
   const raw = Number(rawValue);
   if (!Number.isFinite(raw)) return;
 
-  const mm = Math.round(THREE.MathUtils.clamp(raw, 0, 2000));
+  const mm = Math.round(THREE.MathUtils.clamp(
+    raw,
+    row.params?.strip ? -2000 : 0,
+    2000,
+  ));
   const nextOffset = mm / 1000;
   const previousOffset = Number.isFinite(row.params.offset)
     ? row.params.offset
@@ -11373,7 +11377,7 @@ function createFacadeBlendeRow(startHit, endHit) {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh4',
     origin: new THREE.Vector3(originPoint.x, bottomY, originPoint.z)
-      .addScaledVector(axisZ, FACADE_WALL_STANDOFF)
+      .addScaledVector(axisZ, strip ? 0 : FACADE_WALL_STANDOFF)
       .toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),

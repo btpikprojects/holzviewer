@@ -104,7 +104,7 @@ function normalizeRow(value, index) {
     length: normalizeSize(value.length, `row ${index} length`),
     bottomY: normalizeFinite(value.bottomY, `row ${index} bottomY`),
     color: normalizeColor(value.color),
-    offset: normalizeOffset(value.offset),
+    offset: normalizeOffset(value.offset, value.strip === true),
   };
 
   const skip = normalizeSkip(value.skip, `row ${index} skip`);
@@ -261,10 +261,11 @@ function normalizeColor(value) {
     : DEFAULT_COLOR;
 }
 
-function normalizeOffset(value) {
+function normalizeOffset(value, allowNegative = false) {
   const number = Number(value);
   if (!Number.isFinite(number)) return DEFAULT_OFFSET;
-  return Math.min(MAX_OFFSET, Math.max(0, number));
+  const minimum = allowNegative ? -MAX_OFFSET : 0;
+  return Math.min(MAX_OFFSET, Math.max(minimum, number));
 }
 
 function invalid(message) {

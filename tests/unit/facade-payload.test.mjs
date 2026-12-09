@@ -248,7 +248,7 @@ test('creates a BSH1 strip payload with a bottom offset', () => {
       length: 6.16,
       bottomY: 3.2,
       color: '#383e42',
-      offset: 0.1,
+      offset: -0.02,
     }],
   });
   const row = payload.rows[0];
@@ -259,7 +259,7 @@ test('creates a BSH1 strip payload with a bottom offset', () => {
   assert.equal(row.effectiveWidth, 3.43);
   assert.equal(row.rowHeight, 0.1219);
   assert.equal(row.count, 2);
-  assert.equal(row.offset, 0.1);
+  assert.equal(row.offset, -0.02);
 });
 
 test('rejects a blende row without the board height', () => {

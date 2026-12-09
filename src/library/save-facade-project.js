@@ -13,7 +13,8 @@ import { FacadePayloadError, normalizeFacadePayload } from './facade-payload.js'
 
 const PROJECTS_PATH = 'library/projects.json';
 const CATALOG_AAD = 'library-catalog-v3';
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 5;
+const RETRY_DELAY_MS = 250;
 const MAX_NAME_LENGTH = 80;
 
 /**
@@ -179,7 +180,10 @@ export async function saveFacadeProject({
         created,
       };
     } catch (error) {
-      if (error?.code === 'REF_CONFLICT' && attempt < MAX_ATTEMPTS) continue;
+      if (error?.code === 'REF_CONFLICT' && attempt < MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+        continue;
+      }
       throw error;
     }
   }
