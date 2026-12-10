@@ -12864,13 +12864,32 @@ function createFacadeDetail4Row(hit) {
 
   const up = new THREE.Vector3(0, 1, 0);
   const down = new THREE.Vector3(0, -1, 0);
+  const center = box.getCenter(new THREE.Vector3());
   const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
   if (widthAxis.lengthSq() < 1e-8) return;
+  // The cover is asymmetric. Point its long overhang toward the inside of the
+  // building so the two garage edges get mirrored runs instead of one correct
+  // and one flipped.
+  const inward = facadeModelBounds().getCenter(new THREE.Vector3()).sub(center);
+  inward.y = 0;
+  if (inward.lengthSq() < 1e-6) {
+    inward.copy(center).sub(camera.position);
+    inward.y = 0;
+  }
+  let vertical = down;
+  let topY = box.max.y;
+  if (inward.lengthSq() > 1e-8 && widthAxis.dot(inward) < 0) {
+    // Mirroring the width must keep the basis right-handed, so the length
+    // axis flips too. The profile is symmetric along its length, so the run
+    // still covers the same post span.
+    widthAxis.negate();
+    vertical = up;
+    topY = box.min.y - 0.01;
+  }
   const widthRange = facadeBoxProjection(box, widthAxis);
   const frontRange = facadeBoxProjection(box, normal);
   const profileWidth = state.facadeGeometries?.detail4?.base?.height
     || state.facadeElement?.height || 0.061;
-  const center = box.getCenter(new THREE.Vector3());
   const widthCenter = (widthRange.min + widthRange.max) / 2;
   // Detail 4 is a U-cover: the 61 mm web sits on the wood and the 10/30 mm
   // legs wrap the post. Its mesh origin is at the open end, so sink the whole
@@ -12888,15 +12907,16 @@ function createFacadeDetail4Row(hit) {
     normal,
     (frontRange.max + 0.001 - woodOffset) - center.dot(normal),
   );
-  // The basis (down, widthAxis, normal) is right-handed, so the quaternion is
-  // a pure rotation. Starting from the post top lets the run cover the full
-  // height and reach 10 mm below the bottom.
-  origin.y = box.max.y;
+  // The basis (vertical, widthAxis, normal) is right-handed, so the quaternion
+  // is a pure rotation. Without a mirror the run starts at the post top and
+  // reaches 10 mm below the bottom; with a mirror it starts 10 mm below and
+  // grows upward.
+  origin.y = topY;
 
   const params = facadeDetailRowParams({
     elementId: 'detail4',
     origin,
-    axisX: down,
+    axisX: vertical,
     axisY: widthAxis,
     axisZ: normal,
     length: size.y + 0.01,

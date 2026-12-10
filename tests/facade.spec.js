@@ -2119,6 +2119,12 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
 
   const result = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
+    // Pin the camera so the inward fallback (model center == post center) is
+    // deterministic: looking from +Z makes the overhang point to -Z.
+    d.camera.position.set(0, 1.5, 5);
+    d.controls.target.set(0, 1.5, 0);
+    d.camera.lookAt(d.controls.target);
+    d.camera.updateMatrixWorld(true);
     const box = new d.THREE.Box3(
       new d.THREE.Vector3(0, 0, 0),
       new d.THREE.Vector3(0.06, 3, 0.04),
@@ -2217,10 +2223,25 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     d.createFacadeDetail4Row(hit(new d.THREE.Vector3(1, 0, 0)));
     const sameSide = d.state.facadeRows.length;
     d.createFacadeDetail4Row(hit(new d.THREE.Vector3(-1, 0, 0)));
-    return { sameSide, bothSides: d.state.facadeRows.length };
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    const piece = row.group.children
+      .find((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    const world = new d.THREE.Box3().setFromObject(piece);
+    return {
+      sameSide,
+      bothSides: d.state.facadeRows.length,
+      axisY: row.params.axisY,
+      minZ: world.min.z,
+      maxZ: world.max.z,
+    };
   });
   expect(sideCounts.sameSide).toBe(1);
   expect(sideCounts.bothSides).toBe(2);
+  // The opposite side must mirror: the long overhang stays on the same
+  // inward side instead of flipping with the face normal.
+  expect(sideCounts.axisY[2]).toBeCloseTo(-1, 3);
+  expect(sideCounts.minZ).toBeCloseTo(-0.0205, 3);
+  expect(sideCounts.maxZ).toBeCloseTo(0.0405, 3);
 });
 
 test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
