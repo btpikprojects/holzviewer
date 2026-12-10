@@ -4120,7 +4120,8 @@ function facadeDetail4Exists(box, normal) {
 function facadeDetail4OutwardHint(box, widthAxis) {
   const center = box.getCenter(new THREE.Vector3());
   const centerCoord = center.dot(widthAxis);
-  let best = null;
+  let nearest = null;
+  let upSlope = null;
   for (const row of state.facadeRows || []) {
     const params = row.params || {};
     if (params.elementId === 'detail4' || params.detail === true) continue;
@@ -4132,9 +4133,24 @@ function facadeDetail4OutwardHint(box, widthAxis) {
     normal.normalize();
     if (Math.abs(normal.dot(widthAxis)) < 0.2) continue;
     const distance = Math.abs(centerCoord - origin.dot(widthAxis));
-    if (!best || distance < best.distance) best = { distance, normal };
+    if (!nearest || distance < nearest.distance) nearest = { distance, normal };
+
+    // A single-pitch roof has a row only at its eave. A post on the up-slope
+    // side of that row stands at the high side of the roof, so its outside is
+    // the opposite of the eave normal.
+    const slope = new THREE.Vector3().fromArray(params.axisY || []);
+    slope.y = 0;
+    if (slope.lengthSq() < 1e-6) continue;
+    slope.normalize();
+    const along = center.clone().sub(origin).dot(slope);
+    if (along <= 0.1) continue;
+    if (!upSlope || distance < upSlope.distance) {
+      upSlope = { distance, normal: normal.clone().negate() };
+    }
   }
-  return best ? best.normal : null;
+  if (nearest && nearest.distance < 1.0) return nearest.normal;
+  if (upSlope && upSlope.distance < 30) return upSlope.normal;
+  return nearest ? nearest.normal : null;
 }
 
 function createFacadeDetail4Row(hit, options = {}) {
