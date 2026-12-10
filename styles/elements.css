@@ -28,7 +28,7 @@
     flex-direction: column;
     width: 322px;
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: 4px;
     background: rgba(12, 15, 21, .84);
     box-shadow: 0 26px 70px rgba(0, 0, 0, .46), inset 0 1px 0 rgba(255, 255, 255, .05);
     backdrop-filter: blur(24px) saturate(1.06);
@@ -84,7 +84,7 @@
     display: inline-grid;
     place-items: center;
     border: 1px solid rgba(215, 255, 99, .16);
-    border-radius: 6px;
+    border-radius: 4px;
     background: var(--accent-soft);
     color: var(--accent);
     font-family: var(--mono);
@@ -107,7 +107,7 @@
     place-items: center;
     padding: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -130,7 +130,7 @@
     height: 34px;
     padding: 0 10px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 4px;
     background: rgba(255, 255, 255, .028);
     transition: border-color .18s, background .18s;
   }
@@ -184,7 +184,7 @@
   .elements-list::-webkit-scrollbar { width: 5px; }
   .elements-list::-webkit-scrollbar-track { background: transparent; }
   .elements-list::-webkit-scrollbar-thumb {
-    border-radius: 999px;
+    border-radius: 4px;
     background: rgba(255, 255, 255, .12);
   }
   .elements-list::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .2); }
@@ -203,7 +203,7 @@
 
   .elements-empty[hidden] { display: none; }
 
-  .element-group { border-radius: 10px; }
+  .element-group { border-radius: 4px; }
   .element-group + .element-group { margin-top: 2px; }
   .element-group.search-hidden { display: none; }
 
@@ -216,7 +216,7 @@
     gap: 6px;
     min-height: 34px;
     padding: 4px 5px;
-    border-radius: 8px;
+    border-radius: 4px;
     background: rgba(14, 17, 23, .94);
     backdrop-filter: blur(8px);
     transition: background .16s;
@@ -232,7 +232,7 @@
     place-items: center;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -276,7 +276,7 @@
     flex: none;
     min-width: 20px;
     padding: 2px 5px;
-    border-radius: 5px;
+    border-radius: 4px;
     background: rgba(255, 255, 255, .045);
     color: var(--dim);
     font-family: var(--mono);
@@ -292,7 +292,7 @@
     place-items: center;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: #7f8797;
     cursor: pointer;
@@ -324,7 +324,7 @@
     gap: 7px;
     min-height: 27px;
     padding: 2px 4px 2px 27px;
-    border-radius: 7px;
+    border-radius: 4px;
   }
 
   .element-item:hover { background: rgba(255, 255, 255, .03); }

@@ -7,13 +7,13 @@
 
   @media (max-width: 720px) {
     .topbar { padding: 10px 12px; }
-    .brand-mark { width: 37px; height: 37px; border-radius: 11px; }
+    .brand-mark { width: 37px; height: 37px; border-radius: 4px; }
     .brand-mark svg { width: 19px; height: 19px; }
     .brand-text strong { font-size: 10.5px; letter-spacing: .18em; }
     .brand-text small { font-size: 8px; }
-    .open-btn { height: 39px; padding: 0 12px; border-radius: 11px; }
+    .open-btn { height: 39px; padding: 0 12px; border-radius: 4px; }
     .top-actions { gap: 6px; }
-    .lang-current { height: 39px; padding: 0 8px 0 7px; border-radius: 11px; font-size: 9px; }
+    .lang-current { height: 39px; padding: 0 8px 0 7px; border-radius: 4px; font-size: 9px; }
     .lang-current .flag-icon { width: 19px; height: 13px; }
     .lang-menu { min-width: 190px; }
     .open-btn span { display: none; }
@@ -22,8 +22,8 @@
     .lede { font-size: 12.5px; }
     .empty-actions { gap: 8px; }
     .btn-primary, .btn-ghost { height: 44px; padding: 0 16px; font-size: 12px; }
-    .rail { right: 10px; padding: 5px; border-radius: 14px; }
-    .tool { width: 40px; height: 40px; border-radius: 11px; }
+    .rail { right: 10px; padding: 5px; border-radius: 4px; }
+    .tool { width: 40px; height: 40px; border-radius: 4px; }
     .tool svg { width: 17px; height: 17px; }
     .filebar { left: 12px; bottom: 12px; }
     .file-card { width: min(340px, calc(100vw - 72px)); padding: 11px 13px; }
@@ -37,7 +37,7 @@
       bottom: 184px;
       width: auto;
       height: min(52vh, 440px);
-      border-radius: 18px;
+      border-radius: 4px;
       transform: translateY(12px);
     }
     .elements-panel.open { transform: translateY(0); }

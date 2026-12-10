@@ -29,7 +29,7 @@
     max-width: min(680px, calc(100vw - 32px));
     padding: 11px 12px 11px 16px;
     border: 1px solid var(--line);
-    border-radius: 15px;
+    border-radius: 4px;
     background: rgba(12, 16, 22, .86);
     box-shadow: 0 20px 55px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .05);
     backdrop-filter: blur(22px);
@@ -59,7 +59,7 @@
     height: 33px;
     padding: 0 12px;
     border: 1px solid rgba(255, 190, 90, .32);
-    border-radius: 9px;
+    border-radius: 4px;
     background: rgba(255, 190, 90, .08);
     color: #f1d397;
     font-family: var(--font);
