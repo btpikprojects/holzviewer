@@ -2409,6 +2409,52 @@ test('Detail 4 auto places on every 60x40 post', async ({ page }) => {
   ).toBe(2);
 });
 
+test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    // A saved gable row whose outward normal points to -Z.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'trapezblech',
+        kind: 'wall',
+        origin: [0, 3, 0],
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisZ: [0, 0, -1],
+        length: 2,
+      },
+    });
+    await d.autoPlaceDetail4();
+    return d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'detail4')
+      .map((row) => ({
+        axisY: row.params.axisY,
+        axisZ: row.params.axisZ,
+      }));
+  });
+  expect(result).toHaveLength(2);
+  for (const row of result) {
+    // The overhang must follow the existing row's outward normal, not the
+    // global model center or the camera.
+    expect(row.axisY[2]).toBeCloseTo(-1, 3);
+  }
+});
+
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');

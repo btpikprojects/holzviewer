@@ -4110,6 +4110,32 @@ function facadeDetail4Exists(box, normal) {
   return false;
 }
 
+/**
+ * Returns the outward normal of the closest existing facade row. In models
+ * with several carports or gable walls the global model center cannot tell
+ * which side of a given wall is outside, but the nearest trapezblech/wall row
+ * already knows its own outward direction.
+ */
+function facadeDetail4OutwardHint(box, widthAxis) {
+  const center = box.getCenter(new THREE.Vector3());
+  const centerCoord = center.dot(widthAxis);
+  let best = null;
+  for (const row of state.facadeRows || []) {
+    const params = row.params || {};
+    if (params.elementId === 'detail4' || params.detail === true) continue;
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    if (!Number.isFinite(origin.x)) continue;
+    const normal = new THREE.Vector3().fromArray(params.axisZ || []);
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-6) continue;
+    normal.normalize();
+    if (Math.abs(normal.dot(widthAxis)) < 0.2) continue;
+    const distance = Math.abs(centerCoord - origin.dot(widthAxis));
+    if (!best || distance < best.distance) best = { distance, normal };
+  }
+  return best ? best.normal : null;
+}
+
 function createFacadeDetail4Row(hit, options = {}) {
   const { record = true, silent = false, color = null, refresh = true } = options;
   const box = hit?.boardBox?.clone?.();
@@ -4155,9 +4181,14 @@ function createFacadeDetail4Row(hit, options = {}) {
       ? widthAxis.dot(inward.normalize())
       : 0;
   }
+  const outwardHint = facadeDetail4OutwardHint(box, widthAxis);
   let vertical = down;
   let topY = box.max.y;
-  if (projection > 0.05) {
+  let mirror = projection > 0.05;
+  if (outwardHint && Math.abs(widthAxis.dot(outwardHint)) > 0.05) {
+    mirror = widthAxis.dot(outwardHint) < 0;
+  }
+  if (mirror) {
     // Mirroring the width must keep the basis right-handed, so the length
     // axis flips too. The profile is symmetric along its length, so the run
     // still covers the same post span.
