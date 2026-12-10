@@ -13539,6 +13539,34 @@ function createFacadeDetailRunRow(startHit, endHit) {
   resetFacadeRoofPlacement();
 }
 
+/**
+ * Returns the local outward normal for a vertical Blende. The global model
+ * center is wrong for some gables; the nearest saved wall/roof row already
+ * knows which side of that plane is outside.
+ */
+function facadeDetail1FrontHint(box, shortAxis) {
+  const center = box.getCenter(new THREE.Vector3());
+  const centerCoord = center[shortAxis];
+  let best = null;
+  for (const row of state.facadeRows || []) {
+    const params = row.params || {};
+    if (params.elementId === 'detail1-blende' || params.elementId === 'detail1-span') {
+      continue;
+    }
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    if (!Number.isFinite(origin.x)) continue;
+    const normal = new THREE.Vector3().fromArray(params.axisZ || []);
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-6) continue;
+    normal.normalize();
+    const component = shortAxis === 'x' ? normal.x : normal.z;
+    if (Math.abs(component) < 0.5) continue;
+    const distance = Math.abs(centerCoord - origin[shortAxis]);
+    if (!best || distance < best.distance) best = { distance, normal };
+  }
+  return best && best.distance <= 1.5 ? best.normal : null;
+}
+
 function facadeDetailAutoRuns() {
   const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
   const up = new THREE.Vector3(0, 1, 0);
@@ -13557,9 +13585,15 @@ function facadeDetailAutoRuns() {
 
     const shortAxis = size.x >= size.z ? 'z' : 'x';
     const center = box.getCenter(new THREE.Vector3());
-    let sign = center[shortAxis] - modelCenter[shortAxis] < 0 ? -1 : 1;
-    if (Math.abs(center[shortAxis] - modelCenter[shortAxis]) < 1e-4) {
-      sign = camera.position[shortAxis] - center[shortAxis] < 0 ? -1 : 1;
+    const hint = facadeDetail1FrontHint(box, shortAxis);
+    let sign = hint
+      ? Math.sign(shortAxis === 'x' ? hint.x : hint.z)
+      : 0;
+    if (!sign) {
+      sign = center[shortAxis] - modelCenter[shortAxis] < 0 ? -1 : 1;
+      if (Math.abs(center[shortAxis] - modelCenter[shortAxis]) < 1e-4) {
+        sign = camera.position[shortAxis] - center[shortAxis] < 0 ? -1 : 1;
+      }
     }
     const frontNormal = new THREE.Vector3();
     frontNormal[shortAxis] = sign;
@@ -13643,7 +13677,6 @@ async function autoPlaceDetail1(element = state.facadeElement) {
 
   for (const run of runs) {
     for (const board of run.boards) {
-      if (facadeDetailFrameExists(board.box)) continue;
       const hit = {
         point: board.box.getCenter(new THREE.Vector3()),
         normal: run.frontNormal.clone(),
@@ -13664,9 +13697,6 @@ async function autoPlaceDetail1(element = state.facadeElement) {
       const minWidth = left.width.max;
       const maxWidth = right.width.min;
       if (!(maxWidth - minWidth >= 0.05)) continue;
-      if (facadeDetailSpanExists(
-        left.box, minWidth, maxWidth, run.widthAxis, run.frontNormal,
-      )) continue;
       const placement = facadeDetailSpanPlacement(
         left.box,
         run.frontNormal,
@@ -13695,6 +13725,16 @@ async function autoPlaceDetail1(element = state.facadeElement) {
 
   let placed = 0;
   recordHistoryAction(t('historyFacade'), () => {
+    // Auto is a full recompute: old rows may have been placed on the wrong
+    // gable side, so rebuild every Detail 1 row instead of skipping it.
+    for (let index = state.facadeRows.length - 1; index >= 0; index -= 1) {
+      const row = state.facadeRows[index];
+      const id = row.params?.elementId;
+      if (id !== 'detail1-blende' && id !== 'detail1-span') continue;
+      state.facadeRows.splice(index, 1);
+      facadeGroup.remove(row.group);
+      disposeFacadeRowGroup(row.group);
+    }
     for (const params of paramsList) {
       const group = buildFacadeCap(params);
       if (!group) continue;

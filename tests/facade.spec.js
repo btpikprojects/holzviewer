@@ -3029,9 +3029,10 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   }
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
@@ -3205,9 +3206,10 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
   }
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
@@ -3322,9 +3324,10 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
   }
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
@@ -3647,6 +3650,51 @@ async function placeDetailRunForOpenBoards(page, fixture) {
   });
 }
 
+test('Detail 1 auto follows the nearest wall row side', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+
+  const frames = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    // The saved wall row defines the local outside as -Z, even though the
+    // camera/model-center fallback would pick +Z.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'wandtrapezblech',
+        kind: 'wall',
+        origin: [0, 3, 0],
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisZ: [0, 0, -1],
+        length: 2,
+      },
+    });
+    const span = (d.state.facadeElements || [])
+      .find((item) => item.id === 'detail1-span');
+    await d.autoPlaceDetail1(span);
+    return d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'detail1-blende')
+      .map((row) => row.params.axisZ);
+  });
+  const topFrames = frames.filter((axisZ) => Math.abs(axisZ[2]) > 0.9);
+  expect(topFrames.length).toBeGreaterThan(0);
+  for (const axisZ of topFrames) {
+    expect(axisZ[2]).toBeCloseTo(-1, 2);
+  }
+});
+
 test('Detail 1 stretches one piece across a wide opening', async ({ page }) => {
   test.setTimeout(90000);
   const rows = await placeDetailRunForOpenBoards(
@@ -3698,9 +3746,10 @@ test('Detail 1 allows the other side and a Blende frame on a shared board', asyn
   }
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
