@@ -4173,6 +4173,7 @@ function createFacadeDetailSpanRow(startHit, endHit) {
     minWidth,
     maxWidth,
     state.facadeElement?.color || state.facadeColor,
+    { stretch: true, fallback: true },
   );
   if (!placement) {
     toast(t('facadeDetailNoHorizontal'), 'info', 3000);

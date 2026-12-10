@@ -2563,7 +2563,7 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' }).click();
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Один пролёт' }).click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
     null,
@@ -2655,7 +2655,7 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
   expect(span.length).toBeCloseTo(expectedLength, 3);
   expect(span.pieces).toHaveLength(1);
   expect(span.pieces[0].visibleWidth).toBeCloseTo(expectedLength, 3);
-  expect(span.pieces[0].clipPlanes).toBe(1);
+  expect(span.pieces[0].clipPlanes).toBe(0);
 
   // Repeating the same two-board span must not add a second row.
   await page.mouse.click(screen.a.x, screen.a.y);
@@ -2680,7 +2680,7 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Все промежутки' }).click();
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Весь ряд' }).click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeDetailRunMode === true,
     null,
@@ -2783,7 +2783,10 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(2);
 });
 
-async function placeDetailRunForOpenBoards(page, fixture) {
+async function placeDetailRunForOpenBoards(page, fixture, {
+  cardText = 'Detail 1 — Весь ряд',
+  mode = 'run',
+} = {}) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
   if (await page.locator('#libraryOverlay').isVisible()) {
@@ -2797,10 +2800,15 @@ async function placeDetailRunForOpenBoards(page, fixture) {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Все промежутки' }).click();
+  await page.locator('.facade-card').filter({ hasText: cardText }).click();
   await page.waitForFunction(
-    () => globalThis.__holzDebug?.state?.facadeDetailRunMode === true,
-    null,
+    (expected) => {
+      const state = globalThis.__holzDebug?.state;
+      return expected === 'span'
+        ? state?.facadeDetailSpanMode === true
+        : state?.facadeDetailRunMode === true;
+    },
+    mode,
     { timeout: 15000 },
   );
   await page.waitForTimeout(800);
@@ -2840,8 +2848,8 @@ async function placeDetailRunForOpenBoards(page, fixture) {
       };
     };
     return {
-      left: project((left.box.min.x + left.box.max.x) / 2, centerY, frontZ),
-      right: project((right.box.min.x + right.box.max.x) / 2, centerY, frontZ),
+      left: project(left.box.max.x, centerY, frontZ),
+      right: project(right.box.min.x, centerY, frontZ),
     };
   });
 
@@ -2919,6 +2927,21 @@ test('Detail 1 finds a low horizontal Blende above the boards', async ({ page })
   expect(rows[0].pieces).toBe(1);
 });
 
+test('Detail 1 single span falls back and stretches without a horizontal Blende', async ({ page }) => {
+  test.setTimeout(90000);
+  const rows = await placeDetailRunForOpenBoards(
+    page,
+    'tests/fixtures/detail/no-horizontal.obj',
+    { cardText: 'Detail 1 — Один пролёт', mode: 'span' },
+  );
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0].length).toBeCloseTo(2.9, 2);
+  expect(rows[0].origin[1]).toBeCloseTo(3.0, 2);
+  expect(rows[0].pieces).toBe(1);
+  expect(rows[0].stretch).toBe(true);
+});
+
 test('Detail 1 allows the other side and a Blende frame on a shared board', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
@@ -2934,7 +2957,7 @@ test('Detail 1 allows the other side and a Blende frame on a shared board', asyn
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' }).click();
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Один пролёт' }).click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeDetailSpanMode === true,
     null,
