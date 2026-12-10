@@ -71,17 +71,20 @@
   }
 
   .facade-auto-btn {
-    margin: 0 14px 14px;
-    padding: 8px 10px;
+    flex: none;
+    margin: 0;
+    padding: 3px 7px;
     border: 1px solid rgba(215, 255, 99, .35);
-    border-radius: 8px;
+    border-radius: 999px;
     background: rgba(215, 255, 99, .1);
     color: #d7ff63;
     font: inherit;
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 700;
-    letter-spacing: .06em;
+    letter-spacing: .05em;
+    line-height: 1.2;
     text-transform: uppercase;
+    white-space: nowrap;
     cursor: pointer;
     transition: background .18s, border-color .18s;
   }
@@ -154,10 +157,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     padding: 12px 14px 5px;
     font-size: 13px;
     font-weight: 600;
+  }
+
+  .facade-card-name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .facade-card-meta {

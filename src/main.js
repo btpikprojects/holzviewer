@@ -13148,9 +13148,28 @@ function facadeDetailAutoRuns() {
   return runs;
 }
 
-function autoPlaceDetail1(element = state.facadeElement) {
+async function autoPlaceDetail1(element = state.facadeElement) {
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  await loadFacadeElements();
+  const elementsById = new Map(
+    (state.facadeElements || []).map((item) => [item.id, item]),
+  );
+  const frameElement = elementsById.get('detail1-blende');
+  const spanElement = elementsById.get('detail1-span');
+  if (!frameElement || !spanElement) {
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  try {
+    await ensureFacadeElement(frameElement);
+    await ensureFacadeElement(spanElement);
+  } catch (error) {
+    console.error('Detail 1 geometry failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
     return;
   }
 
@@ -13682,7 +13701,10 @@ function renderFacadeElements() {
 
     const name = document.createElement('span');
     name.className = 'facade-card-name';
-    name.textContent = element.name;
+    const nameText = document.createElement('span');
+    nameText.className = 'facade-card-name-text';
+    nameText.textContent = element.name;
+    name.append(nameText);
 
     const meta = document.createElement('span');
     meta.className = 'facade-card-meta';
@@ -13690,16 +13712,6 @@ function renderFacadeElements() {
       width: Math.round((element.width || 1.0839) * 1000),
       height: Math.round((element.height || 1) * 1000),
       effective: Math.round((element.effectiveWidth || 1) * 1000),
-    });
-
-    card.append(preview, name, meta);
-    card.addEventListener('click', () => selectFacadeElement(element));
-    card.addEventListener('keydown', (event) => {
-      if (event.target !== card) return;
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        selectFacadeElement(element);
-      }
     });
 
     if (element.placement === 'detail') {
@@ -13711,13 +13723,23 @@ function renderFacadeElements() {
       auto.setAttribute('aria-label', `${t('facadeDetailAutoTitle')}: ${element.name}`);
       auto.addEventListener('click', (event) => {
         event.stopPropagation();
-        autoPlaceDetail1(element);
+        void autoPlaceDetail1(element);
       });
       auto.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
       });
-      card.append(auto);
+      name.append(auto);
     }
+
+    card.append(preview, name, meta);
+    card.addEventListener('click', () => selectFacadeElement(element));
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        selectFacadeElement(element);
+      }
+    });
 
     dom.facadeGrid.append(card);
     requestFacadePreview(element, preview);

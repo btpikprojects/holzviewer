@@ -2798,6 +2798,22 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
+  const layout = await page.evaluate(() => {
+    const card = [...globalThis.document.querySelectorAll('.facade-card')]
+      .find((node) => node.textContent.includes('Detail 1 — Протяжка'));
+    const preview = card.querySelector('.facade-card-preview').getBoundingClientRect();
+    const auto = card.querySelector('.facade-auto-btn').getBoundingClientRect();
+    return {
+      previewBottom: preview.bottom,
+      autoTop: auto.top,
+      autoHeight: auto.height,
+      autoWidth: auto.width,
+    };
+  });
+  expect(layout.autoTop).toBeGreaterThanOrEqual(layout.previewBottom - 1);
+  expect(layout.autoHeight).toBeLessThan(24);
+  expect(layout.autoWidth).toBeLessThan(70);
+
   const spanCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' });
   await spanCard.locator('.facade-auto-btn').click();
   await expect.poll(
@@ -2828,6 +2844,10 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
     })) : [];
     return {
       rows,
+      detailGeometry: {
+        frame: d.state.facadeGeometries?.['detail1-blende']?.base?.height || 0,
+        span: d.state.facadeGeometries?.['detail1-span']?.base?.height || 0,
+      },
       typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
       typeCount: type?.querySelector('.facade-type-group-count')?.textContent.trim() || null,
       groups,
@@ -2838,6 +2858,8 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   const spans = result.rows.filter((row) => row.elementId === 'detail1-span');
   expect(frames).toHaveLength(7);
   expect(spans).toHaveLength(2);
+  expect(result.detailGeometry.frame).toBeCloseTo(0.071, 2);
+  expect(result.detailGeometry.span).toBeCloseTo(0.071, 2);
   expect(result.rows.every((row) => row.detail)).toBe(true);
   expect(frames.every((row) => row.sheets >= 1)).toBe(true);
   expect(spans.every((row) => row.stretch === true)).toBe(true);
