@@ -4138,18 +4138,25 @@ function createFacadeDetail4Row(hit) {
   const center = box.getCenter(new THREE.Vector3());
   const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
   if (widthAxis.lengthSq() < 1e-8) return;
-  // The cover is asymmetric. Point its long overhang toward the inside of the
-  // building so the two garage edges get mirrored runs instead of one correct
-  // and one flipped.
+  // The cover is asymmetric. Point its long overhang away from the inside of
+  // the building so the two garage edges get mirrored runs instead of one
+  // correct and one flipped. Ignore tiny projections from the model center or
+  // camera; they are numerical noise and used to flip the run at random.
   const inward = facadeModelBounds().getCenter(new THREE.Vector3()).sub(center);
   inward.y = 0;
-  if (inward.lengthSq() < 1e-6) {
+  let projection = inward.lengthSq() > 1e-6
+    ? widthAxis.dot(inward.normalize())
+    : 0;
+  if (Math.abs(projection) < 0.05) {
     inward.copy(center).sub(camera.position);
     inward.y = 0;
+    projection = inward.lengthSq() > 1e-8
+      ? widthAxis.dot(inward.normalize())
+      : 0;
   }
   let vertical = down;
   let topY = box.max.y;
-  if (inward.lengthSq() > 1e-8 && widthAxis.dot(inward) < 0) {
+  if (projection > 0.05) {
     // Mirroring the width must keep the basis right-handed, so the length
     // axis flips too. The profile is symmetric along its length, so the run
     // still covers the same post span.

@@ -2198,9 +2198,9 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   expect(result.world.max[0]).toBeCloseTo(0.061, 3);
   expect(result.world.min[1]).toBeCloseTo(-0.01, 2);
   expect(result.world.max[1]).toBeCloseTo(3, 2);
-  expect(result.world.min[2]).toBeCloseTo(-0.0205, 3);
-  expect(result.world.max[2]).toBeCloseTo(0.0405, 3);
-  expect(result.origin[1]).toBeCloseTo(3, 2);
+  expect(result.world.min[2]).toBeCloseTo(-0.0005, 3);
+  expect(result.world.max[2]).toBeCloseTo(0.0605, 3);
+  expect(result.origin[1]).toBeCloseTo(-0.01, 2);
   expect(result.typeName).toBe('Detail 4');
   expect(result.groups).toHaveLength(1);
   expect(result.groups[0].name).toBe('Detail 4');
@@ -2238,10 +2238,10 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   expect(sideCounts.sameSide).toBe(1);
   expect(sideCounts.bothSides).toBe(2);
   // The opposite side must mirror: the long overhang stays on the same
-  // inward side instead of flipping with the face normal.
-  expect(sideCounts.axisY[2]).toBeCloseTo(-1, 3);
-  expect(sideCounts.minZ).toBeCloseTo(-0.0205, 3);
-  expect(sideCounts.maxZ).toBeCloseTo(0.0405, 3);
+  // outward side instead of flipping with the face normal.
+  expect(sideCounts.axisY[2]).toBeCloseTo(1, 3);
+  expect(sideCounts.minZ).toBeCloseTo(-0.0005, 3);
+  expect(sideCounts.maxZ).toBeCloseTo(0.0605, 3);
 });
 
 test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
