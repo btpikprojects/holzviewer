@@ -9724,10 +9724,23 @@ function buildFacadeCap(params) {
 
     const geometry = base.clone();
     geometry.scale(xScale, yScale, 1);
-    if (params.mirrorLegs === true) {
-      // Swap the 10 mm and 30 mm legs without moving the 61 mm web.
-      geometry.scale(1, -1, 1);
-      geometry.translate(0, rowHeight, 0);
+    if (params.extendShortLeg === true) {
+      // Extend the 10 mm leg to the 30 mm depth in place. The web, the
+      // overhang and the whole profile stay exactly where they were.
+      geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
+      const shortEdge = bounds.min.y + 0.002;
+      const legLimit = bounds.min.z + (bounds.max.z - bounds.min.z) * 0.9;
+      const position = geometry.attributes?.position;
+      if (position) {
+        for (let vertex = 0; vertex < position.count; vertex += 1) {
+          if (position.getY(vertex) <= shortEdge && position.getZ(vertex) < legLimit) {
+            position.setZ(vertex, bounds.min.z);
+          }
+        }
+        position.needsUpdate = true;
+        geometry.computeVertexNormals();
+      }
     }
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -12533,7 +12546,7 @@ function createFacadeUnderRow(startHit, endHit) {
 
 function facadeDetailRowParams({
   elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
-  detailKey, detailLabel, mirrorLegs = false,
+  detailKey, detailLabel, extendShortLeg = false,
 }) {
   const width = 1;
   const elementHeight = state.facadeElement?.id === elementId
@@ -12571,7 +12584,7 @@ function facadeDetailRowParams({
     detailKey: resolvedKey,
     detailLabel: resolvedLabel,
     ...(stretch ? { stretch: true } : {}),
-    ...(mirrorLegs ? { mirrorLegs: true } : {}),
+    ...(extendShortLeg ? { extendShortLeg: true } : {}),
   };
 }
 
@@ -12995,7 +13008,7 @@ function createFacadeDetail4Row(hit, options = {}) {
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
-    mirrorLegs: hint?.upSlope === true,
+    extendShortLeg: hint?.upSlope === true,
   });
 
   let placed = 0;

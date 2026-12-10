@@ -419,7 +419,7 @@ test('keeps the detail group key and label', () => {
       detailKey: 'detail4',
       detailLabel: 'Detail 4',
       stretch: true,
-      mirrorLegs: true,
+      extendShortLeg: true,
       origin: [0.03, -0.01, 0.041],
       axisX: [0, 1, 0],
       axisY: [0, 0, 1],
@@ -438,7 +438,7 @@ test('keeps the detail group key and label', () => {
   const row = payload.rows[0];
   assert.equal(row.detailKey, 'detail4');
   assert.equal(row.detailLabel, 'Detail 4');
-  assert.equal(row.mirrorLegs, true);
+  assert.equal(row.extendShortLeg, true);
 });
 
 test('rejects a blende row without the board height', () => {
