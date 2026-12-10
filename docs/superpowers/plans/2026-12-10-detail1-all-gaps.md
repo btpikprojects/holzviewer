@@ -94,3 +94,20 @@
       labelled `Detail 1`, length, count; no per-row names.
 - [x] Raise the facade row limit to 500 for auto-placed details.
 - [x] E2E covers auto frames + spans + grouped panel + no duplicates.
+
+### Task 7: Wandtrapezblech auto placement and detail selection
+
+**Files:**
+- Modify: `src/app/90-facade-rows.js`
+- Modify: `src/app/91-facade-mode.js`
+- Modify: `src/app/99-render-loop.js`
+- Modify: `src/ui/i18n.js`
+- Modify: `tests/facade.spec.js`
+
+- [x] Selecting a Detail 1 in 3D expands its detail type and length group in
+      the facade panel and scrolls to the selected row.
+- [x] Add an `Авто` button to the Wandtrapezblech card.
+- [x] Auto finds camera-facing wall spans, merges them by plane and places a
+      full-height row on each; duplicate guard prevents repeats.
+- [x] E2E covers one wall fixture and a repeated auto pass.
+- [x] Verify the real `Obertraubling.obj`: 39 wall rows from 420 wall targets.

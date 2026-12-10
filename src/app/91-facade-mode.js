@@ -62,7 +62,12 @@ function selectFacadeSheet(sheet) {
     : null;
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
-  if (Number.isInteger(sheet.rowIndex)) state.facadeExpandedRows.add(sheet.rowIndex);
+  if (sheet.row?.params?.detail === true) {
+    state.facadeCollapsedTypes.delete(FACADE_DETAIL_TYPE_KEY);
+    state.facadeExpandedRows.add(facadeDetailExpandKey(sheet.row));
+  } else if (Number.isInteger(sheet.rowIndex)) {
+    state.facadeExpandedRows.add(sheet.rowIndex);
+  }
   clearSelection();
   buildFacadeSheetOutline(sheet);
   renderFacadeSheetPanel(false);
@@ -4570,6 +4575,196 @@ async function autoPlaceDetail1(element = state.facadeElement) {
   }
 }
 
+function facadeWallAutoSpans() {
+  const up = new THREE.Vector3(0, 1, 0);
+  const planes = [];
+
+  for (const element of state.facadeWallTargets || []) {
+    if (!element.object) continue;
+    const box = new THREE.Box3().setFromObject(element.object);
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    if (size.y < 1.2) continue;
+    if (Math.max(size.x, size.z) < 1.0) continue;
+
+    const widthAlongX = size.x >= size.z;
+    const normalAxis = widthAlongX ? 'z' : 'x';
+    const center = box.getCenter(new THREE.Vector3());
+    // Auto-clad the side the user is looking at. The other side can be added
+    // after rotating the view and running auto again.
+    const sign = camera.position[normalAxis] - center[normalAxis] < 0 ? -1 : 1;
+    const normal = new THREE.Vector3();
+    normal[normalAxis] = sign;
+    const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
+    if (widthAxis.lengthSq() < 1e-8) continue;
+
+    const width = facadeBoxProjection(box, widthAxis);
+    const front = facadeBoxProjection(box, normal);
+    const planeCoord = front.max;
+    const key = `${normalAxis}:${sign}`;
+    let plane = planes.find((candidate) => (
+      candidate.key === key
+      && Math.abs(candidate.planeCoord - planeCoord) <= 0.15
+    ));
+    if (!plane) {
+      plane = {
+        key, normal, widthAxis, planeCoord, intervals: [],
+      };
+      planes.push(plane);
+    }
+    plane.intervals.push({ min: width.min, max: width.max });
+  }
+
+  const spans = [];
+  for (const plane of planes) {
+    plane.intervals.sort((a, b) => a.min - b.min);
+    let current = null;
+    const push = () => {
+      if (current && current.max - current.min >= 0.2) {
+        spans.push({ ...plane, start: current.min, end: current.max });
+      }
+      current = null;
+    };
+    for (const interval of plane.intervals) {
+      if (!current) {
+        current = { ...interval };
+        continue;
+      }
+      if (interval.min <= current.max + 0.05) {
+        current.max = Math.max(current.max, interval.max);
+      } else {
+        push();
+        current = { ...interval };
+      }
+    }
+    push();
+  }
+  return spans;
+}
+
+function facadeWallRowExists(elementId, span) {
+  for (const row of state.facadeRows) {
+    const params = row.params;
+    if (!params || params.elementId !== elementId || params.kind) continue;
+    const normal = new THREE.Vector3().fromArray(params.axisZ || []);
+    if (normal.dot(span.normal) < 0.99) continue;
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    const plane = span.planeCoord + FACADE_WALL_STANDOFF;
+    if (Math.abs(origin.dot(span.normal) - plane) > 0.05) continue;
+    const axisX = new THREE.Vector3().fromArray(params.axisX || []);
+    const length = Number.isFinite(Number(params.length)) ? Number(params.length) : 0;
+    const a = origin.dot(span.widthAxis);
+    const b = origin.clone().addScaledVector(axisX, length).dot(span.widthAxis);
+    const min = Math.min(a, b);
+    const max = Math.max(a, b);
+    const overlap = Math.min(span.end, max) - Math.max(span.start, min);
+    if (overlap > (span.end - span.start) * 0.5) return true;
+  }
+  return false;
+}
+
+async function autoPlaceWallSheets(element = state.facadeElement) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+  if (!element) return;
+
+  try {
+    await ensureFacadeElement(element);
+  } catch (error) {
+    console.error('Wall sheet geometry failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  prepareFacadeTargets();
+
+  const spans = facadeWallAutoSpans();
+  const info = state.facadeGeometries?.[element.id] || null;
+  const width = info?.base?.width || element.width || 1.0839;
+  const effectiveWidth = element.effectiveWidth || 1.035;
+  const height = info?.base?.height || element.height || 1;
+  const color = element.color || state.facadeColor;
+  const paramsList = [];
+
+  for (const span of spans) {
+    if (facadeWallRowExists(element.id, span)) continue;
+    const axisZ = span.normal.clone();
+    const axisY = new THREE.Vector3(0, 1, 0).addScaledVector(axisZ, -axisZ.y);
+    if (axisY.lengthSq() < 1e-6) axisY.set(0, 1, 0);
+    axisY.normalize();
+    const axisX = span.widthAxis.clone();
+    const startPoint = new THREE.Vector3()
+      .addScaledVector(span.normal, span.planeCoord)
+      .addScaledVector(axisX, span.start);
+    startPoint.y = 0;
+    const length = span.end - span.start;
+    const bottomProfile = buildFacadeBottomProfile(
+      startPoint,
+      axisX,
+      length,
+      state.facadeOffset,
+    );
+    const bottomY = bottomProfile?.length
+      ? Math.min(...bottomProfile.map((point) => point.y))
+      : state.groundY + state.facadeOffset;
+    const origin = new THREE.Vector3(startPoint.x, bottomY, startPoint.z)
+      .addScaledVector(axisZ, FACADE_WALL_STANDOFF);
+    const count = Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
+    const params = {
+      elementId: element.id,
+      origin: origin.toArray(),
+      axisX: axisX.toArray(),
+      axisY: axisY.toArray(),
+      axisZ: axisZ.toArray(),
+      bottomY,
+      offset: state.facadeOffset,
+      color,
+      width,
+      height,
+      effectiveWidth,
+      count,
+      length,
+    };
+    if (bottomProfile?.length) params.bottomProfile = bottomProfile;
+    paramsList.push(params);
+  }
+
+  if (!paramsList.length) {
+    const existing = state.facadeRows.some(
+      (row) => row.params?.elementId === element.id && !row.params?.kind,
+    );
+    toast(
+      existing ? t('facadeWallAutoAlready') : t('facadeWallAutoNothing'),
+      'info',
+      3200,
+    );
+    return;
+  }
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    for (const params of paramsList) {
+      const group = buildFacadeRow(params);
+      if (!group) continue;
+      placed += 1;
+      state.facadeRows.push({ group, params });
+    }
+    if (placed > 0) {
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    setFacadeOpen(false);
+    toast(t('facadeWallAutoPlaced', { n: placed }), 'info', 3500);
+  } else {
+    toast(t('facadeWallAutoNothing'), 'warn', 3200);
+  }
+}
+
 function createFacadeBlendeRow(startHit, endHit) {
   if (!startHit?.point || !endHit?.point) return;
 
@@ -5027,16 +5222,19 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' || element.placement == null) {
+      const detailAuto = element.placement === 'detail';
+      const title = detailAuto ? t('facadeDetailAutoTitle') : t('facadeWallAutoTitle');
       const auto = document.createElement('button');
       auto.type = 'button';
       auto.className = 'facade-auto-btn';
       auto.textContent = t('facadeDetailAutoButton');
-      auto.title = t('facadeDetailAutoTitle');
-      auto.setAttribute('aria-label', `${t('facadeDetailAutoTitle')}: ${element.name}`);
+      auto.title = title;
+      auto.setAttribute('aria-label', `${title}: ${element.name}`);
       auto.addEventListener('click', (event) => {
         event.stopPropagation();
-        void autoPlaceDetail1(element);
+        if (detailAuto) void autoPlaceDetail1(element);
+        else void autoPlaceWallSheets(element);
       });
       auto.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();

@@ -2877,6 +2877,24 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   expect(groups[0].items).toHaveLength(2);
   expect(groups[0].items.every((item) => item.includes('0,275'))).toBe(true);
 
+  // Selecting a Detail 1 in 3D must expand its length group and reveal it.
+  const selected = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const sheet = d.state.facadeSheets.find((item) => item.row?.params?.detail === true);
+    d.selectFacadeSheet(sheet);
+    const node = globalThis.document.querySelector('.facade-sheet-item.is-selected');
+    const group = node?.closest('.facade-elements-group');
+    const type = node?.closest('.facade-type-group');
+    return {
+      found: Boolean(node),
+      groupCollapsed: group?.classList.contains('collapsed') ?? null,
+      typeCollapsed: type?.classList.contains('collapsed') ?? null,
+    };
+  });
+  expect(selected.found).toBe(true);
+  expect(selected.groupCollapsed).toBe(false);
+  expect(selected.typeCollapsed).toBe(false);
+
   // A second auto pass must not duplicate anything.
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1000);
@@ -2885,6 +2903,63 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   await page.waitForTimeout(1000);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length))
     .toBe(9);
+});
+
+test('Wandtrapezblech auto places a row on every wall', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  const card = page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' });
+  await card.locator('.facade-auto-btn').click();
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
+    { timeout: 15000 },
+  ).toBe(1);
+
+  const row = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const item = d.state.facadeRows[0];
+    const params = item.params;
+    const sheets = item.group.children.filter(
+      (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
+    );
+    return {
+      elementId: params.elementId,
+      length: params.length,
+      axisZ: params.axisZ,
+      origin: params.origin,
+      bottomY: params.bottomY,
+      sheets: sheets.length,
+    };
+  });
+  expect(row.elementId).toBe('wandtrapezblech');
+  expect(row.length).toBeCloseTo(10, 1);
+  expect(Math.abs(row.axisZ[2])).toBeGreaterThan(0.9);
+  expect(Math.abs(row.origin[2])).toBeGreaterThan(0.001);
+  expect(row.bottomY).toBeGreaterThan(0);
+  expect(row.sheets).toBeGreaterThan(5);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1000);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' })
+    .locator('.facade-auto-btn').click();
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length))
+    .toBe(1);
 });
 
 async function placeDetailRunForOpenBoards(page, fixture) {

@@ -2152,6 +2152,11 @@ function facadeDetailLengthLabel(length) {
   return formatFacadeSheetLength(length).replace(/^L = /, '');
 }
 
+function facadeDetailExpandKey(row) {
+  const length = Number(row?.params?.length) || 0;
+  return `detail:${Math.round(length * 1000)}`;
+}
+
 function renderFacadeDetailGroups(host, entries) {
   const groups = new Map();
   for (const entry of entries) {
@@ -2161,10 +2166,10 @@ function renderFacadeDetailGroups(host, entries) {
     groups.get(key).entries.push(entry);
   }
 
-  const ordered = [...groups.entries()].sort((a, b) => a[1].length - b[1].length);
-  for (const [key, groupData] of ordered) {
+  const ordered = [...groups.values()].sort((a, b) => a.length - b.length);
+  for (const groupData of ordered) {
     const { length, entries: groupEntries } = groupData;
-    const expandKey = `detail:${key}`;
+    const expandKey = facadeDetailExpandKey(groupEntries[0].row);
     const expanded = state.facadeExpandedRows.has(expandKey);
     const label = facadeDetailLengthLabel(length);
     const pieceCount = groupEntries
