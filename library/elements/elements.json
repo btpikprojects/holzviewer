@@ -117,6 +117,18 @@
       "color": "#383e42",
       "placement": "detail",
       "detailMode": "span"
+    },
+    {
+      "id": "detail1-run",
+      "name": "Detail 1 — Все промежутки",
+      "obj": "library/elements/detail1.obj",
+      "width": 1,
+      "height": 0.071,
+      "effectiveWidth": 1,
+      "overlap": 0,
+      "color": "#383e42",
+      "placement": "detail",
+      "detailMode": "span-all"
     }
   ]
 }

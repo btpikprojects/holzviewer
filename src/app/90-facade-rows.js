@@ -1685,6 +1685,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeDetailRunMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeDetailRunHintSecond')
+      : t('facadeDetailRunHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeDetailRunMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeUnderMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeUnderHintSecond')
