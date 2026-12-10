@@ -2109,7 +2109,7 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
   await expect(card).toHaveCount(1);
-  await expect(card.locator('.facade-auto-btn')).toHaveCount(0);
+  await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
   await card.click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeDetail4Mode === true,
@@ -2325,6 +2325,76 @@ test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
   await page.mouse.click(screen.x, screen.y);
   await page.waitForTimeout(700);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+});
+
+test('Detail 4 auto places on every 60x40 post', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+
+  const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
+  await expect(card).toHaveCount(1);
+  const auto = card.locator('.facade-auto-btn');
+  await expect(auto).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 1.5, 5);
+    d.controls.target.set(0, 1.5, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+  });
+  await auto.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRows.length === 2,
+    null,
+    { timeout: 30000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return d.state.facadeRows.map((row) => ({
+      elementId: row.params.elementId,
+      axisY: row.params.axisY,
+      axisZ: row.params.axisZ,
+      length: row.params.length,
+    }));
+  });
+  expect(result).toHaveLength(2);
+  for (const row of result) {
+    expect(row.elementId).toBe('detail4');
+    expect(row.length).toBeCloseTo(3.01, 2);
+  }
+  const normals = result.map((row) => Math.round(row.axisZ[0])).sort();
+  expect(normals).toEqual([-1, 1]);
+  expect(result[0].axisY[2]).toBeCloseTo(1, 3);
+  expect(result[1].axisY[2]).toBeCloseTo(1, 3);
+
+  // A second auto run must not duplicate the two posts.
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(800);
+  const autoAgain = page.locator('.facade-card')
+    .filter({ hasText: 'Detail 4' })
+    .locator('.facade-auto-btn');
+  await autoAgain.click();
+  await page.waitForTimeout(1200);
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
+  ).toBe(2);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {

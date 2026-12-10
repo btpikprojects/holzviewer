@@ -4110,34 +4110,35 @@ function facadeDetail4Exists(box, normal) {
   return false;
 }
 
-function createFacadeDetail4Row(hit) {
+function createFacadeDetail4Row(hit, options = {}) {
+  const { record = true, silent = false, color = null, refresh = true } = options;
   const box = hit?.boardBox?.clone?.();
-  if (!box || box.isEmpty()) return;
+  if (!box || box.isEmpty()) return 0;
   const size = box.getSize(new THREE.Vector3());
   if (size.y < 1.0) {
-    toast(t('facadeDetail4NoHit'), 'info', 2400);
-    return;
+    if (!silent) toast(t('facadeDetail4NoHit'), 'info', 2400);
+    return 0;
   }
   if (Math.abs(hit.normal?.y || 0) > 0.55) {
-    toast(t('facadeDetail4BadSide'), 'info', 2600);
-    return;
+    if (!silent) toast(t('facadeDetail4BadSide'), 'info', 2600);
+    return 0;
   }
 
   const normal = hit.normal?.clone();
-  if (!normal) return;
+  if (!normal) return 0;
   normal.y = 0;
-  if (normal.lengthSq() < 1e-8) return;
+  if (normal.lengthSq() < 1e-8) return 0;
   normal.normalize();
   if (facadeDetail4Exists(box, normal)) {
-    toast(t('facadeDetail4Already'), 'info', 2600);
-    return;
+    if (!silent) toast(t('facadeDetail4Already'), 'info', 2600);
+    return 0;
   }
 
   const up = new THREE.Vector3(0, 1, 0);
   const down = new THREE.Vector3(0, -1, 0);
   const center = box.getCenter(new THREE.Vector3());
   const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
-  if (widthAxis.lengthSq() < 1e-8) return;
+  if (widthAxis.lengthSq() < 1e-8) return 0;
   // The cover is asymmetric. Point its long overhang away from the inside of
   // the building so the two garage edges get mirrored runs instead of one
   // correct and one flipped. Ignore tiny projections from the model center or
@@ -4173,9 +4174,13 @@ function createFacadeDetail4Row(hit) {
   // legs wrap the post. Its mesh origin is at the open end, so sink the whole
   // profile into the post until the 1 mm web is flush with the wood. The
   // remaining 1 mm keeps the outer face just proud, so it stays visible.
-  // The 10 mm side shift aligns the short leg with the 40 mm face edge.
+  // The side shift aligns the short leg with the face edge: 10 mm on a 40 mm
+  // face, and the matching half-overhang on 48 mm and 60 mm faces.
   const woodOffset = 0.030;
-  const sideOffset = 0.010;
+  const faceWidth = widthRange.max - widthRange.min;
+  const sideOffset = Math.abs(faceWidth - 0.04) <= 0.012
+    ? 0.010
+    : Math.max(0, (profileWidth - faceWidth) / 2);
   const origin = center.clone();
   origin.addScaledVector(
     widthAxis,
@@ -4198,30 +4203,34 @@ function createFacadeDetail4Row(hit) {
     axisY: widthAxis,
     axisZ: normal,
     length: size.y + 0.01,
-    color: state.facadeElement?.color || state.facadeColor,
+    color: color || state.facadeElement?.color || state.facadeColor,
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
   });
 
   let placed = 0;
-  recordHistoryAction(t('historyFacade'), () => {
+  const place = () => {
     const group = buildFacadeCap(params);
-    if (group) {
-      placed = group.children.length;
-      state.facadeRows.push({ group, params });
-      state.facadeBaseHandleRow = null;
-      state.facadeBlendeHandleRow = null;
-      refreshFacadeSheets(true);
-    }
-  });
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeBaseHandleRow = null;
+    state.facadeBlendeHandleRow = null;
+    if (refresh) refreshFacadeSheets(true);
+  };
+  if (record) recordHistoryAction(t('historyFacade'), place);
+  else place();
 
-  if (placed > 0) {
-    toast(t('facadeDetail4Placed', { n: placed }), 'info', 2800);
-  } else {
-    toast(t('facadeBadRow'), 'warn', 2600);
+  if (!silent) {
+    if (placed > 0) {
+      toast(t('facadeDetail4Placed', { n: placed }), 'info', 2800);
+    } else {
+      toast(t('facadeBadRow'), 'warn', 2600);
+    }
   }
   resetFacadeRoofPlacement();
+  return placed;
 }
 
 function facadeDetailSpanPlacement(
@@ -4738,6 +4747,108 @@ async function autoPlaceDetail1(element = state.facadeElement) {
   }
 }
 
+async function autoPlaceDetail4(element = state.facadeElement) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  let target = element?.id === 'detail4' ? element : null;
+  if (!target) {
+    await loadFacadeElements();
+    target = (state.facadeElements || []).find((item) => item.id === 'detail4') || null;
+  }
+  if (!target) {
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  try {
+    await ensureFacadeElement(target);
+  } catch (error) {
+    console.error('Detail 4 geometry failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+
+  prepareFacadeTargets();
+  const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
+  const color = target.color || state.facadeColor;
+  const hits = [];
+
+  for (const post of state.facadeDetail4Targets || []) {
+    const object = post.object;
+    if (!object || !isEffectivelyVisible(object)) continue;
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    if (size.y < 1.0) continue;
+
+    const small = Math.min(size.x, size.z);
+    const large = Math.max(size.x, size.z);
+    const is60x40 = Math.abs(small - 0.04) <= 0.006
+      && Math.abs(large - 0.06) <= 0.008;
+    const is68x48 = Math.abs(small - 0.048) <= 0.006
+      && Math.abs(large - 0.068) <= 0.008;
+    if (!is60x40 && !is68x48) continue;
+
+    const center = box.getCenter(new THREE.Vector3());
+    const outward = center.clone().sub(modelCenter);
+    outward.y = 0;
+    const longOnX = size.x >= size.z;
+    // Detail 4 covers a 40 mm face, so its normal runs along the 60 mm axis.
+    const normal = longOnX
+      ? new THREE.Vector3(1, 0, 0)
+      : new THREE.Vector3(0, 0, 1);
+    let lateral = longOnX ? outward.x : outward.z;
+    if (Math.abs(lateral) < 0.05) {
+      const toCamera = camera.position.clone().sub(center);
+      lateral = longOnX ? toCamera.x : toCamera.z;
+    }
+    if (lateral < 0) normal.negate();
+    if (facadeDetail4Exists(box, normal)) continue;
+
+    hits.push({
+      point: center,
+      normal,
+      element: post,
+      kind: 'surface',
+      boardBox: box.clone(),
+    });
+  }
+
+  if (!hits.length) {
+    const existing = state.facadeRows
+      .some((row) => row.params?.elementId === 'detail4');
+    toast(
+      existing ? t('facadeDetail4AutoAlready') : t('facadeDetail4AutoNothing'),
+      'info',
+      3200,
+    );
+    return;
+  }
+
+  let rows = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    for (const hit of hits) {
+      const placed = createFacadeDetail4Row(hit, {
+        record: false,
+        silent: true,
+        refresh: false,
+        color,
+      });
+      if (placed > 0) rows += 1;
+    }
+    if (rows > 0) refreshFacadeSheets(true);
+  });
+
+  if (rows > 0) {
+    setFacadeOpen(false);
+    toast(t('facadeDetail4AutoPlaced', { n: rows }), 'info', 3500);
+  } else {
+    toast(t('facadeDetail4AutoAlready'), 'info', 3200);
+  }
+}
+
 function createFacadeBlendeRow(startHit, endHit) {
   if (!startHit?.point || !endHit?.point) return;
 
@@ -5197,16 +5308,20 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail' && element.detailMode !== 'side4') {
+    if (element.placement === 'detail') {
+      const isSide4 = element.detailMode === 'side4';
+      const autoTitle = isSide4
+        ? t('facadeDetail4AutoTitle')
+        : t('facadeDetailAutoTitle');
       const auto = document.createElement('button');
       auto.type = 'button';
       auto.className = 'facade-auto-btn';
       auto.textContent = t('facadeDetailAutoButton');
-      auto.title = t('facadeDetailAutoTitle');
-      auto.setAttribute('aria-label', `${t('facadeDetailAutoTitle')}: ${element.name}`);
+      auto.title = autoTitle;
+      auto.setAttribute('aria-label', `${autoTitle}: ${element.name}`);
       auto.addEventListener('click', (event) => {
         event.stopPropagation();
-        void autoPlaceDetail1(element);
+        void (isSide4 ? autoPlaceDetail4(element) : autoPlaceDetail1(element));
       });
       auto.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
