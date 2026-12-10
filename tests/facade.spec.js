@@ -2407,6 +2407,23 @@ test('Detail 4 auto places on every 60x40 post', async ({ page }) => {
   await expect.poll(
     () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
   ).toBe(2);
+
+  // Old sessions can contain hundreds of duplicated Detail 4 rows. Saving
+  // must keep one row per post instead of failing the 500-row limit.
+  const saved = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const first = d.state.facadeRows.find((row) => row.params?.elementId === 'detail4');
+    for (let index = 0; index < 600; index += 1) {
+      d.state.facadeRows.push({ group: first.group, params: first.params });
+    }
+    const payload = d.createFacadeSnapshot();
+    return {
+      detail: payload.rows.filter((row) => row.elementId === 'detail4').length,
+      total: payload.rows.length,
+    };
+  });
+  expect(saved.detail).toBe(2);
+  expect(saved.total).toBeLessThan(500);
 });
 
 test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => {

@@ -1,6 +1,8 @@
 export const FACADE_SCHEMA = 1;
-export const MAX_FACADE_ROWS = 500;
-export const MAX_FACADE_BYTES = 300_000;
+// The row count is intentionally unbounded: large roofs legitimately need
+// thousands of rows. The byte guard only protects the library from a runaway
+// payload; it is far above any real facade project.
+export const MAX_FACADE_BYTES = 50 * 1024 * 1024;
 
 const DEFAULT_COLOR = '#c7d0da';
 const DEFAULT_OFFSET = 0.07;
@@ -52,13 +54,6 @@ export function normalizeFacadePayload(value) {
   if (!value.rows.length) {
     throw new FacadePayloadError('FACADE_EMPTY', 'A facade project needs at least one row.');
   }
-  if (value.rows.length > MAX_FACADE_ROWS) {
-    throw new FacadePayloadError(
-      'FACADE_TOO_MANY_ROWS',
-      `A facade project can have at most ${MAX_FACADE_ROWS} rows.`,
-    );
-  }
-
   const payload = {
     schema: FACADE_SCHEMA,
     color: normalizeColor(value.color),

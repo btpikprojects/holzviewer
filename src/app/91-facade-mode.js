@@ -1900,10 +1900,63 @@ function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   refreshFacadeSheets(openPanel && state.facadeRows.length > 0);
 }
 
+function facadeSaveRows() {
+  const postAreas = [];
+  for (const element of state.elements || []) {
+    const object = element.object;
+    if (!object) continue;
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    if (size.y < 1.0) continue;
+    const small = Math.min(size.x, size.z);
+    const large = Math.max(size.x, size.z);
+    const is60x40 = Math.abs(small - 0.04) <= 0.006
+      && Math.abs(large - 0.06) <= 0.008;
+    const is68x48 = Math.abs(small - 0.048) <= 0.006
+      && Math.abs(large - 0.068) <= 0.008;
+    if (!is60x40 && !is68x48) continue;
+    postAreas.push(box.clone().expandByScalar(0.25));
+  }
+  if (!postAreas.length) return state.facadeRows.map((row) => row.params);
+
+  const entries = state.facadeRows.map((row, index) => ({ row, index }));
+  const keep = new Set();
+  const seen = new Set();
+  const rowBoxes = new WeakMap();
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const { row, index } = entries[i];
+    if (row.params?.elementId !== 'detail4') {
+      keep.add(index);
+      continue;
+    }
+    let box = rowBoxes.get(row.group);
+    if (!box) {
+      box = new THREE.Box3().setFromObject(row.group);
+      rowBoxes.set(row.group, box);
+    }
+    const area = postAreas.findIndex((post) => post.intersectsBox(box));
+    if (area < 0) {
+      keep.add(index);
+      continue;
+    }
+    const axisZ = row.params?.axisZ || [];
+    const facing = axisZ.map((value) => Math.round(Number(value) * 10)).join(',');
+    const key = `${area}:${facing}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    keep.add(index);
+  }
+  return entries
+    .filter(({ index }) => keep.has(index))
+    .sort((a, b) => a.index - b.index)
+    .map(({ row }) => row.params);
+}
+
 function createFacadeSnapshot() {
   if (!state.facadeRows.length) return null;
   return createFacadePayload({
-    rows: state.facadeRows.map((row) => row.params),
+    rows: facadeSaveRows(),
     color: state.facadeColor,
     offset: state.facadeOffset,
   });
@@ -4911,11 +4964,24 @@ async function autoPlaceDetail4(element = state.facadeElement) {
   recordHistoryAction(t('historyFacade'), () => {
     // Auto is a full recompute: drop existing Detail 4 rows on the chosen
     // faces so rows saved by an older build get the corrected orientation too.
+    // Match by bounds as well: duplicates from older builds can sit at another
+    // offset, and they must not accumulate past the save limit. Rows on the
+    // opposite post face are preserved.
     for (let index = state.facadeRows.length - 1; index >= 0; index -= 1) {
       const row = state.facadeRows[index];
-      if (!hits.some((hit) => facadeDetail4RowMatches(
+      const matches = hits.some((hit) => facadeDetail4RowMatches(
         row, hit.boardBox, hit.normal,
-      ))) continue;
+      ));
+      let overlaps = false;
+      if (!matches) {
+        const rowBox = new THREE.Box3().setFromObject(row.group);
+        const axisZ = new THREE.Vector3().fromArray(row.params?.axisZ || []);
+        overlaps = !rowBox.isEmpty() && hits.some((hit) => (
+          axisZ.dot(hit.normal) > 0.5
+          && hit.boardBox.clone().expandByScalar(0.25).intersectsBox(rowBox)
+        ));
+      }
+      if (!matches && !overlaps) continue;
       state.facadeRows.splice(index, 1);
       facadeGroup.remove(row.group);
       disposeFacadeRowGroup(row.group);

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MAX_FACADE_ROWS,
   createFacadePayload,
   normalizeFacadePayload,
 } from '../../src/library/facade-payload.js';
@@ -88,12 +87,14 @@ test('rejects an empty facade', () => {
   );
 });
 
-test('rejects too many rows', () => {
-  const rows = Array.from({ length: MAX_FACADE_ROWS + 1 }, () => clone(wall));
-  assert.throws(
-    () => normalizeFacadePayload({ schema: 1, rows }),
-    (error) => error.code === 'FACADE_TOO_MANY_ROWS',
-  );
+test('accepts far more than 500 rows', () => {
+  const rows = Array.from({ length: 1200 }, (_, index) => {
+    const row = clone(wall);
+    row.elementId = `wall-${index}`;
+    return row;
+  });
+  const payload = normalizeFacadePayload({ schema: 1, rows });
+  assert.equal(payload.rows.length, 1200);
 });
 
 test('rejects non-finite coordinates', () => {
@@ -147,16 +148,14 @@ test('rejects a roof row without required roof fields', () => {
   }
 });
 
-test('rejects a payload above the byte limit', () => {
-  const rows = Array.from({ length: MAX_FACADE_ROWS }, (_, index) => {
+test('accepts a multi-megabyte facade payload', () => {
+  const rows = Array.from({ length: 1200 }, (_, index) => {
     const row = clone(wall);
     row.elementId = `${index}-${'x'.repeat(2000)}`;
     return row;
   });
-  assert.throws(
-    () => normalizeFacadePayload({ schema: 1, rows }),
-    (error) => error.code === 'FACADE_TOO_LARGE',
-  );
+  const payload = normalizeFacadePayload({ schema: 1, rows });
+  assert.equal(payload.rows.length, 1200);
 });
 
 test('rejects an unsupported schema', () => {
