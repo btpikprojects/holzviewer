@@ -84,6 +84,7 @@ export const state = {
   facadeDetailSpanMode: false,
   facadeDetailRunMode: false,
   facadeDetail4Mode: false,
+  facadeTorblechMode: false,
   facadeBaseDrag: null,
   facadeBaseHandleRow: null,
   facadeBaseAdjust: null,

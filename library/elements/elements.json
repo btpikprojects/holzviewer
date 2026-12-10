@@ -156,6 +156,18 @@
       "color": "#383e42",
       "placement": "detail",
       "detailMode": "side4"
+    },
+    {
+      "id": "torblechkappe",
+      "name": "Torblechkappe",
+      "obj": "library/elements/torblechkappe.obj",
+      "width": 0.55,
+      "height": 0.38,
+      "effectiveWidth": 0.55,
+      "overlap": 0,
+      "color": "#383e42",
+      "placement": "detail",
+      "detailMode": "torblechkappe"
     }
   ]
 }

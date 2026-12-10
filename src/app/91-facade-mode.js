@@ -2245,10 +2245,12 @@ async function enterFacadeMode() {
   state.facadeDetailFrameMode = facadeDetailPlacement
     && facadeDetailMode !== 'span'
     && facadeDetailMode !== 'span-all'
-    && facadeDetailMode !== 'side4';
+    && facadeDetailMode !== 'side4'
+    && facadeDetailMode !== 'torblechkappe';
   state.facadeDetailSpanMode = facadeDetailPlacement && facadeDetailMode === 'span';
   state.facadeDetailRunMode = facadeDetailPlacement && facadeDetailMode === 'span-all';
   state.facadeDetail4Mode = facadeDetailPlacement && facadeDetailMode === 'side4';
+  state.facadeTorblechMode = facadeDetailPlacement && facadeDetailMode === 'torblechkappe';
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2288,6 +2290,7 @@ function exitFacadeMode() {
   state.facadeDetailSpanMode = false;
   state.facadeDetailRunMode = false;
   state.facadeDetail4Mode = false;
+  state.facadeTorblechMode = false;
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2357,6 +2360,16 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       return;
     }
     createFacadeDetail4Row(hit);
+    return;
+  }
+
+  if (state.facadeTorblechMode) {
+    const hit = pickFacadeDetailFramePoint(clientX, clientY);
+    if (!hit) {
+      toast(t('facadeTorblechNoHit'), 'info', 2400);
+      return;
+    }
+    createFacadeTorblechRow(hit);
     return;
   }
 
@@ -4365,6 +4378,93 @@ function createFacadeDetail4Row(hit, options = {}) {
   return placed;
 }
 
+function createFacadeTorblechRow(hit) {
+  const box = hit?.boardBox?.clone?.();
+  if (!box || box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y < 0.3) {
+    toast(t('facadeTorblechNoHit'), 'info', 2400);
+    return;
+  }
+
+  const normal = hit.normal?.clone();
+  if (!normal) return;
+  normal.y = 0;
+  if (normal.lengthSq() < 1e-8) return;
+  normal.normalize();
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
+  if (widthAxis.lengthSq() < 1e-8) return;
+  const widthRange = facadeBoxProjection(box, widthAxis);
+  const frontRange = facadeBoxProjection(box, normal);
+  const width = widthRange.max - widthRange.min;
+  if (!(width >= 0.1)) {
+    toast(t('facadeTorblechNoHit'), 'info', 2400);
+    return;
+  }
+
+  const element = state.facadeElement || {};
+  const id = element.id || 'torblechkappe';
+  const base = state.facadeGeometries?.[id]?.base;
+  const panelWidth = base?.width || element.width || 0.55;
+  const panelHeight = base?.height || element.height || 0.38;
+  const height = element.height || panelHeight;
+  const concreteY = findFacadeConcreteY(hit.point || box.getCenter(new THREE.Vector3()));
+  const bottomY = concreteY + 0.001;
+  const center = box.getCenter(new THREE.Vector3());
+  const axisX = widthAxis.clone().negate();
+  const axisY = up.clone();
+  const axisZ = normal.clone().negate();
+  const origin = center.clone();
+  // The board width defines the cap width; the local X axis runs from the
+  // right board edge to the left one, so the cap is centered exactly.
+  origin.addScaledVector(widthAxis, widthRange.max - center.dot(widthAxis));
+  // The board's rear face is the cap's front face; the 12 mm return points
+  // further behind the board.
+  origin.addScaledVector(normal, (frontRange.min - 0.001) - center.dot(normal));
+  origin.y = bottomY;
+
+  const params = {
+    kind: 'blende',
+    elementId: id,
+    origin: origin.toArray(),
+    axisX: axisX.toArray(),
+    axisY: axisY.toArray(),
+    axisZ: axisZ.toArray(),
+    width: panelWidth,
+    height: panelHeight,
+    rowHeight: height,
+    effectiveWidth: panelWidth,
+    count: 1,
+    length: width,
+    bottomY,
+    offset: 0,
+    color: element.color || state.facadeColor,
+    strip: true,
+    cap: true,
+    stretch: true,
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeBaseHandleRow = null;
+    state.facadeBlendeHandleRow = null;
+    refreshFacadeSheets(true);
+  });
+
+  if (placed > 0) {
+    toast(t('facadeTorblechPlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
 function facadeDetailSpanPlacement(
   verticalBox,
   frontNormal,
@@ -5505,7 +5605,7 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' && element.detailMode !== 'torblechkappe') {
       const isSide4 = element.detailMode === 'side4';
       const autoTitle = isSide4
         ? t('facadeDetail4AutoTitle')
@@ -5616,6 +5716,7 @@ function selectFacadeElement(element) {
     state.facadeDetailSpanMode = false;
     state.facadeDetailRunMode = false;
     state.facadeDetail4Mode = false;
+    state.facadeTorblechMode = false;
     void enterFacadeMode();
     return;
   }
