@@ -81,10 +81,12 @@ function isFacadeBlendeTarget(element) {
   const bbox = new THREE.Box3().setFromObject(object);
   if (bbox.isEmpty()) return false;
   const size = bbox.getSize(new THREE.Vector3());
-  if (size.y < 0.3 || size.y > 0.65) return false;
+  if (size.y < 0.08 || size.y > 0.8) return false;
 
   // A Blende 440x120 is a long, shallow board. The short horizontal side is
-  // its depth; the long side is the face the sheets are mounted on.
+  // its depth; the long side is the face the sheets are mounted on. The lower
+  // height bound also accepts 120 mm boards, which some models use above the
+  // vertical boards.
   const horizontal = [size.x, size.z].sort((a, b) => a - b);
   return horizontal[0] <= 0.25 && horizontal[1] >= 1;
 }

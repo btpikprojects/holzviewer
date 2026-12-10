@@ -378,6 +378,36 @@ test('creates a Detail 1 frame row payload', () => {
   assert.equal(row.strip, true);
 });
 
+test('keeps the stretch flag on a Detail 1 span row', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'blende',
+      elementId: 'detail1-span',
+      strip: true,
+      cap: true,
+      detail: true,
+      stretch: true,
+      origin: [4.35, 3, 0.031],
+      axisX: [-1, 0, 0],
+      axisY: [0, 0, -1],
+      axisZ: [0, -1, 0],
+      width: 1,
+      height: 0.071,
+      rowHeight: 0.071,
+      effectiveWidth: 1,
+      count: 1,
+      length: 2.9,
+      bottomY: 3,
+      color: '#383e42',
+      offset: 0,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.elementId, 'detail1-span');
+  assert.equal(row.stretch, true);
+  assert.equal(row.count, 1);
+});
+
 test('rejects a blende row without the board height', () => {
   const row = {
     kind: 'blende',

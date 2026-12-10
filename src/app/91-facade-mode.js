@@ -955,10 +955,14 @@ function buildFacadeCap(params) {
   const effectiveWidth = Number(params.effectiveWidth) || panelWidth;
   if (rowLength < 0.05 || rowHeight < 0.001) return null;
 
-  const count = Math.max(1, Math.min(200, Number.isInteger(params.count)
-    ? params.count
-    : Math.ceil((rowLength - panelWidth) / Math.max(effectiveWidth, 1e-6)) + 1));
+  const stretched = params.stretch === true;
+  const count = stretched
+    ? 1
+    : Math.max(1, Math.min(200, Number.isInteger(params.count)
+      ? params.count
+      : Math.ceil((rowLength - panelWidth) / Math.max(effectiveWidth, 1e-6)) + 1));
   const yScale = rowHeight / Math.max(panelHeight, 1e-6);
+  const xScale = stretched ? rowLength / Math.max(panelWidth, 1e-6) : 1;
 
   const material = info?.material
     ? info.material.clone()
@@ -979,11 +983,13 @@ function buildFacadeCap(params) {
     const remaining = rowLength - leftOffset;
     if (remaining <= minimumRemaining) continue;
 
-    const clipped = remaining < panelWidth - 0.001;
-    const visibleWidth = clipped ? Math.min(panelWidth, remaining) : panelWidth;
+    const clipped = !stretched && remaining < panelWidth - 0.001;
+    const visibleWidth = stretched
+      ? rowLength
+      : (clipped ? Math.min(panelWidth, remaining) : panelWidth);
 
     const geometry = base.clone();
-    geometry.scale(1, yScale, 1);
+    geometry.scale(xScale, yScale, 1);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
@@ -1021,7 +1027,7 @@ function buildFacadeCap(params) {
       origin: origin.clone(),
       axisX: axisX.clone(),
       leftOffset,
-      width: panelWidth,
+      width: stretched ? rowLength : panelWidth,
     };
     mesh.userData.facadeSheet = sheetData;
     sheetData.mesh = mesh;
@@ -3762,11 +3768,15 @@ function createFacadeUnderRow(startHit, endHit) {
   resetFacadeRoofPlacement();
 }
 
-function facadeDetailRowParams({ elementId, origin, axisX, axisY, axisZ, length, color }) {
+function facadeDetailRowParams({
+  elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
+}) {
   const width = 1;
   const height = FACADE_DETAIL_WIDTH;
   const effectiveWidth = width;
-  const count = Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
+  const count = stretch
+    ? 1
+    : Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
   return {
     kind: 'blende',
     elementId: elementId || 'detail1-blende',
@@ -3786,6 +3796,7 @@ function facadeDetailRowParams({ elementId, origin, axisX, axisY, axisZ, length,
     strip: true,
     cap: true,
     detail: true,
+    ...(stretch ? { stretch: true } : {}),
   };
 }
 
@@ -3863,16 +3874,20 @@ function facadeDetailHorizontalBlende(verticalBox, frontNormal, widthAxis = null
   for (const element of state.facadeBlendeTargets || []) {
     const box = new THREE.Box3().setFromObject(element.object);
     if (box.isEmpty()) continue;
-    if (Math.abs(box.min.y - verticalBox.max.y) > 0.06) continue;
-    if (box.max.x < verticalBox.min.x - 0.02 || box.min.x > verticalBox.max.x + 0.02) continue;
-    if (box.max.z < verticalBox.min.z - 0.02 || box.min.z > verticalBox.max.z + 0.02) continue;
+    const rise = box.min.y - verticalBox.max.y;
+    if (rise < -0.02 || rise > 0.2) continue;
     const front = facadeBoxProjection(box, frontNormal).max;
-    if (Math.abs(front - verticalFront) > 0.06) continue;
+    if (Math.abs(front - verticalFront) > 0.15) continue;
     if (widthAxis && spanRange) {
       const width = facadeBoxProjection(box, widthAxis);
       if (width.min > spanRange.min + 0.03 || width.max < spanRange.max - 0.03) continue;
+    } else if (
+      box.max.x < verticalBox.min.x - 0.02 || box.min.x > verticalBox.max.x + 0.02
+      || box.max.z < verticalBox.min.z - 0.02 || box.min.z > verticalBox.max.z + 0.02
+    ) {
+      continue;
     }
-    const gap = Math.abs(box.min.y - verticalBox.max.y) + Math.abs(front - verticalFront);
+    const gap = Math.abs(rise) + Math.abs(front - verticalFront);
     if (!best || gap < best.gap) best = { element, box, gap };
   }
   return best;
@@ -4027,7 +4042,15 @@ function createFacadeDetailFrameRow(hit) {
   resetFacadeRoofPlacement();
 }
 
-function facadeDetailSpanPlacement(verticalBox, frontNormal, widthAxis, minWidth, maxWidth, color) {
+function facadeDetailSpanPlacement(
+  verticalBox,
+  frontNormal,
+  widthAxis,
+  minWidth,
+  maxWidth,
+  color,
+  { stretch = false, fallback = false } = {},
+) {
   // The piece goes on the bottom plane of the horizontal Blende above, at its
   // rear 70 mm; the hem sits at the rear edge and the face runs forward.
   const horizontal = facadeDetailHorizontalBlende(
@@ -4036,17 +4059,32 @@ function facadeDetailSpanPlacement(verticalBox, frontNormal, widthAxis, minWidth
     widthAxis,
     { min: minWidth, max: maxWidth },
   );
-  if (!horizontal) return null;
 
-  const horizontalRange = facadeBoxProjection(horizontal.box, frontNormal);
-  const center = horizontal.box.getCenter(new THREE.Vector3());
-  const origin = center.clone();
-  origin.y = horizontal.box.min.y;
-  origin.addScaledVector(widthAxis, maxWidth - center.dot(widthAxis));
-  origin.addScaledVector(
-    frontNormal,
-    horizontalRange.min + FACADE_DETAIL_WIDTH - center.dot(frontNormal),
-  );
+  let origin = null;
+  if (horizontal) {
+    const horizontalRange = facadeBoxProjection(horizontal.box, frontNormal);
+    const center = horizontal.box.getCenter(new THREE.Vector3());
+    origin = center.clone();
+    origin.y = horizontal.box.min.y;
+    origin.addScaledVector(widthAxis, maxWidth - center.dot(widthAxis));
+    origin.addScaledVector(
+      frontNormal,
+      horizontalRange.min + FACADE_DETAIL_WIDTH - center.dot(frontNormal),
+    );
+  } else if (fallback) {
+    // Without a horizontal Blende the detail hangs from the board top, its
+    // face flush with the front of the vertical board.
+    const frontRange = facadeBoxProjection(verticalBox, frontNormal);
+    origin = verticalBox.getCenter(new THREE.Vector3());
+    origin.y = verticalBox.max.y;
+    origin.addScaledVector(widthAxis, maxWidth - origin.dot(widthAxis));
+    origin.addScaledVector(
+      frontNormal,
+      frontRange.max - 0.001 - origin.dot(frontNormal),
+    );
+  } else {
+    return null;
+  }
 
   return {
     origin,
@@ -4061,6 +4099,7 @@ function facadeDetailSpanPlacement(verticalBox, frontNormal, widthAxis, minWidth
       axisZ: new THREE.Vector3(0, -1, 0),
       length: Math.abs(maxWidth - minWidth),
       color,
+      stretch,
     }),
   };
 }
@@ -4286,6 +4325,7 @@ function createFacadeDetailRunRow(startHit, endHit) {
       minWidth,
       maxWidth,
       color,
+      { stretch: true, fallback: true },
     );
     if (!placement) {
       skipped += 1;

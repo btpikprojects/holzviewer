@@ -1,8 +1,8 @@
 ﻿# Detail 1 All Gaps Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a Detail 1 mode that fills every opening between the outer vertical Blendes with one span each.
+**Goal:** Add a Detail 1 mode that fills every opening between the outer vertical Blendes with one stretched piece each.
 
 **Architecture:** A new `detail1-run` library card selects `detailMode: "span-all"`. The new `createFacadeDetailRunRow` finds the vertical Blendes between the two picked boards and calls the existing span-row construction per adjacent pair. Each created row is a normal `detail1-span` row, so the existing duplicate guard, snapshot and restore keep working.
 
@@ -48,13 +48,30 @@
 - Modify: `src/app/99-render-loop.js`
 
 - [x] Implement `facadeDetailRunBoards(startBox, endBox, frontNormal, widthAxis)` returning sorted adjacent-board pairs.
-- [x] Implement `createFacadeDetailRunRow(startHit, endHit)` using `facadeDetailHorizontalBlende` and `facadeDetailRowParams` per gap, skipping duplicates and gaps with no horizontal Blende.
+- [x] Implement `createFacadeDetailRunRow(startHit, endHit)` using `facadeDetailHorizontalBlende` and `facadeDetailRowParams` per gap, skipping duplicates.
 - [x] Add the `facadeDetailRunMode` click branch and debug export.
 
 ### Task 4: Verify and commit
 
 - [x] `npm run build:app`
-- [x] `playwright test tests/facade.spec.js -g "Detail 1"` вЂ” all Detail 1 tests pass.
+- [x] `playwright test tests/facade.spec.js -g "Detail 1"` — all Detail 1 tests pass.
 - [x] `npm test` and `npm run lint`.
 - [x] Commit `feat: fill every gap between vertical Blendes with Detail 1`.
 
+### Task 5: Stretch each opening and survive a missing horizontal Blende
+
+**Files:**
+- Modify: `src/app/91-facade-mode.js`
+- Modify: `src/app/90-facade-rows.js`
+- Modify: `src/library/facade-payload.js`
+- Add: `tests/fixtures/detail/wide-gap.obj`
+- Add: `tests/fixtures/detail/no-horizontal.obj`
+- Add: `tests/fixtures/detail/low-horizontal.obj`
+- Modify: `tests/facade.spec.js`
+- Modify: `tests/unit/facade-payload.test.mjs`
+
+- [x] A wide-gap test proves one stretched Detail 1 spans the opening.
+- [x] A no-horizontal test proves the piece falls back to the board top.
+- [x] A low-horizontal test proves 120 mm boards are recognized.
+- [x] `stretch` is kept in the facade payload.
+- [x] Verify the real `Obertraubling.obj`: 16 openings, one stretched piece each.

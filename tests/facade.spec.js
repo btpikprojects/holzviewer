@@ -2783,6 +2783,142 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(2);
 });
 
+async function placeDetailRunForOpenBoards(page, fixture) {
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles(fixture);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Все промежутки' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetailRunMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(800);
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const boards = [];
+    for (const element of d.state.facadeDetailTargets || []) {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      if (box.isEmpty()) continue;
+      const size = box.getSize(new d.THREE.Vector3());
+      if (size.y < 2.5) continue;
+      if (size.x < 0.3 || size.z > 0.12) continue;
+      boards.push({ element, box });
+    }
+    boards.sort((a, b) => a.box.min.x - b.box.min.x);
+    const left = boards[0];
+    const right = boards[boards.length - 1];
+    const centerY = (left.box.min.y + left.box.max.y) / 2;
+    const frontZ = left.box.max.z;
+    const centerX = (left.box.min.x + right.box.max.x) / 2;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centerX, centerY, frontZ + 10);
+    d.controls.target.set(centerX, centerY, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (x, y, z) => {
+      const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      left: project((left.box.min.x + left.box.max.x) / 2, centerY, frontZ),
+      right: project((right.box.min.x + right.box.max.x) / 2, centerY, frontZ),
+    };
+  });
+
+  await page.mouse.click(screen.left.x, screen.left.y);
+  await page.waitForTimeout(300);
+  await page.mouse.click(screen.right.x, screen.right.y);
+  await page.waitForTimeout(1200);
+
+  return page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const round = (value) => Math.round(value * 1000) / 1000;
+    return d.state.facadeRows.map((row) => {
+      const pieces = row.group.children.filter(
+        (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
+      );
+      const first = pieces[0];
+      let geometryWidth = 0;
+      if (first?.geometry) {
+        first.geometry.computeBoundingBox();
+        const box = first.geometry.boundingBox;
+        geometryWidth = box.max.x - box.min.x;
+      }
+      return {
+        elementId: row.params.elementId,
+        origin: row.params.origin.map(round),
+        length: round(row.params.length),
+        stretch: row.params.stretch === true,
+        pieces: pieces.length,
+        visibleWidth: first?.userData.facadeSheet?.visibleWidth || 0,
+        geometryWidth: round(geometryWidth),
+      };
+    });
+  });
+}
+
+test('Detail 1 stretches one piece across a wide opening', async ({ page }) => {
+  test.setTimeout(90000);
+  const rows = await placeDetailRunForOpenBoards(
+    page,
+    'tests/fixtures/detail/wide-gap.obj',
+  );
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0].elementId).toBe('detail1-span');
+  expect(rows[0].length).toBeCloseTo(2.9, 2);
+  expect(rows[0].stretch).toBe(true);
+  expect(rows[0].pieces).toBe(1);
+  expect(rows[0].visibleWidth).toBeCloseTo(2.9, 2);
+  expect(rows[0].geometryWidth).toBeCloseTo(2.9, 2);
+});
+
+test('Detail 1 falls back to the board top without a horizontal Blende', async ({ page }) => {
+  test.setTimeout(90000);
+  const rows = await placeDetailRunForOpenBoards(
+    page,
+    'tests/fixtures/detail/no-horizontal.obj',
+  );
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0].length).toBeCloseTo(2.9, 2);
+  expect(rows[0].origin[1]).toBeCloseTo(3.0, 2);
+  expect(rows[0].pieces).toBe(1);
+});
+
+test('Detail 1 finds a low horizontal Blende above the boards', async ({ page }) => {
+  test.setTimeout(90000);
+  const rows = await placeDetailRunForOpenBoards(
+    page,
+    'tests/fixtures/detail/low-horizontal.obj',
+  );
+
+  expect(rows).toHaveLength(1);
+  expect(rows[0].origin[1]).toBeCloseTo(3.1, 2);
+  expect(rows[0].length).toBeCloseTo(2.9, 2);
+  expect(rows[0].pieces).toBe(1);
+});
+
 test('Detail 1 allows the other side and a Blende frame on a shared board', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
