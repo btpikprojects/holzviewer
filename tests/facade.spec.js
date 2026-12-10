@@ -2098,10 +2098,13 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     'tests/fixtures/blende/blende.mtl',
   ]);
   await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
-  await page.locator('#btnFacade').click();
+  // The library overlay may animate in right after an import; DOM clicks keep
+  // the setup independent of that overlay swallowing pointer events.
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+    globalThis.document.querySelector('#btnFacade')?.click();
+  });
   await page.waitForTimeout(1500);
   await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
@@ -2135,6 +2138,9 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     const first = pieces[0];
     first.geometry.computeBoundingBox();
     const geometry = first.geometry.boundingBox;
+    first.updateWorldMatrix(true, false);
+    const world = new d.THREE.Box3().setFromObject(first);
+    const worldSize = world.getSize(new d.THREE.Vector3());
     const type = [...globalThis.document.querySelectorAll('.facade-type-group')]
       .find((el) => el.querySelector('.facade-type-group-name')?.textContent.trim() === 'Detail 4');
     const groups = type ? [...type.querySelectorAll('.facade-elements-group')].map((el) => ({
@@ -2155,6 +2161,14 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
         y: geometry.max.y - geometry.min.y,
         z: geometry.max.z - geometry.min.z,
       },
+      world: {
+        x: worldSize.x,
+        y: worldSize.y,
+        z: worldSize.z,
+        minY: world.min.y,
+        maxY: world.max.y,
+      },
+      originY: params.origin[1],
       typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
       groups,
     };
@@ -2170,6 +2184,13 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   expect(result.geometry.x).toBeCloseTo(3.01, 2);
   expect(result.geometry.y).toBeCloseTo(0.061, 2);
   expect(result.geometry.z).toBeCloseTo(0.03, 2);
+  // The piece must stand vertically on the post, not lie along the ground.
+  expect(result.world.y).toBeCloseTo(3.01, 2);
+  expect(result.world.x).toBeCloseTo(0.03, 2);
+  expect(result.world.z).toBeCloseTo(0.061, 2);
+  expect(result.world.minY).toBeCloseTo(-0.01, 2);
+  expect(result.world.maxY).toBeCloseTo(3, 2);
+  expect(result.originY).toBeCloseTo(3, 2);
   expect(result.typeName).toBe('Detail 4');
   expect(result.groups).toHaveLength(1);
   expect(result.groups[0].name).toBe('Detail 4');
@@ -2271,7 +2292,7 @@ test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
   expect(result.detailLabel).toBe('Detail 4');
   expect(result.length).toBeCloseTo(3.01, 2);
   expect(result.height).toBeCloseTo(0.061, 2);
-  expect(result.originY).toBeCloseTo(-0.01, 2);
+  expect(result.originY).toBeCloseTo(3, 2);
   expect(result.axisZ[2]).toBeGreaterThan(0.9);
   expect(result.typeName).toBe('Detail 4');
 

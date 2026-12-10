@@ -12863,6 +12863,7 @@ function createFacadeDetail4Row(hit) {
   }
 
   const up = new THREE.Vector3(0, 1, 0);
+  const down = new THREE.Vector3(0, -1, 0);
   const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
   if (widthAxis.lengthSq() < 1e-8) return;
   const widthRange = facadeBoxProjection(box, widthAxis);
@@ -12880,12 +12881,15 @@ function createFacadeDetail4Row(hit) {
     normal,
     (frontRange.max + 0.001) - center.dot(normal),
   );
-  origin.y = box.min.y - 0.01;
+  // The basis (down, widthAxis, normal) is right-handed, so the quaternion is
+  // a pure rotation. Starting from the post top lets the run cover the full
+  // height and reach 10 mm below the bottom.
+  origin.y = box.max.y;
 
   const params = facadeDetailRowParams({
     elementId: 'detail4',
     origin,
-    axisX: up,
+    axisX: down,
     axisY: widthAxis,
     axisZ: normal,
     length: size.y + 0.01,
