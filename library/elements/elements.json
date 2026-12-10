@@ -167,7 +167,8 @@
       "overlap": 0,
       "color": "#383e42",
       "placement": "detail",
-      "detailMode": "torblechkappe"
+      "detailMode": "torblechkappe",
+      "flipDepth": true
     }
   ]
 }

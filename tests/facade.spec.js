@@ -2662,7 +2662,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   await expect(page.locator('.facade-card')).toHaveCount(13);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   await expect(card).toHaveCount(1);
-  await expect(card.locator('.facade-auto-btn')).toHaveCount(0);
+  await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
   await card.click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeTorblechMode === true,
@@ -2735,10 +2735,109 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   expect(result.origin[1]).toBeCloseTo(screen.groundY + 0.001, 3);
   expect(result.world.min[1]).toBeCloseTo(screen.groundY + 0.001, 3);
   expect(result.world.max[1]).toBeCloseTo(screen.groundY + 0.381, 2);
-  expect(result.world.min[2]).toBeCloseTo(screen.box.min[2] - 0.013, 3);
-  expect(result.world.max[2]).toBeCloseTo(screen.box.min[2] - 0.001, 3);
+  expect(result.world.min[2]).toBeCloseTo(screen.box.min[2] - 0.012, 3);
+  expect(result.world.max[2]).toBeCloseTo(screen.box.min[2], 3);
   expect(result.world.min[0]).toBeCloseTo(screen.box.min[0], 2);
   expect(result.world.max[0]).toBeCloseTo(screen.box.max[0], 2);
+});
+
+test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await expect(page.locator('.facade-card')).toHaveCount(13);
+  const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
+  const auto = card.locator('.facade-auto-btn');
+  await expect(auto).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const box = new d.THREE.Box3().setFromObject(d.modelHolder);
+    const center = box.getCenter(new d.THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(center.x, center.y, box.max.z + 5);
+    d.controls.target.set(center.x, center.y, box.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+  });
+
+  await auto.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRows?.length === 3,
+    null,
+    { timeout: 20000 },
+  );
+
+  const first = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const boards = (d.state.facadeDetailTargets || [])
+      .map((element) => {
+        const box = new d.THREE.Box3().setFromObject(element.object);
+        const size = box.getSize(new d.THREE.Vector3());
+        return { box, size };
+      })
+      .filter(({ size }) => Math.abs(size.x - 0.55) < 0.03
+        && Math.abs(size.z - 0.08) < 0.03
+        && size.y > 2.5)
+      .map(({ box }) => ({ min: box.min.toArray(), max: box.max.toArray() }));
+    const rows = d.state.facadeRows.map((row) => {
+      const box = new d.THREE.Box3().setFromObject(row.group);
+      return {
+        elementId: row.params.elementId,
+        length: row.params.length,
+        height: row.params.height,
+        origin: row.params.origin,
+        world: { min: box.min.toArray(), max: box.max.toArray() },
+      };
+    });
+    return { boards, rows, groundY: d.state.groundY };
+  });
+  expect(first.boards).toHaveLength(3);
+  expect(first.rows).toHaveLength(3);
+  expect(first.rows.every((row) => row.elementId === 'torblechkappe')).toBe(true);
+  for (const row of first.rows) {
+    expect(row.length).toBeCloseTo(0.55, 2);
+    expect(row.height).toBeCloseTo(0.38, 2);
+    expect(row.origin[1]).toBeCloseTo(first.groundY + 0.001, 3);
+    expect(row.world.min[1]).toBeCloseTo(first.groundY + 0.001, 3);
+    expect(row.world.max[1]).toBeCloseTo(first.groundY + 0.381, 2);
+    expect(row.world.max[2] - row.world.min[2]).toBeCloseTo(0.012, 3);
+    const board = first.boards.find((candidate) => (
+      Math.abs(candidate.min[0] - row.world.min[0]) < 0.01
+      && Math.abs(candidate.max[0] - row.world.max[0]) < 0.01
+    ));
+    expect(board).toBeTruthy();
+    expect(row.world.max[2]).toBeCloseTo(board.min[2], 3);
+  }
+
+  // A second AUTO is a full recompute: it must replace the rows, not add more.
+  await page.evaluate(() => globalThis.__holzDebug.autoPlaceTorblechkappe());
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRows?.length === 3,
+    null,
+    { timeout: 20000 },
+  );
+  const second = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      total: d.state.facadeRows.length,
+      torblech: d.state.facadeRows
+        .filter((row) => row.params?.elementId === 'torblechkappe').length,
+    };
+  });
+  expect(second).toEqual({ total: 3, torblech: 3 });
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
