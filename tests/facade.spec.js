@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1235,7 +1235,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1338,7 +1338,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1490,7 +1490,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1833,7 +1833,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2013,7 +2013,7 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'Einlaufblech' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2084,6 +2084,201 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.45, 6.9]);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(3.65, 2);
   expect(result.pieces[2].visibleWidth).toBeCloseTo(1.1, 2);
+});
+
+test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
+  const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.facade-auto-btn')).toHaveCount(0);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetail4Mode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const box = new d.THREE.Box3(
+      new d.THREE.Vector3(0, 0, 0),
+      new d.THREE.Vector3(0.06, 3, 0.04),
+    );
+    const hit = (normal) => ({
+      point: new d.THREE.Vector3(0.06, 1.5, 0.02),
+      normal,
+      element: null,
+      kind: 'surface',
+      boardBox: box.clone(),
+    });
+    d.createFacadeDetail4Row(hit(new d.THREE.Vector3(1, 0, 0)));
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    const first = pieces[0];
+    first.geometry.computeBoundingBox();
+    const geometry = first.geometry.boundingBox;
+    const type = [...globalThis.document.querySelectorAll('.facade-type-group')]
+      .find((el) => el.querySelector('.facade-type-group-name')?.textContent.trim() === 'Detail 4');
+    const groups = type ? [...type.querySelectorAll('.facade-elements-group')].map((el) => ({
+      name: el.querySelector('.facade-elements-group-name')?.textContent.trim(),
+      length: el.querySelector('.facade-sheet-length')?.textContent.trim(),
+      count: el.querySelector('.facade-elements-group-count')?.textContent.trim(),
+    })) : [];
+    return {
+      elementId: params.elementId,
+      detailKey: params.detailKey,
+      detailLabel: params.detailLabel,
+      length: params.length,
+      height: params.height,
+      stretch: params.stretch === true,
+      pieces: pieces.length,
+      geometry: {
+        x: geometry.max.x - geometry.min.x,
+        y: geometry.max.y - geometry.min.y,
+        z: geometry.max.z - geometry.min.z,
+      },
+      typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
+      groups,
+    };
+  });
+
+  expect(result.elementId).toBe('detail4');
+  expect(result.detailKey).toBe('detail4');
+  expect(result.detailLabel).toBe('Detail 4');
+  expect(result.length).toBeCloseTo(3.01, 2);
+  expect(result.height).toBeCloseTo(0.061, 2);
+  expect(result.stretch).toBe(true);
+  expect(result.pieces).toBe(1);
+  expect(result.geometry.x).toBeCloseTo(3.01, 2);
+  expect(result.geometry.y).toBeCloseTo(0.061, 2);
+  expect(result.geometry.z).toBeCloseTo(0.03, 2);
+  expect(result.typeName).toBe('Detail 4');
+  expect(result.groups).toHaveLength(1);
+  expect(result.groups[0].name).toBe('Detail 4');
+  expect(result.groups[0].length).toContain('3,01');
+  expect(result.groups[0].count).toBe('1');
+
+  const sideCounts = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const box = new d.THREE.Box3(
+      new d.THREE.Vector3(0, 0, 0),
+      new d.THREE.Vector3(0.06, 3, 0.04),
+    );
+    const hit = (normal) => ({
+      point: new d.THREE.Vector3(0.06, 1.5, 0.02),
+      normal,
+      element: null,
+      kind: 'surface',
+      boardBox: box.clone(),
+    });
+    d.createFacadeDetail4Row(hit(new d.THREE.Vector3(1, 0, 0)));
+    const sameSide = d.state.facadeRows.length;
+    d.createFacadeDetail4Row(hit(new d.THREE.Vector3(-1, 0, 0)));
+    return { sameSide, bothSides: d.state.facadeRows.length };
+  });
+  expect(sideCounts.sameSide).toBe(1);
+  expect(sideCounts.bothSides).toBe(2);
+});
+
+test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/post.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 4' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeDetail4Mode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(800);
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const targets = d.state.facadeDetail4Targets || [];
+    if (!targets.length) return { targets: 0 };
+    const box = new d.THREE.Box3().setFromObject(targets[0].object);
+    const center = box.getCenter(new d.THREE.Vector3());
+    const frontZ = box.max.z;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(center.x, center.y, frontZ + 5);
+    d.controls.target.set(center.x, center.y, frontZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(center.x, center.y, frontZ).project(d.camera);
+    return {
+      targets: targets.length,
+      x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+    };
+  });
+  expect(screen.targets).toBe(1);
+
+  await page.mouse.click(screen.x, screen.y);
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const params = d.state.facadeRows[0].params;
+    const type = [...globalThis.document.querySelectorAll('.facade-type-group')]
+      .find((el) => el.querySelector('.facade-type-group-name')?.textContent.trim() === 'Detail 4');
+    return {
+      elementId: params.elementId,
+      detailKey: params.detailKey,
+      detailLabel: params.detailLabel,
+      length: params.length,
+      height: params.height,
+      originY: params.origin[1],
+      axisZ: params.axisZ,
+      typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
+    };
+  });
+  expect(result.elementId).toBe('detail4');
+  expect(result.detailKey).toBe('detail4');
+  expect(result.detailLabel).toBe('Detail 4');
+  expect(result.length).toBeCloseTo(3.01, 2);
+  expect(result.height).toBeCloseTo(0.061, 2);
+  expect(result.originY).toBeCloseTo(-0.01, 2);
+  expect(result.axisZ[2]).toBeGreaterThan(0.9);
+  expect(result.typeName).toBe('Detail 4');
+
+  // The same side must not be placed twice.
+  await page.mouse.click(screen.x, screen.y);
+  await page.waitForTimeout(700);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
@@ -2293,7 +2488,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2477,7 +2672,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(11);
+  await expect(page.locator('.facade-card')).toHaveCount(12);
   const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
   await expect(frameCard).toHaveCount(1);
   await frameCard.click();

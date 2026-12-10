@@ -109,6 +109,22 @@ function isFacadeDetailTarget(element) {
     && horizontal[1] >= 0.3 && horizontal[1] <= 2.5;
 }
 
+function isFacadeDetail4Target(element) {
+  const object = element?.object;
+  if (!object || !isEffectivelyVisible(object)) return false;
+  if (state.facadeConcreteTargets?.includes(element)) return false;
+
+  const bbox = new THREE.Box3().setFromObject(object);
+  if (bbox.isEmpty()) return false;
+  const size = bbox.getSize(new THREE.Vector3());
+  if (size.y < 1.0) return false;
+
+  // A 60x40 (or 68x48) garage post: both horizontal sides are narrow.
+  const horizontal = [size.x, size.z].sort((a, b) => a - b);
+  return horizontal[0] >= 0.02 && horizontal[0] <= 0.2
+    && horizontal[1] >= 0.02 && horizontal[1] <= 0.2;
+}
+
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
@@ -182,6 +198,7 @@ function prepareFacadeTargets() {
 
   state.facadeBlendeTargets = state.elements.filter(isFacadeBlendeTarget);
   state.facadeDetailTargets = state.elements.filter(isFacadeDetailTarget);
+  state.facadeDetail4Targets = state.elements.filter(isFacadeDetail4Target);
 
   state.facadePurlinTopY = null;
   if (state.facadePurlinTargets.length) {
@@ -484,6 +501,10 @@ function pickFacadeDetailFramePoint(clientX, clientY) {
 
 function pickFacadeDetailSpanPoint(clientX, clientY) {
   return pickFacadeDetailPoint(clientX, clientY, state.facadeDetailTargets, false);
+}
+
+function pickFacadeDetail4Point(clientX, clientY) {
+  return pickFacadeDetailPoint(clientX, clientY, state.facadeDetail4Targets, false);
 }
 
 function pickFacadeBaseSnap(clientX, clientY) {
@@ -1696,6 +1717,13 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeDetail4Mode) {
+    dom.facadeHudText.textContent = t('facadeDetail4Hint');
+    dom.facadeHudMeta.textContent = t('facadeDetail4Meta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeUnderMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeUnderHintSecond')
@@ -2152,9 +2180,17 @@ function facadeDetailLengthLabel(length) {
   return formatFacadeSheetLength(length).replace(/^L = /, '');
 }
 
+function facadeDetailKey(row) {
+  return row?.params?.detailKey || 'detail1';
+}
+
+function facadeDetailLabel(row) {
+  return row?.params?.detailLabel || t('facadeDetailGroupName');
+}
+
 function facadeDetailExpandKey(row) {
   const length = Number(row?.params?.length) || 0;
-  return `detail:${Math.round(length * 1000)}`;
+  return `detail:${facadeDetailKey(row)}:${Math.round(length * 1000)}`;
 }
 
 function renderFacadeDetailGroups(host, entries) {
@@ -2171,7 +2207,8 @@ function renderFacadeDetailGroups(host, entries) {
     const { length, entries: groupEntries } = groupData;
     const expandKey = facadeDetailExpandKey(groupEntries[0].row);
     const expanded = state.facadeExpandedRows.has(expandKey);
-    const label = facadeDetailLengthLabel(length);
+    const lengthLabel = facadeDetailLengthLabel(length);
+    const groupLabel = facadeDetailLabel(groupEntries[0].row);
     const pieceCount = groupEntries
       .reduce((total, entry) => total + entry.sheets.length, 0);
     const group = document.createElement('div');
@@ -2185,7 +2222,7 @@ function renderFacadeDetailGroups(host, entries) {
     head.setAttribute('aria-expanded', String(expanded));
     head.setAttribute(
       'aria-label',
-      `${t('facadeDetailGroupName')}, ${label}, ${pieceCount}`,
+      `${groupLabel}, ${lengthLabel}, ${pieceCount}`,
     );
 
     const caret = document.createElement('button');
@@ -2209,11 +2246,11 @@ function renderFacadeDetailGroups(host, entries) {
 
     const name = document.createElement('span');
     name.className = 'facade-elements-group-name';
-    name.textContent = t('facadeDetailGroupName');
+    name.textContent = groupLabel;
 
     const lengthEl = document.createElement('span');
     lengthEl.className = 'facade-sheet-length';
-    lengthEl.textContent = label;
+    lengthEl.textContent = lengthLabel;
 
     const count = document.createElement('span');
     count.className = 'facade-elements-group-count';
@@ -2222,7 +2259,7 @@ function renderFacadeDetailGroups(host, entries) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
-    remove.setAttribute('aria-label', `${t('facadeDetailDeleteGroup')} ${label}`);
+    remove.setAttribute('aria-label', `${t('facadeDetailDeleteGroup')} ${lengthLabel}`);
     remove.append(facadeTrashIcon());
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -2259,7 +2296,7 @@ function renderFacadeDetailGroups(host, entries) {
       item.classList.toggle('is-selected', state.facadeSelected?.row === entry.row);
       const itemLength = document.createElement('span');
       itemLength.className = 'facade-sheet-length';
-      itemLength.textContent = label;
+      itemLength.textContent = lengthLabel;
       item.append(itemLength);
       item.addEventListener('click', () => {
         state.facadeExpandedRows.add(expandKey);
@@ -2272,7 +2309,7 @@ function renderFacadeDetailGroups(host, entries) {
       setFacadeEyeState(
         eye,
         entry.row.params?.hidden !== true,
-        `${t('facadeDetailGroupName')} ${label}`,
+        `${groupLabel} ${lengthLabel}`,
       );
       eye.button.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -2282,7 +2319,7 @@ function renderFacadeDetailGroups(host, entries) {
       const sheetRemove = document.createElement('button');
       sheetRemove.type = 'button';
       sheetRemove.className = 'facade-sheet-delete';
-      sheetRemove.setAttribute('aria-label', `${t('facadeDeleteRow')} ${label}`);
+      sheetRemove.setAttribute('aria-label', `${t('facadeDeleteRow')} ${lengthLabel}`);
       sheetRemove.append(facadeTrashIcon());
       sheetRemove.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -2317,7 +2354,7 @@ function deleteFacadeDetailGroup(entries) {
 
 function facadeRowTypeKey(row) {
   const params = row?.params || {};
-  if (params.detail === true) return FACADE_DETAIL_TYPE_KEY;
+  if (params.detail === true) return facadeDetailKey(row);
   return params.elementId || params.kind || 'wall';
 }
 

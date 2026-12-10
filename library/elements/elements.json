@@ -144,6 +144,18 @@
       "color": "#383e42",
       "placement": "detail",
       "detailMode": "span-all"
+    },
+    {
+      "id": "detail4",
+      "name": "Detail 4",
+      "obj": "library/elements/detail4.obj",
+      "width": 1,
+      "height": 0.061,
+      "effectiveWidth": 1,
+      "overlap": 0,
+      "color": "#383e42",
+      "placement": "detail",
+      "detailMode": "side4"
     }
   ]
 }

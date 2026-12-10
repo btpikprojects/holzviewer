@@ -408,6 +408,37 @@ test('keeps the stretch flag on a Detail 1 span row', () => {
   assert.equal(row.count, 1);
 });
 
+test('keeps the detail group key and label', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      kind: 'blende',
+      elementId: 'detail4',
+      strip: true,
+      cap: true,
+      detail: true,
+      detailKey: 'detail4',
+      detailLabel: 'Detail 4',
+      stretch: true,
+      origin: [0.03, -0.01, 0.041],
+      axisX: [0, 1, 0],
+      axisY: [0, 0, 1],
+      axisZ: [0, 0, 1],
+      width: 1,
+      height: 0.061,
+      rowHeight: 0.061,
+      effectiveWidth: 1,
+      count: 1,
+      length: 3.01,
+      bottomY: -0.01,
+      color: '#383e42',
+      offset: 0,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.detailKey, 'detail4');
+  assert.equal(row.detailLabel, 'Detail 4');
+});
+
 test('rejects a blende row without the board height', () => {
   const row = {
     kind: 'blende',

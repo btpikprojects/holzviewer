@@ -6309,6 +6309,22 @@ function isFacadeDetailTarget(element) {
     && horizontal[1] >= 0.3 && horizontal[1] <= 2.5;
 }
 
+function isFacadeDetail4Target(element) {
+  const object = element?.object;
+  if (!object || !isEffectivelyVisible(object)) return false;
+  if (state.facadeConcreteTargets?.includes(element)) return false;
+
+  const bbox = new THREE.Box3().setFromObject(object);
+  if (bbox.isEmpty()) return false;
+  const size = bbox.getSize(new THREE.Vector3());
+  if (size.y < 1.0) return false;
+
+  // A 60x40 (or 68x48) garage post: both horizontal sides are narrow.
+  const horizontal = [size.x, size.z].sort((a, b) => a - b);
+  return horizontal[0] >= 0.02 && horizontal[0] <= 0.2
+    && horizontal[1] >= 0.02 && horizontal[1] <= 0.2;
+}
+
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
@@ -6382,6 +6398,7 @@ function prepareFacadeTargets() {
 
   state.facadeBlendeTargets = state.elements.filter(isFacadeBlendeTarget);
   state.facadeDetailTargets = state.elements.filter(isFacadeDetailTarget);
+  state.facadeDetail4Targets = state.elements.filter(isFacadeDetail4Target);
 
   state.facadePurlinTopY = null;
   if (state.facadePurlinTargets.length) {
@@ -6684,6 +6701,10 @@ function pickFacadeDetailFramePoint(clientX, clientY) {
 
 function pickFacadeDetailSpanPoint(clientX, clientY) {
   return pickFacadeDetailPoint(clientX, clientY, state.facadeDetailTargets, false);
+}
+
+function pickFacadeDetail4Point(clientX, clientY) {
+  return pickFacadeDetailPoint(clientX, clientY, state.facadeDetail4Targets, false);
 }
 
 function pickFacadeBaseSnap(clientX, clientY) {
@@ -7896,6 +7917,13 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeDetail4Mode) {
+    dom.facadeHudText.textContent = t('facadeDetail4Hint');
+    dom.facadeHudMeta.textContent = t('facadeDetail4Meta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeUnderMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeUnderHintSecond')
@@ -8352,9 +8380,17 @@ function facadeDetailLengthLabel(length) {
   return formatFacadeSheetLength(length).replace(/^L = /, '');
 }
 
+function facadeDetailKey(row) {
+  return row?.params?.detailKey || 'detail1';
+}
+
+function facadeDetailLabel(row) {
+  return row?.params?.detailLabel || t('facadeDetailGroupName');
+}
+
 function facadeDetailExpandKey(row) {
   const length = Number(row?.params?.length) || 0;
-  return `detail:${Math.round(length * 1000)}`;
+  return `detail:${facadeDetailKey(row)}:${Math.round(length * 1000)}`;
 }
 
 function renderFacadeDetailGroups(host, entries) {
@@ -8371,7 +8407,8 @@ function renderFacadeDetailGroups(host, entries) {
     const { length, entries: groupEntries } = groupData;
     const expandKey = facadeDetailExpandKey(groupEntries[0].row);
     const expanded = state.facadeExpandedRows.has(expandKey);
-    const label = facadeDetailLengthLabel(length);
+    const lengthLabel = facadeDetailLengthLabel(length);
+    const groupLabel = facadeDetailLabel(groupEntries[0].row);
     const pieceCount = groupEntries
       .reduce((total, entry) => total + entry.sheets.length, 0);
     const group = document.createElement('div');
@@ -8385,7 +8422,7 @@ function renderFacadeDetailGroups(host, entries) {
     head.setAttribute('aria-expanded', String(expanded));
     head.setAttribute(
       'aria-label',
-      `${t('facadeDetailGroupName')}, ${label}, ${pieceCount}`,
+      `${groupLabel}, ${lengthLabel}, ${pieceCount}`,
     );
 
     const caret = document.createElement('button');
@@ -8409,11 +8446,11 @@ function renderFacadeDetailGroups(host, entries) {
 
     const name = document.createElement('span');
     name.className = 'facade-elements-group-name';
-    name.textContent = t('facadeDetailGroupName');
+    name.textContent = groupLabel;
 
     const lengthEl = document.createElement('span');
     lengthEl.className = 'facade-sheet-length';
-    lengthEl.textContent = label;
+    lengthEl.textContent = lengthLabel;
 
     const count = document.createElement('span');
     count.className = 'facade-elements-group-count';
@@ -8422,7 +8459,7 @@ function renderFacadeDetailGroups(host, entries) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
-    remove.setAttribute('aria-label', `${t('facadeDetailDeleteGroup')} ${label}`);
+    remove.setAttribute('aria-label', `${t('facadeDetailDeleteGroup')} ${lengthLabel}`);
     remove.append(facadeTrashIcon());
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -8459,7 +8496,7 @@ function renderFacadeDetailGroups(host, entries) {
       item.classList.toggle('is-selected', state.facadeSelected?.row === entry.row);
       const itemLength = document.createElement('span');
       itemLength.className = 'facade-sheet-length';
-      itemLength.textContent = label;
+      itemLength.textContent = lengthLabel;
       item.append(itemLength);
       item.addEventListener('click', () => {
         state.facadeExpandedRows.add(expandKey);
@@ -8472,7 +8509,7 @@ function renderFacadeDetailGroups(host, entries) {
       setFacadeEyeState(
         eye,
         entry.row.params?.hidden !== true,
-        `${t('facadeDetailGroupName')} ${label}`,
+        `${groupLabel} ${lengthLabel}`,
       );
       eye.button.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -8482,7 +8519,7 @@ function renderFacadeDetailGroups(host, entries) {
       const sheetRemove = document.createElement('button');
       sheetRemove.type = 'button';
       sheetRemove.className = 'facade-sheet-delete';
-      sheetRemove.setAttribute('aria-label', `${t('facadeDeleteRow')} ${label}`);
+      sheetRemove.setAttribute('aria-label', `${t('facadeDeleteRow')} ${lengthLabel}`);
       sheetRemove.append(facadeTrashIcon());
       sheetRemove.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -8517,7 +8554,7 @@ function deleteFacadeDetailGroup(entries) {
 
 function facadeRowTypeKey(row) {
   const params = row?.params || {};
-  if (params.detail === true) return FACADE_DETAIL_TYPE_KEY;
+  if (params.detail === true) return facadeDetailKey(row);
   return params.elementId || params.kind || 'wall';
 }
 
@@ -8755,7 +8792,7 @@ function selectFacadeSheet(sheet) {
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
   if (sheet.row?.params?.detail === true) {
-    state.facadeCollapsedTypes.delete(FACADE_DETAIL_TYPE_KEY);
+    state.facadeCollapsedTypes.delete(facadeDetailKey(sheet.row));
     state.facadeExpandedRows.add(facadeDetailExpandKey(sheet.row));
   } else if (Number.isInteger(sheet.rowIndex)) {
     state.facadeExpandedRows.add(sheet.rowIndex);
@@ -10859,9 +10896,11 @@ async function enterFacadeMode() {
   const facadeDetailMode = state.facadeElement?.detailMode;
   state.facadeDetailFrameMode = facadeDetailPlacement
     && facadeDetailMode !== 'span'
-    && facadeDetailMode !== 'span-all';
+    && facadeDetailMode !== 'span-all'
+    && facadeDetailMode !== 'side4';
   state.facadeDetailSpanMode = facadeDetailPlacement && facadeDetailMode === 'span';
   state.facadeDetailRunMode = facadeDetailPlacement && facadeDetailMode === 'span-all';
+  state.facadeDetail4Mode = facadeDetailPlacement && facadeDetailMode === 'side4';
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -10900,6 +10939,7 @@ function exitFacadeMode() {
   state.facadeDetailFrameMode = false;
   state.facadeDetailSpanMode = false;
   state.facadeDetailRunMode = false;
+  state.facadeDetail4Mode = false;
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -10952,6 +10992,23 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       return;
     }
     createFacadeRoof(start, hit);
+    return;
+  }
+
+  if (state.facadeDetail4Mode) {
+    if (options.altKey) {
+      const existingSheet = pickFacadeSheetAt(clientX, clientY);
+      if (existingSheet) {
+        selectFacadeSheet(existingSheet);
+        return;
+      }
+    }
+    const hit = pickFacadeDetail4Point(clientX, clientY);
+    if (!hit) {
+      toast(t('facadeDetail4NoHit'), 'info', 2400);
+      return;
+    }
+    createFacadeDetail4Row(hit);
     return;
   }
 
@@ -12471,10 +12528,19 @@ function createFacadeUnderRow(startHit, endHit) {
 
 function facadeDetailRowParams({
   elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
+  detailKey, detailLabel,
 }) {
   const width = 1;
-  const height = FACADE_DETAIL_WIDTH;
+  const elementHeight = state.facadeElement?.id === elementId
+    ? state.facadeElement?.height
+    : null;
+  const height = state.facadeGeometries?.[elementId]?.base?.height
+    || elementHeight
+    || (elementId === 'detail4' ? 0.061 : FACADE_DETAIL_WIDTH);
   const effectiveWidth = width;
+  const resolvedKey = detailKey || (elementId === 'detail4' ? 'detail4' : 'detail1');
+  const resolvedLabel = detailLabel
+    || (elementId === 'detail4' ? 'Detail 4' : t('facadeDetailGroupName'));
   const count = stretch
     ? 1
     : Math.max(1, Math.min(200, Math.ceil((length - width) / effectiveWidth) + 1));
@@ -12497,6 +12563,8 @@ function facadeDetailRowParams({
     strip: true,
     cap: true,
     detail: true,
+    detailKey: resolvedKey,
+    detailLabel: resolvedLabel,
     ...(stretch ? { stretch: true } : {}),
   };
 }
@@ -12751,6 +12819,96 @@ function createFacadeDetailFrameRow(hit) {
 
   if (placed > 0) {
     toast(t('facadeDetailFramePlaced', { n: placed }), 'info', 3000);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
+function facadeDetail4Exists(box, normal) {
+  if (!box || box.isEmpty()) return false;
+  const area = box.clone().expandByScalar(0.03);
+  for (const row of state.facadeRows) {
+    const params = row.params;
+    if (!params || params.elementId !== 'detail4') continue;
+    const origin = new THREE.Vector3().fromArray(params.origin || []);
+    if (!area.containsPoint(origin)) continue;
+    const axisZ = new THREE.Vector3().fromArray(params.axisZ || []);
+    if (axisZ.dot(normal) > 0.99) return true;
+  }
+  return false;
+}
+
+function createFacadeDetail4Row(hit) {
+  const box = hit?.boardBox?.clone?.();
+  if (!box || box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y < 1.0) {
+    toast(t('facadeDetail4NoHit'), 'info', 2400);
+    return;
+  }
+  if (Math.abs(hit.normal?.y || 0) > 0.55) {
+    toast(t('facadeDetail4BadSide'), 'info', 2600);
+    return;
+  }
+
+  const normal = hit.normal?.clone();
+  if (!normal) return;
+  normal.y = 0;
+  if (normal.lengthSq() < 1e-8) return;
+  normal.normalize();
+  if (facadeDetail4Exists(box, normal)) {
+    toast(t('facadeDetail4Already'), 'info', 2600);
+    return;
+  }
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
+  if (widthAxis.lengthSq() < 1e-8) return;
+  const widthRange = facadeBoxProjection(box, widthAxis);
+  const frontRange = facadeBoxProjection(box, normal);
+  const profileWidth = state.facadeGeometries?.detail4?.base?.height
+    || state.facadeElement?.height || 0.061;
+  const center = box.getCenter(new THREE.Vector3());
+  const widthCenter = (widthRange.min + widthRange.max) / 2;
+  const origin = center.clone();
+  origin.addScaledVector(
+    widthAxis,
+    (widthCenter - profileWidth / 2) - center.dot(widthAxis),
+  );
+  origin.addScaledVector(
+    normal,
+    (frontRange.max + 0.001) - center.dot(normal),
+  );
+  origin.y = box.min.y - 0.01;
+
+  const params = facadeDetailRowParams({
+    elementId: 'detail4',
+    origin,
+    axisX: up,
+    axisY: widthAxis,
+    axisZ: normal,
+    length: size.y + 0.01,
+    color: state.facadeElement?.color || state.facadeColor,
+    stretch: true,
+    detailKey: 'detail4',
+    detailLabel: 'Detail 4',
+  });
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (group) {
+      placed = group.children.length;
+      state.facadeRows.push({ group, params });
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    toast(t('facadeDetail4Placed', { n: placed }), 'info', 2800);
   } else {
     toast(t('facadeBadRow'), 'warn', 2600);
   }
@@ -13457,8 +13615,10 @@ function updateFacadeCursor(clientX, clientY) {
           ? pickFacadeDetailSpanPoint(clientX, clientY)
           : state.facadeDetailRunMode
             ? pickFacadeDetailSpanPoint(clientX, clientY)
-            : state.facadeBlendeMode
-              ? pickFacadeBlendePoint(clientX, clientY)
+            : state.facadeDetail4Mode
+              ? pickFacadeDetail4Point(clientX, clientY)
+              : state.facadeBlendeMode
+                ? pickFacadeBlendePoint(clientX, clientY)
               : state.facadeCapMode
                 ? pickFacadeCapPoint(clientX, clientY)
                 : state.facadeUnderMode
@@ -13728,7 +13888,7 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' && element.detailMode !== 'side4') {
       const auto = document.createElement('button');
       auto.type = 'button';
       auto.className = 'facade-auto-btn';
@@ -13829,10 +13989,12 @@ function selectFacadeElement(element) {
     state.facadeBlendeMode = false;
     state.facadeCapMode = false;
     state.facadeUnderMode = false;
-    state.facadeDetailFrameMode = element.detailMode !== 'span'
-      && element.detailMode !== 'span-all';
-    state.facadeDetailSpanMode = element.detailMode === 'span';
-    state.facadeDetailRunMode = element.detailMode === 'span-all';
+    // enterFacadeMode loads the element geometry first and only then enables
+    // the mode, so a fast first click cannot use the previous element.
+    state.facadeDetailFrameMode = false;
+    state.facadeDetailSpanMode = false;
+    state.facadeDetailRunMode = false;
+    state.facadeDetail4Mode = false;
     void enterFacadeMode();
     return;
   }
@@ -13948,7 +14110,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, autoPlaceDetail1, createFacadeBlendeRow, selectFacadeSheet, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
 }
 
 let lastViewKey = '';

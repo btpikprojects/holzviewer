@@ -162,6 +162,12 @@ function normalizeRow(value, index) {
     if (value.cap === true) row.cap = true;
     if (value.under === true) row.under = true;
     if (value.detail === true) row.detail = true;
+    if (typeof value.detailKey === 'string' && value.detailKey.trim()) {
+      row.detailKey = value.detailKey.trim();
+    }
+    if (typeof value.detailLabel === 'string' && value.detailLabel.trim()) {
+      row.detailLabel = value.detailLabel.trim();
+    }
     if (value.stretch === true) row.stretch = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
