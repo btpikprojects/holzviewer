@@ -108,7 +108,8 @@
     },
     {
       "id": "detail1-span",
-      "name": "Detail 1 — Один пролёт",
+      "name": "Detail 1 — Протяжка (старый)",
+      "hidden": true,
       "obj": "library/elements/detail1.obj",
       "width": 1,
       "height": 0.071,
@@ -120,7 +121,7 @@
     },
     {
       "id": "detail1-run",
-      "name": "Detail 1 — Весь ряд",
+      "name": "Detail 1 — Протяжка",
       "obj": "library/elements/detail1.obj",
       "width": 1,
       "height": 0.071,

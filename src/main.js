@@ -13313,6 +13313,7 @@ function renderFacadeElements() {
   dom.facadeGrid.replaceChildren();
 
   for (const element of state.facadeElements) {
+    if (element.hidden === true) continue;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'facade-card';
