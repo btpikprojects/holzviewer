@@ -13911,6 +13911,7 @@ function facadeDetail1FrontHint(box, shortAxis) {
   const center = box.getCenter(new THREE.Vector3());
   const centerCoord = center[shortAxis];
   let best = null;
+  let upSlope = null;
   for (const row of state.facadeRows || []) {
     const params = row.params || {};
     if (params.elementId === 'detail1-blende'
@@ -13929,8 +13930,24 @@ function facadeDetail1FrontHint(box, shortAxis) {
     if (Math.abs(component) < 0.5) continue;
     const distance = Math.abs(centerCoord - origin[shortAxis]);
     if (!best || distance < best.distance) best = { distance, normal };
+
+    // A single-pitch roof has a row only at its eave. A board up-slope from
+    // that row stands on the high side, so its outside is the opposite of the
+    // eave normal. This mirrors facadeDetail4OutwardHint; for gable slopes it
+    // keeps each wall on its own downhill side.
+    const slope = new THREE.Vector3().fromArray(params.axisY || []);
+    slope.y = 0;
+    if (slope.lengthSq() < 1e-6) continue;
+    slope.normalize();
+    const along = center.clone().sub(origin).dot(slope);
+    if (along <= 0.1) continue;
+    if (!upSlope || distance < upSlope.distance) {
+      upSlope = { distance, normal: normal.clone().negate() };
+    }
   }
-  return best && best.distance <= 1.5 ? best.normal : null;
+  if (best && best.distance <= 1.5) return best.normal;
+  if (upSlope && upSlope.distance < 30) return upSlope.normal;
+  return null;
 }
 
 function facadeDetailAutoRuns() {

@@ -3035,6 +3035,98 @@ test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async
   expect(second).toEqual({ total: 3, covers: 3 });
 });
 
+test('Torblende and Torblechkappe auto stay outside on a single-pitch high side', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(14);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    // Shift the model centre far behind the board so the old centre fallback
+    // would choose the inside of the high-side wall.
+    const dummy = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(1, 1, 1),
+      new d.THREE.MeshBasicMaterial(),
+    );
+    dummy.position.set(0, 0, 20);
+    dummy.visible = false;
+    d.modelHolder.add(dummy);
+    // Only the low eave row exists. The roof rises toward +Z, so +Z is the
+    // outside of the high-side wall 8 m up-slope.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'trapezblech',
+        kind: 'roof',
+        origin: [0, 3, -8],
+        axisX: [1, 0, 0],
+        axisY: [0, 0.054, 0.999],
+        axisZ: [0, 0.999, -0.054],
+        length: 8,
+      },
+    });
+    const bounds = new d.THREE.Box3().setFromObject(d.modelHolder);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    const elements = d.state.facadeElements || [];
+    await d.autoPlaceTorblende(
+      elements.find((item) => item.detailMode === 'torblende-senkrecht'),
+    );
+    await d.autoPlaceTorblechkappe(
+      elements.find((item) => item.detailMode === 'torblechkappe'),
+    );
+    const board = (d.state.facadeDetailTargets || []).find((element) => {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      const size = box.getSize(new d.THREE.Vector3());
+      return Math.abs(size.x - 0.55) < 0.03
+        && Math.abs(size.z - 0.08) < 0.03
+        && size.y > 2.5;
+    });
+    const boardBox = board ? new d.THREE.Box3().setFromObject(board.object) : null;
+    const rows = d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'torblende-senkrecht'
+        || row.params?.elementId === 'torblechkappe')
+      .map((row) => {
+        const box = new d.THREE.Box3().setFromObject(row.group);
+        return {
+          elementId: row.params.elementId,
+          axisZ: row.params.axisZ,
+          world: { min: box.min.toArray(), max: box.max.toArray() },
+        };
+      });
+    return {
+      modelCenterZ: center.z,
+      board: boardBox
+        ? { min: boardBox.min.toArray(), max: boardBox.max.toArray() }
+        : null,
+      rows,
+    };
+  });
+  expect(result.board).not.toBeNull();
+  expect(result.modelCenterZ).toBeGreaterThan(5);
+  const cover = result.rows.find((row) => row.elementId === 'torblende-senkrecht');
+  const cap = result.rows.find((row) => row.elementId === 'torblechkappe');
+  expect(cover).toBeTruthy();
+  expect(cap).toBeTruthy();
+  expect(cover.axisZ[2]).toBeCloseTo(1, 3);
+  expect(cover.world.min[2]).toBeCloseTo(result.board.min[2] + 0.002, 3);
+  expect(cover.world.max[2]).toBeCloseTo(result.board.max[2] + 0.002, 3);
+  expect(cap.axisZ[2]).toBeCloseTo(-1, 3);
+  expect(cap.world.min[2]).toBeCloseTo(result.board.min[2] - 0.011, 3);
+  expect(cap.world.max[2]).toBeCloseTo(result.board.min[2] + 0.001, 3);
+});
+
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
