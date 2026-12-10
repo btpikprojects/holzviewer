@@ -2437,7 +2437,11 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
 
     const details = () => d.state.facadeRows
       .filter((row) => row.params?.elementId === 'detail4')
-      .map((row) => ({ axisY: row.params.axisY, axisZ: row.params.axisZ }));
+      .map((row) => ({
+        axisY: row.params.axisY,
+        axisZ: row.params.axisZ,
+        mirrorLegs: row.params.mirrorLegs === true,
+      }));
 
     await d.autoPlaceDetail4();
     const first = details();
@@ -2462,12 +2466,14 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
   expect(result.first).toHaveLength(2);
   for (const row of result.first) {
     expect(row.axisY[2]).toBeCloseTo(1, 3);
+    expect(row.mirrorLegs).toBe(false);
   }
   expect(result.second).toHaveLength(2);
   for (const row of result.second) {
     // The overhang must follow the existing row's outward normal, not the
     // global model center or the camera, even for already placed rows.
     expect(row.axisY[2]).toBeCloseTo(-1, 3);
+    expect(row.mirrorLegs).toBe(false);
   }
 });
 
@@ -2505,13 +2511,19 @@ test('Detail 4 auto flips the overhang on a single-pitch high side', async ({ pa
     await d.autoPlaceDetail4();
     return d.state.facadeRows
       .filter((row) => row.params?.elementId === 'detail4')
-      .map((row) => ({ axisY: row.params.axisY, axisZ: row.params.axisZ }));
+      .map((row) => ({
+        axisY: row.params.axisY,
+        axisZ: row.params.axisZ,
+        mirrorLegs: row.params.mirrorLegs === true,
+      }));
   });
   expect(result).toHaveLength(2);
   for (const row of result) {
     // The high-side overhang must point away from the roof, opposite the
     // eave normal, not into the carport.
     expect(row.axisY[2]).toBeCloseTo(1, 3);
+    // The short 10 mm leg must sit on the outside edge of a single-pitch roof.
+    expect(row.mirrorLegs).toBe(true);
   }
 });
 

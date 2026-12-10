@@ -995,6 +995,11 @@ function buildFacadeCap(params) {
 
     const geometry = base.clone();
     geometry.scale(xScale, yScale, 1);
+    if (params.mirrorLegs === true) {
+      // Swap the 10 mm and 30 mm legs without moving the 61 mm web.
+      geometry.scale(1, -1, 1);
+      geometry.translate(0, rowHeight, 0);
+    }
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
@@ -3799,7 +3804,7 @@ function createFacadeUnderRow(startHit, endHit) {
 
 function facadeDetailRowParams({
   elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
-  detailKey, detailLabel,
+  detailKey, detailLabel, mirrorLegs = false,
 }) {
   const width = 1;
   const elementHeight = state.facadeElement?.id === elementId
@@ -3837,6 +3842,7 @@ function facadeDetailRowParams({
     detailKey: resolvedKey,
     detailLabel: resolvedLabel,
     ...(stretch ? { stretch: true } : {}),
+    ...(mirrorLegs ? { mirrorLegs: true } : {}),
   };
 }
 
@@ -4148,9 +4154,13 @@ function facadeDetail4OutwardHint(box, widthAxis) {
       upSlope = { distance, normal: normal.clone().negate() };
     }
   }
-  if (nearest && nearest.distance < 1.0) return nearest.normal;
-  if (upSlope && upSlope.distance < 30) return upSlope.normal;
-  return nearest ? nearest.normal : null;
+  if (nearest && nearest.distance < 1.0) {
+    return { normal: nearest.normal, upSlope: false };
+  }
+  if (upSlope && upSlope.distance < 30) {
+    return { normal: upSlope.normal, upSlope: true };
+  }
+  return nearest ? { normal: nearest.normal, upSlope: false } : null;
 }
 
 function createFacadeDetail4Row(hit, options = {}) {
@@ -4198,7 +4208,8 @@ function createFacadeDetail4Row(hit, options = {}) {
       ? widthAxis.dot(inward.normalize())
       : 0;
   }
-  const outwardHint = facadeDetail4OutwardHint(box, widthAxis);
+  const hint = facadeDetail4OutwardHint(box, widthAxis);
+  const outwardHint = hint?.normal || null;
   let vertical = down;
   let topY = box.max.y;
   let mirror = projection > 0.05;
@@ -4255,6 +4266,7 @@ function createFacadeDetail4Row(hit, options = {}) {
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
+    mirrorLegs: hint?.upSlope === true,
   });
 
   let placed = 0;
