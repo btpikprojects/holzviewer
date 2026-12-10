@@ -12872,14 +12872,21 @@ function createFacadeDetail4Row(hit) {
     || state.facadeElement?.height || 0.061;
   const center = box.getCenter(new THREE.Vector3());
   const widthCenter = (widthRange.min + widthRange.max) / 2;
+  // Detail 4 is a U-cover: the 61 mm web sits on the wood and the 10/30 mm
+  // legs wrap the post. Its mesh origin is at the open end, so sink the whole
+  // profile into the post until the 1 mm web is flush with the wood. The
+  // remaining 1 mm keeps the outer face just proud, so it stays visible.
+  // The 10 mm side shift aligns the short leg with the 40 mm face edge.
+  const woodOffset = 0.030;
+  const sideOffset = 0.010;
   const origin = center.clone();
   origin.addScaledVector(
     widthAxis,
-    (widthCenter - profileWidth / 2) - center.dot(widthAxis),
+    (widthCenter - profileWidth / 2 + sideOffset) - center.dot(widthAxis),
   );
   origin.addScaledVector(
     normal,
-    (frontRange.max + 0.001) - center.dot(normal),
+    (frontRange.max + 0.001 - woodOffset) - center.dot(normal),
   );
   // The basis (down, widthAxis, normal) is right-handed, so the quaternion is
   // a pure rotation. Starting from the post top lets the run cover the full

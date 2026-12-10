@@ -2165,10 +2165,10 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
         x: worldSize.x,
         y: worldSize.y,
         z: worldSize.z,
-        minY: world.min.y,
-        maxY: world.max.y,
+        min: [world.min.x, world.min.y, world.min.z],
+        max: [world.max.x, world.max.y, world.max.z],
       },
-      originY: params.origin[1],
+      origin: params.origin,
       typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
       groups,
     };
@@ -2188,9 +2188,13 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   expect(result.world.y).toBeCloseTo(3.01, 2);
   expect(result.world.x).toBeCloseTo(0.03, 2);
   expect(result.world.z).toBeCloseTo(0.061, 2);
-  expect(result.world.minY).toBeCloseTo(-0.01, 2);
-  expect(result.world.maxY).toBeCloseTo(3, 2);
-  expect(result.originY).toBeCloseTo(3, 2);
+  expect(result.world.min[0]).toBeCloseTo(0.031, 3);
+  expect(result.world.max[0]).toBeCloseTo(0.061, 3);
+  expect(result.world.min[1]).toBeCloseTo(-0.01, 2);
+  expect(result.world.max[1]).toBeCloseTo(3, 2);
+  expect(result.world.min[2]).toBeCloseTo(-0.0205, 3);
+  expect(result.world.max[2]).toBeCloseTo(0.0405, 3);
+  expect(result.origin[1]).toBeCloseTo(3, 2);
   expect(result.typeName).toBe('Detail 4');
   expect(result.groups).toHaveLength(1);
   expect(result.groups[0].name).toBe('Detail 4');
