@@ -75,3 +75,22 @@
 - [x] A low-horizontal test proves 120 mm boards are recognized.
 - [x] `stretch` is kept in the facade payload.
 - [x] Verify the real `Obertraubling.obj`: 16 openings, one stretched piece each.
+
+### Task 6: Auto placement and grouped detail panel
+
+**Files:**
+- Modify: `src/app/90-facade-rows.js`
+- Modify: `src/app/91-facade-mode.js`
+- Modify: `src/app/99-render-loop.js`
+- Modify: `src/library/facade-payload.js`
+- Modify: `src/ui/i18n.js`
+- Modify: `styles/facade.css`
+- Modify: `tests/facade.spec.js`
+
+- [x] Add an `Авто` button to each Detail 1 library card.
+- [x] Auto finds board-like Blendes, groups them into rows, places a frame on
+      every board and a stretched span in every opening; one history entry.
+- [x] Panel merges all Detail 1 rows into one type group and length groups
+      labelled `Detail 1`, length, count; no per-row names.
+- [x] Raise the facade row limit to 500 for auto-placed details.
+- [x] E2E covers auto frames + spans + grouped panel + no duplicates.

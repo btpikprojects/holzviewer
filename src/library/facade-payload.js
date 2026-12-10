@@ -1,5 +1,5 @@
 export const FACADE_SCHEMA = 1;
-export const MAX_FACADE_ROWS = 200;
+export const MAX_FACADE_ROWS = 500;
 export const MAX_FACADE_BYTES = 300_000;
 
 const DEFAULT_COLOR = '#c7d0da';

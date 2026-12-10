@@ -2783,6 +2783,88 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(2);
 });
 
+test('Detail 1 auto places frames on every Blende and spans every opening', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  const spanCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' });
+  await spanCard.locator('.facade-auto-btn').click();
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
+    { timeout: 15000 },
+  ).toBe(9);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const round = (value) => Math.round(value * 1000) / 1000;
+    const rows = d.state.facadeRows.map((row) => ({
+      elementId: row.params.elementId,
+      detail: row.params.detail === true,
+      stretch: row.params.stretch === true,
+      length: round(row.params.length || 0),
+      sheets: row.group.children
+        .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+        .length,
+    }));
+    const type = [...globalThis.document.querySelectorAll('.facade-type-group')]
+      .find((el) => el.querySelector('.facade-type-group-name')?.textContent.trim() === 'Detail 1');
+    const groups = type ? [...type.querySelectorAll('.facade-elements-group')].map((el) => ({
+      name: el.querySelector('.facade-elements-group-name')?.textContent.trim(),
+      length: el.querySelector('.facade-sheet-length')?.textContent.trim(),
+      count: el.querySelector('.facade-elements-group-count')?.textContent.trim(),
+      items: [...el.querySelectorAll('.facade-sheet-item .facade-sheet-length')]
+        .map((node) => node.textContent.trim()),
+    })) : [];
+    return {
+      rows,
+      typeName: type?.querySelector('.facade-type-group-name')?.textContent.trim() || null,
+      typeCount: type?.querySelector('.facade-type-group-count')?.textContent.trim() || null,
+      groups,
+    };
+  });
+
+  const frames = result.rows.filter((row) => row.elementId === 'detail1-blende');
+  const spans = result.rows.filter((row) => row.elementId === 'detail1-span');
+  expect(frames).toHaveLength(7);
+  expect(spans).toHaveLength(2);
+  expect(result.rows.every((row) => row.detail)).toBe(true);
+  expect(frames.every((row) => row.sheets >= 1)).toBe(true);
+  expect(spans.every((row) => row.stretch === true)).toBe(true);
+  expect(spans.every((row) => Math.abs(row.length - 0.275) < 0.002)).toBe(true);
+
+  expect(result.typeName).toBe('Detail 1');
+  expect(result.typeCount).toBe('21');
+  expect(result.groups).toHaveLength(3);
+  const groups = [...result.groups].sort((a, b) => Number(a.count) - Number(b.count));
+  expect(groups.map((group) => group.name)).toEqual(['Detail 1', 'Detail 1', 'Detail 1']);
+  expect(groups.map((group) => group.count)).toEqual(['2', '3', '16']);
+  expect(groups[0].length).toContain('0,275');
+  expect(groups[1].length).toContain('0,55');
+  expect(groups[2].length).toContain('3,01');
+  expect(groups[0].items).toHaveLength(2);
+  expect(groups[0].items.every((item) => item.includes('0,275'))).toBe(true);
+
+  // A second auto pass must not duplicate anything.
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1000);
+  await page.locator('.facade-card').filter({ hasText: 'Detail 1 — Протяжка' })
+    .locator('.facade-auto-btn').click();
+  await page.waitForTimeout(1000);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length))
+    .toBe(9);
+});
+
 async function placeDetailRunForOpenBoards(page, fixture) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);

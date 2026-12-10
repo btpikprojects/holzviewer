@@ -3935,33 +3935,29 @@ function facadeDetailSpanExists(startBox, minWidth, maxWidth, widthAxis, frontNo
   return false;
 }
 
-function createFacadeDetailFrameRow(hit) {
+function facadeDetailFrameRows(hit, {
+  elementId = 'detail1-blende',
+  color = state.facadeColor,
+} = {}) {
   const box = hit?.boardBox?.clone?.();
-  if (!box || box.isEmpty()) return;
+  if (!box || box.isEmpty()) return null;
 
   const normal = hit.normal?.clone();
-  if (!normal) return;
+  if (!normal) return null;
   normal.y = 0;
-  if (normal.lengthSq() < 1e-8) return;
+  if (normal.lengthSq() < 1e-8) return null;
   normal.normalize();
 
   const up = new THREE.Vector3(0, 1, 0);
   const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
-  if (widthAxis.lengthSq() < 1e-8) return;
+  if (widthAxis.lengthSq() < 1e-8) return null;
 
   const widthRange = facadeBoxProjection(box, widthAxis);
   const frontRange = facadeBoxProjection(box, normal);
   const height = box.max.y - box.min.y;
   const thickness = frontRange.max - frontRange.min;
   const width = widthRange.max - widthRange.min;
-  if (!(height >= 0.3) || !(thickness >= 0.02) || !(width >= 0.1)) {
-    toast(t('facadeDetailNoHit'), 'info', 2400);
-    return;
-  }
-  if (facadeDetailFrameExists(box)) {
-    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
-    return;
-  }
+  if (!(height >= 0.3) || !(thickness >= 0.02) || !(width >= 0.1)) return null;
 
   const center = box.getCenter(new THREE.Vector3());
   const pointAt = (widthCoord, y, frontCoord) => {
@@ -3976,8 +3972,6 @@ function createFacadeDetailFrameRow(hit) {
   const back = front - thickness;
   const left = widthRange.min;
   const right = widthRange.max;
-  const elementId = state.facadeElement?.id || 'detail1-blende';
-  const color = state.facadeElement?.color || state.facadeColor;
   const rowSides = facadeDetailRowSides(box, normal, widthAxis);
   const rows = [];
 
@@ -4017,6 +4011,26 @@ function createFacadeDetailFrameRow(hit) {
     rows.push(facadeDetailRowParams({
       elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color,
     }));
+  }
+
+  return rows;
+}
+
+function createFacadeDetailFrameRow(hit) {
+  const box = hit?.boardBox?.clone?.();
+  if (!box || box.isEmpty()) return;
+  if (facadeDetailFrameExists(box)) {
+    toast(t('facadeDetailAlreadyPlaced'), 'info', 2600);
+    return;
+  }
+
+  const rows = facadeDetailFrameRows(hit, {
+    elementId: state.facadeElement?.id || 'detail1-blende',
+    color: state.facadeElement?.color || state.facadeColor,
+  });
+  if (!rows?.length) {
+    toast(t('facadeDetailNoHit'), 'info', 2400);
+    return;
   }
 
   let placed = 0;
@@ -4374,6 +4388,167 @@ function createFacadeDetailRunRow(startHit, endHit) {
     toast(t('facadeDetailRunFailed'), 'info', 3000);
   }
   resetFacadeRoofPlacement();
+}
+
+function facadeDetailAutoRuns() {
+  const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
+  const up = new THREE.Vector3(0, 1, 0);
+  const rows = [];
+
+  for (const element of state.facadeDetailTargets || []) {
+    if (!element.object) continue;
+    const box = new THREE.Box3().setFromObject(element.object);
+    if (box.isEmpty()) continue;
+    const size = box.getSize(new THREE.Vector3());
+    if (size.y < 1.0) continue;
+    const horizontal = [size.x, size.z].sort((a, b) => a - b);
+    if (horizontal[0] < 0.02 || horizontal[0] > 0.2) continue;
+    // Auto placement targets board-like Blendes, not wide OSB panels.
+    if (horizontal[1] < 0.3 || horizontal[1] > 0.9) continue;
+
+    const shortAxis = size.x >= size.z ? 'z' : 'x';
+    const center = box.getCenter(new THREE.Vector3());
+    let sign = center[shortAxis] - modelCenter[shortAxis] < 0 ? -1 : 1;
+    if (Math.abs(center[shortAxis] - modelCenter[shortAxis]) < 1e-4) {
+      sign = camera.position[shortAxis] - center[shortAxis] < 0 ? -1 : 1;
+    }
+    const frontNormal = new THREE.Vector3();
+    frontNormal[shortAxis] = sign;
+    const widthAxis = new THREE.Vector3().crossVectors(up, frontNormal).normalize();
+    if (widthAxis.lengthSq() < 1e-8) continue;
+
+    const frontRange = facadeBoxProjection(box, frontNormal);
+    const front = frontRange.max;
+    const thickness = frontRange.max - frontRange.min;
+    const height = size.y;
+    const bottomY = box.min.y;
+    let row = rows.find((candidate) => (
+      candidate.frontNormal.dot(frontNormal) > 0.99
+      && Math.abs(candidate.front - front) <= 0.12
+      && Math.abs(candidate.thickness - thickness) <= 0.03
+      && Math.abs(candidate.height - height) <= 0.3
+      && Math.abs(candidate.bottomY - bottomY) <= 0.3
+      && Math.abs(candidate.widthAxis.dot(widthAxis)) > 0.99
+    ));
+    if (!row) {
+      row = {
+        frontNormal, widthAxis, front, thickness, height, bottomY, boards: [],
+      };
+      rows.push(row);
+    }
+    row.boards.push({ element, box, width: facadeBoxProjection(box, widthAxis) });
+  }
+
+  const runs = [];
+  for (const row of rows) {
+    row.boards.sort((a, b) => a.width.min - b.width.min);
+    let run = [];
+    const flush = () => {
+      if (run.length) runs.push({ ...row, boards: run });
+      run = [];
+    };
+    for (const board of row.boards) {
+      if (run.length) {
+        const previous = run[run.length - 1];
+        // Two separate structures on the same plane must not be joined into
+        // one enormous Detail 1 run.
+        if (board.width.min - previous.width.max > 6) flush();
+      }
+      run.push(board);
+    }
+    flush();
+  }
+  return runs;
+}
+
+function autoPlaceDetail1(element = state.facadeElement) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  prepareFacadeTargets();
+  const runs = facadeDetailAutoRuns();
+  const color = element?.color || state.facadeColor;
+  const paramsList = [];
+  let gaps = 0;
+
+  for (const run of runs) {
+    for (const board of run.boards) {
+      if (facadeDetailFrameExists(board.box)) continue;
+      const hit = {
+        point: board.box.getCenter(new THREE.Vector3()),
+        normal: run.frontNormal.clone(),
+        element: board.element,
+        kind: 'surface',
+        boardBox: board.box.clone(),
+      };
+      const rows = facadeDetailFrameRows(hit, {
+        elementId: 'detail1-blende',
+        color,
+      });
+      if (rows?.length) paramsList.push(...rows);
+    }
+
+    for (let index = 1; index < run.boards.length; index += 1) {
+      const left = run.boards[index - 1];
+      const right = run.boards[index];
+      const minWidth = left.width.max;
+      const maxWidth = right.width.min;
+      if (!(maxWidth - minWidth >= 0.05)) continue;
+      if (facadeDetailSpanExists(
+        left.box, minWidth, maxWidth, run.widthAxis, run.frontNormal,
+      )) continue;
+      const placement = facadeDetailSpanPlacement(
+        left.box,
+        run.frontNormal,
+        run.widthAxis,
+        minWidth,
+        maxWidth,
+        color,
+        { stretch: true, fallback: true },
+      );
+      if (placement?.params) {
+        paramsList.push(placement.params);
+        gaps += 1;
+      }
+    }
+  }
+
+  if (!paramsList.length) {
+    const existing = state.facadeRows.some((row) => row.params?.detail === true);
+    toast(
+      existing ? t('facadeDetailAutoAlready') : t('facadeDetailAutoNothing'),
+      'info',
+      3200,
+    );
+    return;
+  }
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    for (const params of paramsList) {
+      const group = buildFacadeCap(params);
+      if (!group) continue;
+      placed += group.children.length;
+      state.facadeRows.push({ group, params });
+    }
+    if (placed > 0) {
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (placed > 0) {
+    setFacadeOpen(false);
+    toast(t('facadeDetailAutoPlaced', {
+      rows: paramsList.length,
+      gaps,
+    }), 'info', 3500);
+  } else {
+    toast(t('facadeDetailAutoNothing'), 'warn', 3200);
+  }
 }
 
 function createFacadeBlendeRow(startHit, endHit) {
@@ -4805,9 +4980,10 @@ function renderFacadeElements() {
 
   for (const element of state.facadeElements) {
     if (element.hidden === true) continue;
-    const card = document.createElement('button');
-    card.type = 'button';
+    const card = document.createElement('div');
     card.className = 'facade-card';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', element.name);
 
     const preview = document.createElement('span');
@@ -4831,6 +5007,31 @@ function renderFacadeElements() {
 
     card.append(preview, name, meta);
     card.addEventListener('click', () => selectFacadeElement(element));
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        selectFacadeElement(element);
+      }
+    });
+
+    if (element.placement === 'detail') {
+      const auto = document.createElement('button');
+      auto.type = 'button';
+      auto.className = 'facade-auto-btn';
+      auto.textContent = t('facadeDetailAutoButton');
+      auto.title = t('facadeDetailAutoTitle');
+      auto.setAttribute('aria-label', `${t('facadeDetailAutoTitle')}: ${element.name}`);
+      auto.addEventListener('click', (event) => {
+        event.stopPropagation();
+        autoPlaceDetail1(element);
+      });
+      auto.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+      });
+      card.append(auto);
+    }
+
     dom.facadeGrid.append(card);
     requestFacadePreview(element, preview);
   }

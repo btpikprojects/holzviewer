@@ -53,6 +53,7 @@
     border-radius: 14px;
     background: rgba(255, 255, 255, .03);
     color: var(--text);
+    font: inherit;
     text-align: left;
     cursor: pointer;
     transition: transform .22s, border-color .22s, box-shadow .22s;
@@ -62,6 +63,37 @@
     transform: translateY(-3px);
     border-color: rgba(215, 255, 99, .32);
     box-shadow: 0 18px 40px rgba(0, 0, 0, .3), 0 0 0 1px rgba(215, 255, 99, .06);
+  }
+
+  .facade-card:focus-visible {
+    outline: 2px solid rgba(215, 255, 99, .55);
+    outline-offset: 2px;
+  }
+
+  .facade-auto-btn {
+    margin: 0 14px 14px;
+    padding: 8px 10px;
+    border: 1px solid rgba(215, 255, 99, .35);
+    border-radius: 8px;
+    background: rgba(215, 255, 99, .1);
+    color: #d7ff63;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .18s, border-color .18s;
+  }
+
+  .facade-auto-btn:hover {
+    border-color: rgba(215, 255, 99, .65);
+    background: rgba(215, 255, 99, .2);
+  }
+
+  .facade-auto-btn:focus-visible {
+    outline: 2px solid rgba(215, 255, 99, .65);
+    outline-offset: 2px;
   }
 
   .facade-card-preview {

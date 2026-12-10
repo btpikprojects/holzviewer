@@ -1744,6 +1744,7 @@ function updateFacadeHud() {
 }
 
 const FACADE_GROUP_LABEL = 'wandtrapezblezh';
+const FACADE_DETAIL_TYPE_KEY = 'detail1';
 
 function clearFacadeSheetOutline() {
   for (const child of [...facadeSelectionGroup.children]) {
@@ -1815,7 +1816,9 @@ function renderFacadeSheetPanel(openPanel = false) {
     let typeGroup = typeGroups.get(typeKey);
 
     if (!typeGroup) {
-      const typeName = rowElement?.name || typeKey;
+      const typeName = typeKey === FACADE_DETAIL_TYPE_KEY
+        ? t('facadeDetailGroupName')
+        : (rowElement?.name || typeKey);
       const typeColor = (rowParams.color || state.facadeColor).toLowerCase();
       const typeEl = document.createElement('div');
       typeEl.className = 'facade-type-group';
@@ -1911,6 +1914,12 @@ function renderFacadeSheetPanel(openPanel = false) {
     }
 
     typeGroup.rows.push({ row, rowIndex, sheets });
+
+    if (rowParams.detail === true) {
+      typeGroup.detailRows = typeGroup.detailRows || [];
+      typeGroup.detailRows.push({ row, rowIndex, sheets });
+      return;
+    }
 
     const group = document.createElement('div');
     group.className = 'facade-elements-group';
@@ -2106,6 +2115,12 @@ function renderFacadeSheetPanel(openPanel = false) {
   });
 
   for (const typeGroup of typeGroups.values()) {
+    if (typeGroup.detailRows?.length) {
+      renderFacadeDetailGroups(typeGroup.body, typeGroup.detailRows);
+    }
+  }
+
+  for (const typeGroup of typeGroups.values()) {
     const sheetCount = typeGroup.rows
       .reduce((total, item) => total + item.sheets.length, 0);
     const hiddenRows = typeGroup.rows
@@ -2133,8 +2148,171 @@ function renderFacadeSheetPanel(openPanel = false) {
   else setFacadePanelOpen(state.facadePanelOpen);
 }
 
+function facadeDetailLengthLabel(length) {
+  return formatFacadeSheetLength(length).replace(/^L = /, '');
+}
+
+function renderFacadeDetailGroups(host, entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const length = Number(entry.row.params?.length) || 0;
+    const key = Math.round(length * 1000);
+    if (!groups.has(key)) groups.set(key, { length, entries: [] });
+    groups.get(key).entries.push(entry);
+  }
+
+  const ordered = [...groups.entries()].sort((a, b) => a[1].length - b[1].length);
+  for (const [key, groupData] of ordered) {
+    const { length, entries: groupEntries } = groupData;
+    const expandKey = `detail:${key}`;
+    const expanded = state.facadeExpandedRows.has(expandKey);
+    const label = facadeDetailLengthLabel(length);
+    const pieceCount = groupEntries
+      .reduce((total, entry) => total + entry.sheets.length, 0);
+    const group = document.createElement('div');
+    group.className = 'facade-elements-group';
+    group.classList.toggle('collapsed', !expanded);
+
+    const head = document.createElement('div');
+    head.className = 'facade-elements-group-head';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', String(expanded));
+    head.setAttribute(
+      'aria-label',
+      `${t('facadeDetailGroupName')}, ${label}, ${pieceCount}`,
+    );
+
+    const caret = document.createElement('button');
+    caret.type = 'button';
+    caret.className = 'facade-group-caret';
+    caret.setAttribute('aria-label', expanded ? t('historyHide') : t('historyShow'));
+    const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
+    caretSvg.setAttribute('viewBox', '0 0 24 24');
+    caretSvg.setAttribute('aria-hidden', 'true');
+    const caretUse = document.createElementNS(SVG_NAMESPACE, 'use');
+    caretUse.setAttribute('href', '#i-chevron');
+    caretSvg.append(caretUse);
+    caret.append(caretSvg);
+
+    const dot = document.createElement('span');
+    dot.className = 'facade-elements-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const color = (groupEntries[0].row.params?.color || state.facadeColor).toLowerCase();
+    dot.style.background = color;
+    dot.style.boxShadow = `0 0 8px ${color}80`;
+
+    const name = document.createElement('span');
+    name.className = 'facade-elements-group-name';
+    name.textContent = t('facadeDetailGroupName');
+
+    const lengthEl = document.createElement('span');
+    lengthEl.className = 'facade-sheet-length';
+    lengthEl.textContent = label;
+
+    const count = document.createElement('span');
+    count.className = 'facade-elements-group-count';
+    count.textContent = String(pieceCount);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'facade-group-delete';
+    remove.setAttribute('aria-label', `${t('facadeDetailDeleteGroup')} ${label}`);
+    remove.append(facadeTrashIcon());
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      deleteFacadeDetailGroup(groupEntries);
+    });
+    remove.addEventListener('keydown', (event) => event.stopPropagation());
+
+    head.append(caret, dot, name, lengthEl, count, remove);
+
+    const toggle = () => {
+      if (state.facadeExpandedRows.has(expandKey)) state.facadeExpandedRows.delete(expandKey);
+      else state.facadeExpandedRows.add(expandKey);
+      renderFacadeSheetPanel(false);
+    };
+    head.addEventListener('click', toggle);
+    head.addEventListener('keydown', (event) => {
+      if (event.target !== head) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggle();
+      }
+    });
+
+    const list = document.createElement('div');
+    list.className = 'facade-sheet-list';
+    for (const entry of groupEntries) {
+      const sheetRow = document.createElement('div');
+      sheetRow.className = 'facade-sheet-row';
+      sheetRow.classList.toggle('is-hidden', entry.row.params?.hidden === true);
+
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'facade-sheet-item';
+      item.classList.toggle('is-selected', state.facadeSelected?.row === entry.row);
+      const itemLength = document.createElement('span');
+      itemLength.className = 'facade-sheet-length';
+      itemLength.textContent = label;
+      item.append(itemLength);
+      item.addEventListener('click', () => {
+        state.facadeExpandedRows.add(expandKey);
+        const sheet = entry.sheets[0];
+        if (sheet) selectFacadeSheet(sheet);
+      });
+
+      const eye = makeEyeControl();
+      eye.button.classList.add('facade-sheet-eye');
+      setFacadeEyeState(
+        eye,
+        entry.row.params?.hidden !== true,
+        `${t('facadeDetailGroupName')} ${label}`,
+      );
+      eye.button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setFacadeRowHidden(entry.rowIndex, entry.row.params?.hidden !== true);
+      });
+
+      const sheetRemove = document.createElement('button');
+      sheetRemove.type = 'button';
+      sheetRemove.className = 'facade-sheet-delete';
+      sheetRemove.setAttribute('aria-label', `${t('facadeDeleteRow')} ${label}`);
+      sheetRemove.append(facadeTrashIcon());
+      sheetRemove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteFacadeRow(entry.rowIndex);
+      });
+
+      sheetRow.append(item, eye.button, sheetRemove);
+      list.append(sheetRow);
+    }
+
+    group.append(head, list);
+    host.append(group);
+  }
+}
+
+function deleteFacadeDetailGroup(entries) {
+  if (!entries?.length) return;
+  const targets = new Set(entries.map((entry) => entry.row));
+  recordHistoryAction(t('historyFacadeDeleteRow'), () => {
+    const paramsList = state.facadeRows
+      .filter((row) => !targets.has(row))
+      .map((row) => row.params);
+    const panelScroll = dom.facadeGroups.scrollTop;
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+  toast(t('facadeDetailGroupDeleted'), 'info', 6500, {
+    label: t('undo'),
+    onClick: undoHistory,
+  });
+}
+
 function facadeRowTypeKey(row) {
   const params = row?.params || {};
+  if (params.detail === true) return FACADE_DETAIL_TYPE_KEY;
   return params.elementId || params.kind || 'wall';
 }
 
