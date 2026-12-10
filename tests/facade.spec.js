@@ -2078,9 +2078,9 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   expect(result.rowHeight).toBeCloseTo(0.059, 2);
   expect(result.length).toBeCloseTo(8, 1);
   expect(result.count).toBe(3);
-  expect(result.originY).toBeCloseTo(0.442, 3);
+  expect(result.originY).toBeCloseTo(0.4435, 3);
   expect(result.originAlongZ).toBeCloseTo(result.front + 0.001 - 0.12, 3);
-  expect(result.bottomY).toBeCloseTo(0.383, 2);
+  expect(result.bottomY).toBeCloseTo(0.3845, 2);
   expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.45, 6.9]);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(3.65, 2);
   expect(result.pieces[2].visibleWidth).toBeCloseTo(1.1, 2);

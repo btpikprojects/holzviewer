@@ -92,7 +92,7 @@
       "color": "#383e42",
       "placement": "cap",
       "anchor": "top",
-      "capLift": 0.002,
+      "capLift": 0.0035,
       "capInset": 0.12
     },
     {
