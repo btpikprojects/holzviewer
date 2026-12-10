@@ -13091,6 +13091,9 @@ function facadeDetail4OutwardHint(box, widthAxis) {
   for (const row of state.facadeRows || []) {
     const params = row.params || {};
     if (params.elementId === 'detail4' || params.detail === true) continue;
+    if (params.elementId === 'torblechkappe' || params.elementId === 'torblende-senkrecht') {
+      continue;
+    }
     const origin = new THREE.Vector3().fromArray(params.origin || []);
     if (!Number.isFinite(origin.x)) continue;
     const normal = new THREE.Vector3().fromArray(params.axisZ || []);
@@ -13411,37 +13414,30 @@ async function autoPlaceTorblechkappe(element = state.facadeElement) {
   }
 }
 
-function createFacadeTorblendeRow(hit) {
-  const box = hit?.boardBox?.clone?.();
-  if (!box || box.isEmpty()) return;
+function facadeTorblendeParams(box, normal, element = state.facadeElement) {
+  if (!box || box.isEmpty()) return null;
   const size = box.getSize(new THREE.Vector3());
-  if (size.y < 0.3) {
-    toast(t('facadeTorblendeNoHit'), 'info', 2400);
-    return;
-  }
+  if (size.y < 0.3) return null;
 
-  const normal = hit.normal?.clone();
-  if (!normal) return;
-  normal.y = 0;
-  if (normal.lengthSq() < 1e-8) return;
-  normal.normalize();
+  const dir = normal?.clone?.();
+  if (!dir) return null;
+  dir.y = 0;
+  if (dir.lengthSq() < 1e-8) return null;
+  dir.normalize();
 
   const up = new THREE.Vector3(0, 1, 0);
-  const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
-  if (widthAxis.lengthSq() < 1e-8) return;
+  const widthAxis = new THREE.Vector3().crossVectors(up, dir).normalize();
+  if (widthAxis.lengthSq() < 1e-8) return null;
   const widthRange = facadeBoxProjection(box, widthAxis);
-  const frontRange = facadeBoxProjection(box, normal);
+  const frontRange = facadeBoxProjection(box, dir);
   const boardWidth = widthRange.max - widthRange.min;
-  if (!(boardWidth >= 0.1)) {
-    toast(t('facadeTorblendeNoHit'), 'info', 2400);
-    return;
-  }
+  if (!(boardWidth >= 0.1)) return null;
 
-  const element = state.facadeElement || {};
-  const id = element.id || 'torblende-senkrecht';
+  const target = element || {};
+  const id = target.id || 'torblende-senkrecht';
   const base = state.facadeGeometries?.[id]?.base;
-  const panelWidth = base?.width || element.width || 0.555;
-  const panelHeight = base?.height || element.height || 1;
+  const panelWidth = base?.width || target.width || 0.555;
+  const panelHeight = base?.height || target.height || 1;
   const depth = base?.depth || 0.08;
   const coverWidth = boardWidth + 0.005;
   // The profile is one board high plus a 10 mm skirt below the board.
@@ -13452,18 +13448,18 @@ function createFacadeTorblendeRow(hit) {
   // The local +X axis runs from the left cover edge to the right one, so the
   // 555 mm profile overhangs a 550 mm Blende by 2.5 mm per side.
   origin.addScaledVector(widthAxis, (widthRange.min - 0.0025) - center.dot(widthAxis));
-  // The U-web is the local max-z face. Keep it 1 mm proud of the front face;
+  // The U-web is the local max-z face. Keep it 2 mm proud of the front face;
   // the two legs run back around the sides of the Blende.
-  origin.addScaledVector(normal, (frontRange.max + 0.001 - depth) - center.dot(normal));
+  origin.addScaledVector(dir, (frontRange.max + 0.002 - depth) - center.dot(dir));
   origin.y = bottomY;
 
-  const params = {
+  return {
     kind: 'blende',
     elementId: id,
     origin: origin.toArray(),
     axisX: widthAxis.toArray(),
     axisY: up.toArray(),
-    axisZ: normal.toArray(),
+    axisZ: dir.toArray(),
     width: panelWidth,
     height: panelHeight,
     rowHeight: coverHeight,
@@ -13472,11 +13468,19 @@ function createFacadeTorblendeRow(hit) {
     length: coverWidth,
     bottomY,
     offset: 0,
-    color: element.color || state.facadeColor,
+    color: target.color || state.facadeColor,
     strip: true,
     cap: true,
     stretch: true,
   };
+}
+
+function createFacadeTorblendeRow(hit) {
+  const params = facadeTorblendeParams(hit?.boardBox, hit?.normal);
+  if (!params) {
+    toast(t('facadeTorblendeNoHit'), 'info', 2400);
+    return;
+  }
 
   let placed = 0;
   recordHistoryAction(t('historyFacade'), () => {
@@ -13495,6 +13499,73 @@ function createFacadeTorblendeRow(hit) {
     toast(t('facadeBadRow'), 'warn', 2600);
   }
   resetFacadeRoofPlacement();
+}
+
+async function autoPlaceTorblende(element = state.facadeElement) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  let target = element?.detailMode === 'torblende-senkrecht' ? element : null;
+  if (!target) {
+    await loadFacadeElements();
+    target = (state.facadeElements || [])
+      .find((item) => item.detailMode === 'torblende-senkrecht') || null;
+  }
+  if (!target) {
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  try {
+    await ensureFacadeElement(target);
+  } catch (error) {
+    console.error('Torblende Senkrecht geometry failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+
+  prepareFacadeTargets();
+  // Reuse the Detail 1 board detector: it already isolates vertical Blende
+  // boards and resolves the outward side from the nearest saved facade row.
+  const paramsList = [];
+  for (const run of facadeDetailAutoRuns()) {
+    for (const board of run.boards) {
+      const params = facadeTorblendeParams(board.box, run.frontNormal, target);
+      if (params) paramsList.push(params);
+    }
+  }
+
+  let rows = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    // Auto is a full recompute: old covers carry the previous offset and may
+    // sit on boards that no longer exist.
+    for (let index = state.facadeRows.length - 1; index >= 0; index -= 1) {
+      const row = state.facadeRows[index];
+      if (row.params?.elementId !== 'torblende-senkrecht') continue;
+      state.facadeRows.splice(index, 1);
+      facadeGroup.remove(row.group);
+      disposeFacadeRowGroup(row.group);
+    }
+    for (const params of paramsList) {
+      const group = buildFacadeCap(params);
+      if (!group) continue;
+      rows += group.children.length;
+      state.facadeRows.push({ group, params });
+    }
+    if (rows > 0) {
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
+  if (rows > 0) {
+    setFacadeOpen(false);
+    toast(t('facadeTorblendeAutoPlaced', { n: rows }), 'info', 3500);
+  } else {
+    toast(t('facadeTorblendeAutoNothing'), 'warn', 3200);
+  }
 }
 
 function facadeDetailSpanPlacement(
@@ -13844,7 +13915,8 @@ function facadeDetail1FrontHint(box, shortAxis) {
     const params = row.params || {};
     if (params.elementId === 'detail1-blende'
       || params.elementId === 'detail1-span'
-      || params.elementId === 'torblechkappe') {
+      || params.elementId === 'torblechkappe'
+      || params.elementId === 'torblende-senkrecht') {
       continue;
     }
     const origin = new THREE.Vector3().fromArray(params.origin || []);
@@ -14639,12 +14711,15 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail' && element.detailMode !== 'torblende-senkrecht') {
+    if (element.placement === 'detail') {
       const isSide4 = element.detailMode === 'side4';
       const isTorblech = element.detailMode === 'torblechkappe';
-      const autoTitle = isTorblech
-        ? t('facadeTorblechAutoTitle')
-        : (isSide4 ? t('facadeDetail4AutoTitle') : t('facadeDetailAutoTitle'));
+      const isTorblende = element.detailMode === 'torblende-senkrecht';
+      const autoTitle = isTorblende
+        ? t('facadeTorblendeAutoTitle')
+        : (isTorblech
+          ? t('facadeTorblechAutoTitle')
+          : (isSide4 ? t('facadeDetail4AutoTitle') : t('facadeDetailAutoTitle')));
       const auto = document.createElement('button');
       auto.type = 'button';
       auto.className = 'facade-auto-btn';
@@ -14653,6 +14728,10 @@ function renderFacadeElements() {
       auto.setAttribute('aria-label', `${autoTitle}: ${element.name}`);
       auto.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (isTorblende) {
+          void autoPlaceTorblende(element);
+          return;
+        }
         if (isTorblech) {
           void autoPlaceTorblechkappe(element);
           return;
@@ -14872,7 +14951,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
 }
 
 let lastViewKey = '';
