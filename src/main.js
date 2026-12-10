@@ -13266,9 +13266,9 @@ function facadeTorblechParams(box, normal, point = null, element = state.facadeE
   // right board edge to the left one, so the cap is centered exactly.
   origin.addScaledVector(widthAxis, widthRange.max - center.dot(widthAxis));
   // The mesh is depth-flipped at load, so its wide flat face is local z=0.
-  // Seat that face directly on the rear of the Blende; the 12 mm return runs
-  // away from the board.
-  origin.addScaledVector(dir, frontRange.min - center.dot(dir));
+  // Sink it 1 mm into the rear of the Blende; the 12 mm return runs away from
+  // the board.
+  origin.addScaledVector(dir, (frontRange.min + 0.001) - center.dot(dir));
   origin.y = bottomY;
 
   return {

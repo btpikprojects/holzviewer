@@ -2720,6 +2720,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
       elementId: row.params.elementId,
       length: row.params.length,
       height: row.params.height,
+      color: row.params.color,
       axisZ: row.params.axisZ,
       origin: row.params.origin,
       world: {
@@ -2731,12 +2732,13 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   expect(result.elementId).toBe('torblechkappe');
   expect(result.length).toBeCloseTo(0.55, 2);
   expect(result.height).toBeCloseTo(0.38, 2);
+  expect(result.color.toLowerCase()).toBe('#a5a5a5');
   expect(result.axisZ[2]).toBeCloseTo(-1, 2);
   expect(result.origin[1]).toBeCloseTo(screen.groundY + 0.001, 3);
   expect(result.world.min[1]).toBeCloseTo(screen.groundY + 0.001, 3);
   expect(result.world.max[1]).toBeCloseTo(screen.groundY + 0.381, 2);
-  expect(result.world.min[2]).toBeCloseTo(screen.box.min[2] - 0.012, 3);
-  expect(result.world.max[2]).toBeCloseTo(screen.box.min[2], 3);
+  expect(result.world.min[2]).toBeCloseTo(screen.box.min[2] - 0.011, 3);
+  expect(result.world.max[2]).toBeCloseTo(screen.box.min[2] + 0.001, 3);
   expect(result.world.min[0]).toBeCloseTo(screen.box.min[0], 2);
   expect(result.world.max[0]).toBeCloseTo(screen.box.max[0], 2);
 });
@@ -2819,7 +2821,7 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
       && Math.abs(candidate.max[0] - row.world.max[0]) < 0.01
     ));
     expect(board).toBeTruthy();
-    expect(row.world.max[2]).toBeCloseTo(board.min[2], 3);
+    expect(row.world.max[2]).toBeCloseTo(board.min[2] + 0.001, 3);
   }
 
   // A second AUTO is a full recompute: it must replace the rows, not add more.
