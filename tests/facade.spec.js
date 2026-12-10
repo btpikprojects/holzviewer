@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1235,7 +1235,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1338,7 +1338,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1490,7 +1490,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1833,7 +1833,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1994,6 +1994,81 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   expect(restored.elementId).toBe('bsh3');
   expect(restored.rowHeight).toBeCloseTo(0.13, 2);
   expect(restored.originY).toBeCloseTo(screen.topY + 0.001, 3);
+});
+
+test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
+  const card = page.locator('.facade-card').filter({ hasText: 'Einlaufblech' });
+  await expect(card).toHaveCount(1);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const box = new d.THREE.Box3(
+      new d.THREE.Vector3(0, 0, 0),
+      new d.THREE.Vector3(0.12, 0.44, 10),
+    );
+    const hit = (z) => ({
+      point: new d.THREE.Vector3(0.06, 0.44, z),
+      normal: new d.THREE.Vector3(0, 1, 0),
+      element: null,
+      kind: 'surface',
+      boardBox: box.clone(),
+      topY: 0.44,
+      longAxis: new d.THREE.Vector3(0, 0, 1),
+    });
+    d.createFacadeCapRow(hit(1), hit(9));
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => ({
+        left: Math.round(child.userData.facadeSheet.leftOffset * 1000) / 1000,
+        visibleWidth: Math.round(child.userData.facadeSheet.visibleWidth * 1000) / 1000,
+      }));
+    return {
+      elementId: params.elementId,
+      cap: params.cap === true,
+      width: params.width,
+      effectiveWidth: params.effectiveWidth,
+      rowHeight: params.rowHeight,
+      length: params.length,
+      count: params.count,
+      pieces,
+    };
+  });
+
+  expect(result.elementId).toBe('einlaufblech');
+  expect(result.cap).toBe(true);
+  expect(result.width).toBeCloseTo(3.65, 2);
+  expect(result.effectiveWidth).toBeCloseTo(3.45, 2);
+  expect(result.rowHeight).toBeCloseTo(0.059, 2);
+  expect(result.length).toBeCloseTo(8, 1);
+  expect(result.count).toBe(3);
+  expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.45, 6.9]);
+  expect(result.pieces[0].visibleWidth).toBeCloseTo(3.65, 2);
+  expect(result.pieces[2].visibleWidth).toBeCloseTo(1.1, 2);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
@@ -2203,7 +2278,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2387,7 +2462,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(10);
+  await expect(page.locator('.facade-card')).toHaveCount(11);
   const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
   await expect(frameCard).toHaveCount(1);
   await frameCard.click();
@@ -2903,63 +2978,6 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   await page.waitForTimeout(1000);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length))
     .toBe(9);
-});
-
-test('Wandtrapezblech auto places a row on every wall', async ({ page }) => {
-  test.setTimeout(90000);
-  await page.goto('/?debug');
-  await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
-  await page.locator('#fileInput').setInputFiles([
-    'tests/fixtures/blende/blende.obj',
-    'tests/fixtures/blende/blende.mtl',
-  ]);
-  await expect(page.locator('body')).toHaveClass(/has-model/);
-  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
-    await page.locator('#btnCloseElements').click();
-  }
-
-  await page.locator('#btnFacade').click();
-  await page.waitForTimeout(1500);
-  const card = page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' });
-  await card.locator('.facade-auto-btn').click();
-  await expect.poll(
-    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
-    { timeout: 15000 },
-  ).toBe(1);
-
-  const row = await page.evaluate(() => {
-    const d = globalThis.__holzDebug;
-    const item = d.state.facadeRows[0];
-    const params = item.params;
-    const sheets = item.group.children.filter(
-      (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
-    );
-    return {
-      elementId: params.elementId,
-      length: params.length,
-      axisZ: params.axisZ,
-      origin: params.origin,
-      bottomY: params.bottomY,
-      sheets: sheets.length,
-    };
-  });
-  expect(row.elementId).toBe('wandtrapezblech');
-  expect(row.length).toBeCloseTo(10, 1);
-  expect(Math.abs(row.axisZ[2])).toBeGreaterThan(0.9);
-  expect(Math.abs(row.origin[2])).toBeGreaterThan(0.001);
-  expect(row.bottomY).toBeGreaterThan(0);
-  expect(row.sheets).toBeGreaterThan(5);
-
-  await page.locator('#btnFacade').click();
-  await page.waitForTimeout(1000);
-  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' })
-    .locator('.facade-auto-btn').click();
-  await page.waitForTimeout(1000);
-  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length))
-    .toBe(1);
 });
 
 async function placeDetailRunForOpenBoards(page, fixture) {

@@ -82,6 +82,18 @@
       "anchor": "top"
     },
     {
+      "id": "einlaufblech",
+      "name": "Einlaufblech",
+      "obj": "library/elements/einlaufblech.obj",
+      "width": 3.65,
+      "height": 0.059,
+      "effectiveWidth": 3.45,
+      "overlap": 0.2,
+      "color": "#383e42",
+      "placement": "cap",
+      "anchor": "top"
+    },
+    {
       "id": "bsh2",
       "name": "BSH2",
       "obj": "library/elements/bsh2.obj",
