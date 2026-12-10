@@ -4096,18 +4096,19 @@ function createFacadeDetailFrameRow(hit) {
   resetFacadeRoofPlacement();
 }
 
-function facadeDetail4Exists(box, normal) {
+function facadeDetail4RowMatches(row, box, normal) {
   if (!box || box.isEmpty()) return false;
-  const area = box.clone().expandByScalar(0.03);
-  for (const row of state.facadeRows) {
-    const params = row.params;
-    if (!params || params.elementId !== 'detail4') continue;
-    const origin = new THREE.Vector3().fromArray(params.origin || []);
-    if (!area.containsPoint(origin)) continue;
-    const axisZ = new THREE.Vector3().fromArray(params.axisZ || []);
-    if (axisZ.dot(normal) > 0.99) return true;
-  }
-  return false;
+  const params = row?.params;
+  if (!params || params.elementId !== 'detail4') return false;
+  const origin = new THREE.Vector3().fromArray(params.origin || []);
+  if (!box.clone().expandByScalar(0.03).containsPoint(origin)) return false;
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ || []);
+  return axisZ.dot(normal) > 0.99;
+}
+
+function facadeDetail4Exists(box, normal) {
+  return (state.facadeRows || [])
+    .some((row) => facadeDetail4RowMatches(row, box, normal));
 }
 
 /**
@@ -4838,7 +4839,6 @@ async function autoPlaceDetail4(element = state.facadeElement) {
       lateral = -(longOnX ? toCamera.x : toCamera.z);
     }
     if (lateral < 0) normal.negate();
-    if (facadeDetail4Exists(box, normal)) continue;
 
     hits.push({
       point: center,
@@ -4862,6 +4862,17 @@ async function autoPlaceDetail4(element = state.facadeElement) {
 
   let rows = 0;
   recordHistoryAction(t('historyFacade'), () => {
+    // Auto is a full recompute: drop existing Detail 4 rows on the chosen
+    // faces so rows saved by an older build get the corrected orientation too.
+    for (let index = state.facadeRows.length - 1; index >= 0; index -= 1) {
+      const row = state.facadeRows[index];
+      if (!hits.some((hit) => facadeDetail4RowMatches(
+        row, hit.boardBox, hit.normal,
+      ))) continue;
+      state.facadeRows.splice(index, 1);
+      facadeGroup.remove(row.group);
+      disposeFacadeRowGroup(row.group);
+    }
     for (const hit of hits) {
       const placed = createFacadeDetail4Row(hit, {
         record: false,

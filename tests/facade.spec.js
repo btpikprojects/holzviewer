@@ -2426,7 +2426,24 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
 
   const result = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
-    // A saved gable row whose outward normal points to -Z.
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 1.5, 5);
+    d.controls.target.set(0, 1.5, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+
+    const details = () => d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'detail4')
+      .map((row) => ({ axisY: row.params.axisY, axisZ: row.params.axisZ }));
+
+    await d.autoPlaceDetail4();
+    const first = details();
+
+    // A saved gable row whose outward normal points to -Z. The second auto
+    // run must rebuild the old rows and follow that normal.
     d.state.facadeRows.push({
       group: new d.THREE.Group(),
       params: {
@@ -2440,17 +2457,16 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
       },
     });
     await d.autoPlaceDetail4();
-    return d.state.facadeRows
-      .filter((row) => row.params?.elementId === 'detail4')
-      .map((row) => ({
-        axisY: row.params.axisY,
-        axisZ: row.params.axisZ,
-      }));
+    return { first, second: details() };
   });
-  expect(result).toHaveLength(2);
-  for (const row of result) {
+  expect(result.first).toHaveLength(2);
+  for (const row of result.first) {
+    expect(row.axisY[2]).toBeCloseTo(1, 3);
+  }
+  expect(result.second).toHaveLength(2);
+  for (const row of result.second) {
     // The overhang must follow the existing row's outward normal, not the
-    // global model center or the camera.
+    // global model center or the camera, even for already placed rows.
     expect(row.axisY[2]).toBeCloseTo(-1, 3);
   }
 });
