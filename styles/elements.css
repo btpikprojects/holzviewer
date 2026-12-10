@@ -301,6 +301,9 @@
 
   .eye-btn svg { width: 14px; height: 14px; }
 
+  .focus-btn { color: #8a94a6; }
+  .focus-btn:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+
   .eye-btn:hover {
     color: var(--text);
     background: rgba(255, 255, 255, .06);

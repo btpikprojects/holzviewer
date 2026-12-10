@@ -169,7 +169,7 @@ function normalizeRow(value, index) {
       row.detailLabel = value.detailLabel.trim();
     }
     if (value.stretch === true) row.stretch = true;
-    if (value.extendShortLeg === true) row.extendShortLeg = true;
+    if (value.swapLegs === true || value.extendShortLeg === true) row.swapLegs = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }

@@ -280,11 +280,20 @@ function buildElementsPanel(root, panelMode = 'obj') {
       triangles.textContent = formatTriangles(element.triangles);
       triangles.title = `${INTEGER.format(element.triangles)} треугольников`;
 
+      const focus = makeFocusControl();
+      focus.classList.add('item-focus');
+      focus.setAttribute('aria-label', `${t('focusElement')}: ${name.textContent}`);
+      focus.title = t('focusElement');
+      focus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([element.object]);
+      });
+
       const eye = makeEyeControl();
       eye.button.classList.add('item-eye');
       eye.use.setAttribute('href', '#i-eye');
 
-      row.append(name, triangles, eye.button);
+      row.append(name, triangles, focus, eye.button);
       items.append(row);
 
       element.row = row;
@@ -676,6 +685,54 @@ function flyTo(position, target, duration = 950) {
     start: performance.now(),
     duration,
   };
+}
+
+function focusObjects(objects, animate = true) {
+  const list = (Array.isArray(objects) ? objects : [objects]).filter(Boolean);
+  if (!list.length) return;
+
+  const box = new THREE.Box3();
+  for (const object of list) box.expandByObject(object);
+  if (box.isEmpty()) return;
+
+  const target = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const direction = camera.position.clone().sub(controls.target);
+  if (direction.lengthSq() < 1e-8) direction.set(1, 0.68, 1.15);
+  direction.normalize();
+
+  const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+  const tanVertical = Math.tan(halfFov);
+  const tanHorizontal = tanVertical * camera.aspect;
+  const up = new THREE.Vector3(0, 1, 0);
+  const forward = direction.clone().negate();
+  const right = new THREE.Vector3().crossVectors(forward, up);
+  if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+  right.normalize();
+  const cameraUp = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+  const half = size.clone().multiplyScalar(0.5);
+  const rel = new THREE.Vector3();
+  let distance = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        rel.set(half.x * sx, half.y * sy, half.z * sz);
+        const required = rel.dot(direction) + Math.max(
+          Math.abs(rel.dot(right)) / tanHorizontal,
+          Math.abs(rel.dot(cameraUp)) / tanVertical,
+        );
+        if (required > distance) distance = required;
+      }
+    }
+  }
+
+  distance = Math.max(distance * 1.2, 0.8);
+  if (camera.aspect < 0.8) distance *= 1.15;
+  const position = target.clone().addScaledVector(direction, distance);
+  applyCameraLimits();
+  state.userInteracted = false;
+  flyTo(position, target, animate ? 620 : 0);
 }
 
 function resetView(animate = true) {

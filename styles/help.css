@@ -1003,6 +1003,10 @@
 
   .facade-row-eye { width: 23px; height: 23px; }
   .facade-sheet-eye { width: 22px; height: 22px; }
+  .facade-row-focus { width: 23px; height: 23px; }
+  .facade-sheet-focus { width: 22px; height: 22px; }
+  .facade-row-focus svg,
+  .facade-sheet-focus svg { width: 12px; height: 12px; }
 
   .facade-sheet-row.is-hidden .facade-sheet-item { opacity: .55; }
   .facade-sheet-row.is-hidden .facade-sheet-name { text-decoration: line-through; }

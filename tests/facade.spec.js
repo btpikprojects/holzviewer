@@ -2440,7 +2440,7 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
       .map((row) => ({
         axisY: row.params.axisY,
         axisZ: row.params.axisZ,
-        extendShortLeg: row.params.extendShortLeg === true,
+        swapLegs: row.params.swapLegs === true,
       }));
 
     await d.autoPlaceDetail4();
@@ -2466,14 +2466,14 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
   expect(result.first).toHaveLength(2);
   for (const row of result.first) {
     expect(row.axisY[2]).toBeCloseTo(1, 3);
-    expect(row.extendShortLeg).toBe(false);
+    expect(row.swapLegs).toBe(false);
   }
   expect(result.second).toHaveLength(2);
   for (const row of result.second) {
     // The overhang must follow the existing row's outward normal, not the
     // global model center or the camera, even for already placed rows.
     expect(row.axisY[2]).toBeCloseTo(-1, 3);
-    expect(row.extendShortLeg).toBe(false);
+    expect(row.swapLegs).toBe(false);
   }
 });
 
@@ -2514,21 +2514,34 @@ test('Detail 4 auto flips the overhang on a single-pitch high side', async ({ pa
       .map((row) => {
         const mesh = row.group.children
           .find((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
-        const position = mesh?.geometry?.attributes?.position;
+        const geometry = mesh?.geometry;
+        const bounds = geometry?.boundingBox;
+        const position = geometry?.attributes?.position;
+        const maxY = bounds?.max.y ?? 0.061;
+        const shortBottom = bounds
+          ? bounds.min.z + (bounds.max.z - bounds.min.z) * (2 / 3)
+          : 0.02;
         let extended = false;
+        let longAtBase = false;
+        let longShortened = false;
         if (position) {
           for (let vertex = 0; vertex < position.count; vertex += 1) {
-            if (position.getY(vertex) < 0.005 && position.getZ(vertex) < 0.001) {
-              extended = true;
-              break;
+            const y = position.getY(vertex);
+            const z = position.getZ(vertex);
+            if (y < 0.005 && z < 0.001) extended = true;
+            if (y > maxY - 0.005) {
+              if (z < 0.001) longAtBase = true;
+              if (Math.abs(z - shortBottom) < 0.001) longShortened = true;
             }
           }
         }
         return {
           axisY: row.params.axisY,
           axisZ: row.params.axisZ,
-          extendShortLeg: row.params.extendShortLeg === true,
+          swapLegs: row.params.swapLegs === true,
           extended,
+          longAtBase,
+          longShortened,
         };
       });
   });
@@ -2537,10 +2550,81 @@ test('Detail 4 auto flips the overhang on a single-pitch high side', async ({ pa
     // The high-side overhang must point away from the roof, opposite the
     // eave normal, not into the carport.
     expect(row.axisY[2]).toBeCloseTo(1, 3);
-    // The short 10 mm leg is lengthened to the 30 mm depth in place.
-    expect(row.extendShortLeg).toBe(true);
+    // The legs swap in place: the short edge becomes long and the long edge
+    // becomes short, without moving the web or the profile.
+    expect(row.swapLegs).toBe(true);
     expect(row.extended).toBe(true);
+    expect(row.longAtBase).toBe(false);
+    expect(row.longShortened).toBe(true);
   }
+});
+
+test('focus buttons center the camera on scene and facade elements', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.waitForTimeout(500);
+
+  if (!(await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open')))) {
+    await page.locator('#btnElements').click();
+  }
+  const groupHead = page.locator('.element-group-head').first();
+  const groupCaret = groupHead.locator('.group-caret');
+  if ((await groupCaret.getAttribute('aria-expanded')) !== 'true') {
+    await groupHead.click();
+    await page.waitForTimeout(300);
+  }
+  const elementCenter = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return new d.THREE.Box3()
+      .setFromObject(d.state.elements[0].object)
+      .getCenter(new d.THREE.Vector3())
+      .toArray();
+  });
+  await page.locator('.item-focus').first().click();
+  await page.waitForTimeout(900);
+  const sceneTarget = await page.evaluate(() => globalThis.__holzDebug.controls.target.toArray());
+  expect(Math.hypot(...sceneTarget.map((value, index) => value - elementCenter[index])))
+    .toBeLessThan(0.05);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card')
+    .filter({ hasText: 'Detail 4' })
+    .locator('.facade-auto-btn')
+    .click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRows.length === 2,
+    null,
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(500);
+
+  const facadeCenter = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return new d.THREE.Box3()
+      .setFromObject(d.state.facadeRows[0].group)
+      .getCenter(new d.THREE.Vector3())
+      .toArray();
+  });
+  const facadeGroupHead = page.locator('.facade-elements-group-head').first();
+  if ((await facadeGroupHead.getAttribute('aria-expanded')) !== 'true') {
+    await facadeGroupHead.click();
+    await page.waitForTimeout(300);
+  }
+  await page.locator('.facade-sheet-focus').first().click();
+  await page.waitForTimeout(900);
+  const facadeTarget = await page.evaluate(() => globalThis.__holzDebug.controls.target.toArray());
+  expect(Math.hypot(...facadeTarget.map((value, index) => value - facadeCenter[index])))
+    .toBeLessThan(0.05);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {

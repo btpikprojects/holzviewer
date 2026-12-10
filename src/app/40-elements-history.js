@@ -39,6 +39,22 @@ function makeEyeControl() {
   return { button, use };
 }
 
+function makeFocusControl() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'eye-btn focus-btn';
+
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NAMESPACE, 'use');
+  use.setAttribute('href', '#i-focus');
+  svg.append(use);
+  button.append(svg);
+
+  return button;
+}
+
 function updateElementRow(element) {
   const visible = element.object.visible;
   element.row.classList.toggle('is-hidden', !visible);

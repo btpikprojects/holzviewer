@@ -995,19 +995,25 @@ function buildFacadeCap(params) {
 
     const geometry = base.clone();
     geometry.scale(xScale, yScale, 1);
-    if (params.extendShortLeg === true) {
-      // Extend the 10 mm leg to the 30 mm depth in place. The web, the
-      // overhang and the whole profile stay exactly where they were.
+    if (params.swapLegs === true) {
+      // Swap the 10 mm and 30 mm legs in place: the short edge becomes 30 mm
+      // and the long edge becomes 10 mm. The web, the overhang and the whole
+      // profile stay exactly where they were.
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
+      const depth = bounds.max.z - bounds.min.z;
       const shortEdge = bounds.min.y + 0.002;
-      const legLimit = bounds.min.z + (bounds.max.z - bounds.min.z) * 0.9;
+      const longEdge = bounds.max.y - 0.002;
+      const shortBottom = bounds.min.z + depth * (2 / 3);
+      const legLimit = bounds.min.z + depth * 0.9;
       const position = geometry.attributes?.position;
       if (position) {
         for (let vertex = 0; vertex < position.count; vertex += 1) {
-          if (position.getY(vertex) <= shortEdge && position.getZ(vertex) < legLimit) {
-            position.setZ(vertex, bounds.min.z);
-          }
+          const y = position.getY(vertex);
+          const z = position.getZ(vertex);
+          if (z >= legLimit) continue;
+          if (y <= shortEdge) position.setZ(vertex, bounds.min.z);
+          else if (y >= longEdge) position.setZ(vertex, shortBottom);
         }
         position.needsUpdate = true;
         geometry.computeVertexNormals();
@@ -3817,7 +3823,7 @@ function createFacadeUnderRow(startHit, endHit) {
 
 function facadeDetailRowParams({
   elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
-  detailKey, detailLabel, extendShortLeg = false,
+  detailKey, detailLabel, swapLegs = false,
 }) {
   const width = 1;
   const elementHeight = state.facadeElement?.id === elementId
@@ -3855,7 +3861,7 @@ function facadeDetailRowParams({
     detailKey: resolvedKey,
     detailLabel: resolvedLabel,
     ...(stretch ? { stretch: true } : {}),
-    ...(extendShortLeg ? { extendShortLeg: true } : {}),
+    ...(swapLegs ? { swapLegs: true } : {}),
   };
 }
 
@@ -4279,7 +4285,7 @@ function createFacadeDetail4Row(hit, options = {}) {
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
-    extendShortLeg: hint?.upSlope === true,
+    swapLegs: hint?.upSlope === true,
   });
 
   let placed = 0;

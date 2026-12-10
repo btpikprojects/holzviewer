@@ -2383,6 +2383,22 @@ function makeEyeControl() {
   return { button, use };
 }
 
+function makeFocusControl() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'eye-btn focus-btn';
+
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NAMESPACE, 'use');
+  use.setAttribute('href', '#i-focus');
+  svg.append(use);
+  button.append(svg);
+
+  return button;
+}
+
 function updateElementRow(element) {
   const visible = element.object.visible;
   element.row.classList.toggle('is-hidden', !visible);
@@ -4476,11 +4492,20 @@ function buildElementsPanel(root, panelMode = 'obj') {
       triangles.textContent = formatTriangles(element.triangles);
       triangles.title = `${INTEGER.format(element.triangles)} треугольников`;
 
+      const focus = makeFocusControl();
+      focus.classList.add('item-focus');
+      focus.setAttribute('aria-label', `${t('focusElement')}: ${name.textContent}`);
+      focus.title = t('focusElement');
+      focus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([element.object]);
+      });
+
       const eye = makeEyeControl();
       eye.button.classList.add('item-eye');
       eye.use.setAttribute('href', '#i-eye');
 
-      row.append(name, triangles, eye.button);
+      row.append(name, triangles, focus, eye.button);
       items.append(row);
 
       element.row = row;
@@ -4872,6 +4897,54 @@ function flyTo(position, target, duration = 950) {
     start: performance.now(),
     duration,
   };
+}
+
+function focusObjects(objects, animate = true) {
+  const list = (Array.isArray(objects) ? objects : [objects]).filter(Boolean);
+  if (!list.length) return;
+
+  const box = new THREE.Box3();
+  for (const object of list) box.expandByObject(object);
+  if (box.isEmpty()) return;
+
+  const target = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const direction = camera.position.clone().sub(controls.target);
+  if (direction.lengthSq() < 1e-8) direction.set(1, 0.68, 1.15);
+  direction.normalize();
+
+  const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2;
+  const tanVertical = Math.tan(halfFov);
+  const tanHorizontal = tanVertical * camera.aspect;
+  const up = new THREE.Vector3(0, 1, 0);
+  const forward = direction.clone().negate();
+  const right = new THREE.Vector3().crossVectors(forward, up);
+  if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+  right.normalize();
+  const cameraUp = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+  const half = size.clone().multiplyScalar(0.5);
+  const rel = new THREE.Vector3();
+  let distance = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        rel.set(half.x * sx, half.y * sy, half.z * sz);
+        const required = rel.dot(direction) + Math.max(
+          Math.abs(rel.dot(right)) / tanHorizontal,
+          Math.abs(rel.dot(cameraUp)) / tanVertical,
+        );
+        if (required > distance) distance = required;
+      }
+    }
+  }
+
+  distance = Math.max(distance * 1.2, 0.8);
+  if (camera.aspect < 0.8) distance *= 1.15;
+  const position = target.clone().addScaledVector(direction, distance);
+  applyCameraLimits();
+  state.userInteracted = false;
+  flyTo(position, target, animate ? 620 : 0);
 }
 
 function resetView(animate = true) {
@@ -8195,6 +8268,16 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
+    const rowFocus = makeFocusControl();
+    rowFocus.classList.add('facade-row-focus');
+    rowFocus.setAttribute('aria-label', `${t('focusElement')}: ${name.textContent}`);
+    rowFocus.title = t('focusElement');
+    rowFocus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      focusObjects([row.group]);
+    });
+    rowFocus.addEventListener('keydown', (event) => event.stopPropagation());
+
     const rowEye = makeEyeControl();
     rowEye.button.classList.add('facade-row-eye');
     setFacadeEyeState(rowEye, rowParams.hidden !== true, name.textContent);
@@ -8214,7 +8297,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, count, rowEye.button, remove);
+    head.append(caret, dot, name, count, rowFocus, rowEye.button, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -8316,6 +8399,15 @@ function renderFacadeSheetPanel(openPanel = false) {
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
 
+      const sheetFocus = makeFocusControl();
+      sheetFocus.classList.add('facade-sheet-focus');
+      sheetFocus.setAttribute('aria-label', `${t('focusElement')}: ${sheet.name}`);
+      sheetFocus.title = t('focusElement');
+      sheetFocus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([sheet.mesh]);
+      });
+
       const sheetEye = makeEyeControl();
       sheetEye.button.classList.add('facade-sheet-eye');
       setFacadeEyeState(sheetEye, sheet.hidden !== true, sheet.name);
@@ -8334,7 +8426,7 @@ function renderFacadeSheetPanel(openPanel = false) {
         deleteFacadeSheet(sheet);
       });
 
-      sheetRow.append(item, sheetEye.button, remove);
+      sheetRow.append(item, sheetFocus, sheetEye.button, remove);
       list.append(sheetRow);
     }
 
@@ -8456,6 +8548,16 @@ function renderFacadeDetailGroups(host, entries) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(pieceCount);
 
+    const groupFocus = makeFocusControl();
+    groupFocus.classList.add('facade-row-focus');
+    groupFocus.setAttribute('aria-label', `${t('focusElement')}: ${groupLabel} ${lengthLabel}`);
+    groupFocus.title = t('focusElement');
+    groupFocus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      focusObjects(groupEntries.map((entry) => entry.row.group));
+    });
+    groupFocus.addEventListener('keydown', (event) => event.stopPropagation());
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
@@ -8467,7 +8569,7 @@ function renderFacadeDetailGroups(host, entries) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, lengthEl, count, remove);
+    head.append(caret, dot, name, lengthEl, count, groupFocus, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(expandKey)) state.facadeExpandedRows.delete(expandKey);
@@ -8504,6 +8606,15 @@ function renderFacadeDetailGroups(host, entries) {
         if (sheet) selectFacadeSheet(sheet);
       });
 
+      const sheetFocus = makeFocusControl();
+      sheetFocus.classList.add('facade-sheet-focus');
+      sheetFocus.setAttribute('aria-label', `${t('focusElement')}: ${groupLabel} ${lengthLabel}`);
+      sheetFocus.title = t('focusElement');
+      sheetFocus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([entry.row.group]);
+      });
+
       const eye = makeEyeControl();
       eye.button.classList.add('facade-sheet-eye');
       setFacadeEyeState(
@@ -8526,7 +8637,7 @@ function renderFacadeDetailGroups(host, entries) {
         deleteFacadeRow(entry.rowIndex);
       });
 
-      sheetRow.append(item, eye.button, sheetRemove);
+      sheetRow.append(item, sheetFocus, eye.button, sheetRemove);
       list.append(sheetRow);
     }
 
@@ -9724,19 +9835,25 @@ function buildFacadeCap(params) {
 
     const geometry = base.clone();
     geometry.scale(xScale, yScale, 1);
-    if (params.extendShortLeg === true) {
-      // Extend the 10 mm leg to the 30 mm depth in place. The web, the
-      // overhang and the whole profile stay exactly where they were.
+    if (params.swapLegs === true) {
+      // Swap the 10 mm and 30 mm legs in place: the short edge becomes 30 mm
+      // and the long edge becomes 10 mm. The web, the overhang and the whole
+      // profile stay exactly where they were.
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
+      const depth = bounds.max.z - bounds.min.z;
       const shortEdge = bounds.min.y + 0.002;
-      const legLimit = bounds.min.z + (bounds.max.z - bounds.min.z) * 0.9;
+      const longEdge = bounds.max.y - 0.002;
+      const shortBottom = bounds.min.z + depth * (2 / 3);
+      const legLimit = bounds.min.z + depth * 0.9;
       const position = geometry.attributes?.position;
       if (position) {
         for (let vertex = 0; vertex < position.count; vertex += 1) {
-          if (position.getY(vertex) <= shortEdge && position.getZ(vertex) < legLimit) {
-            position.setZ(vertex, bounds.min.z);
-          }
+          const y = position.getY(vertex);
+          const z = position.getZ(vertex);
+          if (z >= legLimit) continue;
+          if (y <= shortEdge) position.setZ(vertex, bounds.min.z);
+          else if (y >= longEdge) position.setZ(vertex, shortBottom);
         }
         position.needsUpdate = true;
         geometry.computeVertexNormals();
@@ -12546,7 +12663,7 @@ function createFacadeUnderRow(startHit, endHit) {
 
 function facadeDetailRowParams({
   elementId, origin, axisX, axisY, axisZ, length, color, stretch = false,
-  detailKey, detailLabel, extendShortLeg = false,
+  detailKey, detailLabel, swapLegs = false,
 }) {
   const width = 1;
   const elementHeight = state.facadeElement?.id === elementId
@@ -12584,7 +12701,7 @@ function facadeDetailRowParams({
     detailKey: resolvedKey,
     detailLabel: resolvedLabel,
     ...(stretch ? { stretch: true } : {}),
-    ...(extendShortLeg ? { extendShortLeg: true } : {}),
+    ...(swapLegs ? { swapLegs: true } : {}),
   };
 }
 
@@ -13008,7 +13125,7 @@ function createFacadeDetail4Row(hit, options = {}) {
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
-    extendShortLeg: hint?.upSlope === true,
+    swapLegs: hint?.upSlope === true,
   });
 
   let placed = 0;

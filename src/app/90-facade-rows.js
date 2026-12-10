@@ -1995,6 +1995,16 @@ function renderFacadeSheetPanel(openPanel = false) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(sheets.length);
 
+    const rowFocus = makeFocusControl();
+    rowFocus.classList.add('facade-row-focus');
+    rowFocus.setAttribute('aria-label', `${t('focusElement')}: ${name.textContent}`);
+    rowFocus.title = t('focusElement');
+    rowFocus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      focusObjects([row.group]);
+    });
+    rowFocus.addEventListener('keydown', (event) => event.stopPropagation());
+
     const rowEye = makeEyeControl();
     rowEye.button.classList.add('facade-row-eye');
     setFacadeEyeState(rowEye, rowParams.hidden !== true, name.textContent);
@@ -2014,7 +2024,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, count, rowEye.button, remove);
+    head.append(caret, dot, name, count, rowFocus, rowEye.button, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -2116,6 +2126,15 @@ function renderFacadeSheetPanel(openPanel = false) {
       item.append(sheetName, length);
       item.addEventListener('click', () => selectFacadeSheet(sheet));
 
+      const sheetFocus = makeFocusControl();
+      sheetFocus.classList.add('facade-sheet-focus');
+      sheetFocus.setAttribute('aria-label', `${t('focusElement')}: ${sheet.name}`);
+      sheetFocus.title = t('focusElement');
+      sheetFocus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([sheet.mesh]);
+      });
+
       const sheetEye = makeEyeControl();
       sheetEye.button.classList.add('facade-sheet-eye');
       setFacadeEyeState(sheetEye, sheet.hidden !== true, sheet.name);
@@ -2134,7 +2153,7 @@ function renderFacadeSheetPanel(openPanel = false) {
         deleteFacadeSheet(sheet);
       });
 
-      sheetRow.append(item, sheetEye.button, remove);
+      sheetRow.append(item, sheetFocus, sheetEye.button, remove);
       list.append(sheetRow);
     }
 
@@ -2256,6 +2275,16 @@ function renderFacadeDetailGroups(host, entries) {
     count.className = 'facade-elements-group-count';
     count.textContent = String(pieceCount);
 
+    const groupFocus = makeFocusControl();
+    groupFocus.classList.add('facade-row-focus');
+    groupFocus.setAttribute('aria-label', `${t('focusElement')}: ${groupLabel} ${lengthLabel}`);
+    groupFocus.title = t('focusElement');
+    groupFocus.addEventListener('click', (event) => {
+      event.stopPropagation();
+      focusObjects(groupEntries.map((entry) => entry.row.group));
+    });
+    groupFocus.addEventListener('keydown', (event) => event.stopPropagation());
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
@@ -2267,7 +2296,7 @@ function renderFacadeDetailGroups(host, entries) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, lengthEl, count, remove);
+    head.append(caret, dot, name, lengthEl, count, groupFocus, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(expandKey)) state.facadeExpandedRows.delete(expandKey);
@@ -2304,6 +2333,15 @@ function renderFacadeDetailGroups(host, entries) {
         if (sheet) selectFacadeSheet(sheet);
       });
 
+      const sheetFocus = makeFocusControl();
+      sheetFocus.classList.add('facade-sheet-focus');
+      sheetFocus.setAttribute('aria-label', `${t('focusElement')}: ${groupLabel} ${lengthLabel}`);
+      sheetFocus.title = t('focusElement');
+      sheetFocus.addEventListener('click', (event) => {
+        event.stopPropagation();
+        focusObjects([entry.row.group]);
+      });
+
       const eye = makeEyeControl();
       eye.button.classList.add('facade-sheet-eye');
       setFacadeEyeState(
@@ -2326,7 +2364,7 @@ function renderFacadeDetailGroups(host, entries) {
         deleteFacadeRow(entry.rowIndex);
       });
 
-      sheetRow.append(item, eye.button, sheetRemove);
+      sheetRow.append(item, sheetFocus, eye.button, sheetRemove);
       list.append(sheetRow);
     }
 
