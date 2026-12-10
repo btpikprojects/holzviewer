@@ -2367,17 +2367,29 @@ test('Detail 4 auto places on every 60x40 post', async ({ page }) => {
 
   const result = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
-    return d.state.facadeRows.map((row) => ({
-      elementId: row.params.elementId,
-      axisY: row.params.axisY,
-      axisZ: row.params.axisZ,
-      length: row.params.length,
-    }));
+    const modelCenter = new d.THREE.Box3()
+      .setFromObject(d.modelHolder)
+      .getCenter(new d.THREE.Vector3());
+    return d.state.facadeRows.map((row) => {
+      const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+      const axisZ = new d.THREE.Vector3().fromArray(row.params.axisZ);
+      const inward = modelCenter.clone().sub(origin);
+      inward.y = 0;
+      return {
+        elementId: row.params.elementId,
+        axisY: row.params.axisY,
+        axisZ: row.params.axisZ,
+        length: row.params.length,
+        inwardDot: axisZ.dot(inward),
+      };
+    });
   });
   expect(result).toHaveLength(2);
   for (const row of result) {
     expect(row.elementId).toBe('detail4');
     expect(row.length).toBeCloseTo(3.01, 2);
+    // Auto must mount on the inner face of each post.
+    expect(row.inwardDot).toBeGreaterThan(0);
   }
   const normals = result.map((row) => Math.round(row.axisZ[0])).sort();
   expect(normals).toEqual([-1, 1]);

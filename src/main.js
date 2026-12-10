@@ -13521,17 +13521,19 @@ async function autoPlaceDetail4(element = state.facadeElement) {
     if (!is60x40 && !is68x48) continue;
 
     const center = box.getCenter(new THREE.Vector3());
-    const outward = center.clone().sub(modelCenter);
-    outward.y = 0;
+    const inward = modelCenter.clone().sub(center);
+    inward.y = 0;
     const longOnX = size.x >= size.z;
     // Detail 4 covers a 40 mm face, so its normal runs along the 60 mm axis.
+    // Auto mounts it on the inside face; manual placement still follows the
+    // face the user clicks.
     const normal = longOnX
       ? new THREE.Vector3(1, 0, 0)
       : new THREE.Vector3(0, 0, 1);
-    let lateral = longOnX ? outward.x : outward.z;
+    let lateral = longOnX ? inward.x : inward.z;
     if (Math.abs(lateral) < 0.05) {
       const toCamera = camera.position.clone().sub(center);
-      lateral = longOnX ? toCamera.x : toCamera.z;
+      lateral = -(longOnX ? toCamera.x : toCamera.z);
     }
     if (lateral < 0) normal.negate();
     if (facadeDetail4Exists(box, normal)) continue;
