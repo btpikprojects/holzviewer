@@ -3610,20 +3610,24 @@ function createFacadeCapRow(startHit, endHit) {
   const first = projectToFront(startHit.point);
   const second = projectToFront(endHit.point);
   const originPoint = axisX.dot(raw) >= 0 ? first : second;
-  originPoint.addScaledVector(axisZ, FACADE_CAP_BOARD_GAP);
+  const capLift = Number(state.facadeElement?.capLift);
+  const capInset = Number(state.facadeElement?.capInset);
+  const capGap = Number.isFinite(capLift) ? capLift : FACADE_CAP_BOARD_GAP;
+  const capInsetValue = Number.isFinite(capInset) ? capInset : 0;
+  originPoint.addScaledVector(axisZ, FACADE_CAP_BOARD_GAP - capInsetValue);
 
   const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
   const width = info?.base?.width || state.facadeElement?.width || 3.55;
   const height = info?.base?.height || state.facadeElement?.height || 0.13;
   const rowHeight = height;
-  const bottomY = topY + FACADE_CAP_BOARD_GAP - rowHeight;
+  const bottomY = topY + capGap - rowHeight;
   const effectiveWidth = state.facadeElement?.effectiveWidth || width;
   const count = Math.max(1, Math.min(200, Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
 
   const params = {
     kind: 'blende',
     elementId: state.facadeElement?.id || 'bsh3',
-    origin: new THREE.Vector3(originPoint.x, topY + FACADE_CAP_BOARD_GAP, originPoint.z).toArray(),
+    origin: new THREE.Vector3(originPoint.x, topY + capGap, originPoint.z).toArray(),
     axisX: axisX.toArray(),
     axisY: axisY.toArray(),
     axisZ: axisZ.toArray(),

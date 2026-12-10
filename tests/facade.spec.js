@@ -2047,6 +2047,14 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
         left: Math.round(child.userData.facadeSheet.leftOffset * 1000) / 1000,
         visibleWidth: Math.round(child.userData.facadeSheet.visibleWidth * 1000) / 1000,
       }));
+    const origin = new d.THREE.Vector3().fromArray(params.origin);
+    const axisZ = new d.THREE.Vector3().fromArray(params.axisZ);
+    let front = -Infinity;
+    for (const x of [0, 0.12]) {
+      for (const z of [0, 10]) {
+        front = Math.max(front, x * axisZ.x + z * axisZ.z);
+      }
+    }
     return {
       elementId: params.elementId,
       cap: params.cap === true,
@@ -2055,6 +2063,10 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
       rowHeight: params.rowHeight,
       length: params.length,
       count: params.count,
+      originY: params.origin[1],
+      originAlongZ: origin.dot(axisZ),
+      front,
+      bottomY: params.bottomY,
       pieces,
     };
   });
@@ -2066,6 +2078,9 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   expect(result.rowHeight).toBeCloseTo(0.059, 2);
   expect(result.length).toBeCloseTo(8, 1);
   expect(result.count).toBe(3);
+  expect(result.originY).toBeCloseTo(0.442, 3);
+  expect(result.originAlongZ).toBeCloseTo(result.front + 0.001 - 0.12, 3);
+  expect(result.bottomY).toBeCloseTo(0.383, 2);
   expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.45, 6.9]);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(3.65, 2);
   expect(result.pieces[2].visibleWidth).toBeCloseTo(1.1, 2);

@@ -91,7 +91,9 @@
       "overlap": 0.2,
       "color": "#383e42",
       "placement": "cap",
-      "anchor": "top"
+      "anchor": "top",
+      "capLift": 0.002,
+      "capInset": 0.12
     },
     {
       "id": "bsh2",
