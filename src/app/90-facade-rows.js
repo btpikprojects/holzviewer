@@ -1692,6 +1692,13 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeTorblendeMode) {
+    dom.facadeHudText.textContent = t('facadeTorblendeHint');
+    dom.facadeHudMeta.textContent = t('facadeTorblendeMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeTorblechMode) {
     dom.facadeHudText.textContent = t('facadeTorblechHint');
     dom.facadeHudMeta.textContent = t('facadeTorblechMeta');

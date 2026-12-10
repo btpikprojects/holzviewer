@@ -169,6 +169,18 @@
       "placement": "detail",
       "detailMode": "torblechkappe",
       "flipDepth": true
+    },
+    {
+      "id": "torblende-senkrecht",
+      "name": "Torblende Senkrecht",
+      "obj": "library/elements/torblende-senkrecht.obj",
+      "width": 0.555,
+      "height": 1,
+      "effectiveWidth": 0.555,
+      "overlap": 0,
+      "color": "#a5a5a5",
+      "placement": "detail",
+      "detailMode": "torblende-senkrecht"
     }
   ]
 }

@@ -2254,11 +2254,13 @@ async function enterFacadeMode() {
     && facadeDetailMode !== 'span'
     && facadeDetailMode !== 'span-all'
     && facadeDetailMode !== 'side4'
-    && facadeDetailMode !== 'torblechkappe';
+    && facadeDetailMode !== 'torblechkappe'
+    && facadeDetailMode !== 'torblende-senkrecht';
   state.facadeDetailSpanMode = facadeDetailPlacement && facadeDetailMode === 'span';
   state.facadeDetailRunMode = facadeDetailPlacement && facadeDetailMode === 'span-all';
   state.facadeDetail4Mode = facadeDetailPlacement && facadeDetailMode === 'side4';
   state.facadeTorblechMode = facadeDetailPlacement && facadeDetailMode === 'torblechkappe';
+  state.facadeTorblendeMode = facadeDetailPlacement && facadeDetailMode === 'torblende-senkrecht';
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2299,6 +2301,7 @@ function exitFacadeMode() {
   state.facadeDetailRunMode = false;
   state.facadeDetail4Mode = false;
   state.facadeTorblechMode = false;
+  state.facadeTorblendeMode = false;
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2378,6 +2381,16 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       return;
     }
     createFacadeTorblechRow(hit);
+    return;
+  }
+
+  if (state.facadeTorblendeMode) {
+    const hit = pickFacadeDetailFramePoint(clientX, clientY);
+    if (!hit) {
+      toast(t('facadeTorblendeNoHit'), 'info', 2400);
+      return;
+    }
+    createFacadeTorblendeRow(hit);
     return;
   }
 
@@ -4544,6 +4557,92 @@ async function autoPlaceTorblechkappe(element = state.facadeElement) {
   }
 }
 
+function createFacadeTorblendeRow(hit) {
+  const box = hit?.boardBox?.clone?.();
+  if (!box || box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y < 0.3) {
+    toast(t('facadeTorblendeNoHit'), 'info', 2400);
+    return;
+  }
+
+  const normal = hit.normal?.clone();
+  if (!normal) return;
+  normal.y = 0;
+  if (normal.lengthSq() < 1e-8) return;
+  normal.normalize();
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const widthAxis = new THREE.Vector3().crossVectors(up, normal).normalize();
+  if (widthAxis.lengthSq() < 1e-8) return;
+  const widthRange = facadeBoxProjection(box, widthAxis);
+  const frontRange = facadeBoxProjection(box, normal);
+  const boardWidth = widthRange.max - widthRange.min;
+  if (!(boardWidth >= 0.1)) {
+    toast(t('facadeTorblendeNoHit'), 'info', 2400);
+    return;
+  }
+
+  const element = state.facadeElement || {};
+  const id = element.id || 'torblende-senkrecht';
+  const base = state.facadeGeometries?.[id]?.base;
+  const panelWidth = base?.width || element.width || 0.555;
+  const panelHeight = base?.height || element.height || 1;
+  const depth = base?.depth || 0.08;
+  const coverWidth = boardWidth + 0.005;
+  // The profile is one board high plus a 10 mm skirt below the board.
+  const coverHeight = size.y + 0.01;
+  const bottomY = box.min.y - 0.01;
+  const center = box.getCenter(new THREE.Vector3());
+  const origin = center.clone();
+  // The local +X axis runs from the left cover edge to the right one, so the
+  // 555 mm profile overhangs a 550 mm Blende by 2.5 mm per side.
+  origin.addScaledVector(widthAxis, (widthRange.min - 0.0025) - center.dot(widthAxis));
+  // The U-web is the local max-z face. Keep it 1 mm proud of the front face;
+  // the two legs run back around the sides of the Blende.
+  origin.addScaledVector(normal, (frontRange.max + 0.001 - depth) - center.dot(normal));
+  origin.y = bottomY;
+
+  const params = {
+    kind: 'blende',
+    elementId: id,
+    origin: origin.toArray(),
+    axisX: widthAxis.toArray(),
+    axisY: up.toArray(),
+    axisZ: normal.toArray(),
+    width: panelWidth,
+    height: panelHeight,
+    rowHeight: coverHeight,
+    effectiveWidth: panelWidth,
+    count: 1,
+    length: coverWidth,
+    bottomY,
+    offset: 0,
+    color: element.color || state.facadeColor,
+    strip: true,
+    cap: true,
+    stretch: true,
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeBaseHandleRow = null;
+    state.facadeBlendeHandleRow = null;
+    refreshFacadeSheets(true);
+  });
+
+  if (placed > 0) {
+    toast(t('facadeTorblendePlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+  resetFacadeRoofPlacement();
+}
+
 function facadeDetailSpanPlacement(
   verticalBox,
   frontNormal,
@@ -5686,7 +5785,7 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' && element.detailMode !== 'torblende-senkrecht') {
       const isSide4 = element.detailMode === 'side4';
       const isTorblech = element.detailMode === 'torblechkappe';
       const autoTitle = isTorblech
@@ -5803,6 +5902,7 @@ function selectFacadeElement(element) {
     state.facadeDetailRunMode = false;
     state.facadeDetail4Mode = false;
     state.facadeTorblechMode = false;
+    state.facadeTorblendeMode = false;
     void enterFacadeMode();
     return;
   }
