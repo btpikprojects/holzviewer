@@ -23,7 +23,9 @@
 
   .facade-window {
     width: 100%;
-    max-height: min(780px, calc(100vh - 40px));
+    height: calc(100vh - 24px);
+    height: calc(100dvh - 24px);
+    max-height: none;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -38,6 +40,8 @@
     flex-wrap: wrap;
     align-content: flex-start;
     align-items: flex-start;
+    flex: 1 1 auto;
+    min-height: 0;
     gap: 14px;
     padding: 20px 22px 24px;
     overflow-y: auto;
@@ -48,9 +52,9 @@
   .facade-card {
     display: flex;
     flex-direction: column;
-    flex: 0 1 180px;
-    width: 180px;
-    max-width: 180px;
+    flex: 0 1 225px;
+    width: 225px;
+    max-width: 225px;
     min-width: 0;
     aspect-ratio: 1 / 1;
     padding: 0;
@@ -164,9 +168,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 10px 11px 4px;
-    font-size: 12px;
+    gap: 8px;
+    padding: 11px 12px 5px;
+    font-size: 13px;
     font-weight: 600;
   }
 
@@ -178,11 +182,11 @@
   }
 
   .facade-card-meta {
-    padding: 0 11px 10px;
+    padding: 0 12px 11px;
     color: var(--muted);
     font-family: var(--mono);
-    font-size: 8.5px;
-    line-height: 1.45;
+    font-size: 9px;
+    line-height: 1.5;
   }
 
   .facade-offset-overlay {
