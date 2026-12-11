@@ -1,5 +1,10 @@
 ﻿import { test, expect } from '@playwright/test';
-import { placeGableFacadeRow, placeGableRoofRow } from './helpers/facade-ui.js';
+import {
+  loadGableFixture,
+  placeFacadeRowOnGable,
+  placeGableFacadeRow,
+  placeGableRoofRow,
+} from './helpers/facade-ui.js';
 
 test('facade cut profile is clamped to the measured row range', async ({ page }) => {
   await page.goto('/?debug');
@@ -3826,6 +3831,69 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   expect(cap.world.max[2]).toBeCloseTo(result.board.min[2] + 0.001, 3);
 });
 
+test('Torblende and Torblechkappe keep the outside below a close single-pitch eave', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const dummy = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(1, 1, 1),
+      new d.THREE.MeshBasicMaterial(),
+    );
+    dummy.position.set(0, 0, 20);
+    dummy.visible = false;
+    d.modelHolder.add(dummy);
+    // The eave row is only 1 m behind the board. The roof rises toward +Z,
+    // so +Z is still the outside of the high-side wall even though the row is
+    // closer than the old nearest-row shortcut.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'trapezblech',
+        kind: 'roof',
+        origin: [0, 3, -1],
+        axisX: [1, 0, 0],
+        axisY: [0, 0.054, 0.999],
+        axisZ: [0, 0.999, -0.054],
+        length: 8,
+      },
+    });
+    const elements = d.state.facadeElements || [];
+    await d.autoPlaceTorblende(
+      elements.find((item) => item.detailMode === 'torblende-senkrecht'),
+    );
+    await d.autoPlaceTorblechkappe(
+      elements.find((item) => item.detailMode === 'torblechkappe'),
+    );
+    const rows = d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'torblende-senkrecht'
+        || row.params?.elementId === 'torblechkappe')
+      .map((row) => ({
+        elementId: row.params.elementId,
+        axisZ: row.params.axisZ,
+      }));
+    return { rows };
+  });
+  const cover = result.rows.find((row) => row.elementId === 'torblende-senkrecht');
+  const cap = result.rows.find((row) => row.elementId === 'torblechkappe');
+  expect(cover).toBeTruthy();
+  expect(cap).toBeTruthy();
+  expect(cover.axisZ[2]).toBeCloseTo(1, 3);
+  expect(cap.axisZ[2]).toBeCloseTo(-1, 3);
+});
+
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
@@ -5738,4 +5806,85 @@ test('restoring an old facade lifts wall and corner bottoms to the curb', async 
   }
   expect(result.cornerBottom).toBeCloseTo(result.bottom, 2);
   expect(result.cornerTop).toBeCloseTo(3.0, 2);
+});
+
+test('Wandtrapezblech and Trapezblech Dach default to RAL 9006', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.addInitScript(() => {
+    localStorage.setItem('daeFacadeColor', '#383e42');
+  });
+
+  await placeGableFacadeRow(page);
+  const wall = await page.evaluate(() => ({
+    global: globalThis.__holzDebug.state.facadeColor,
+    row: globalThis.__holzDebug.state.facadeRows[0].params.color,
+  }));
+  expect(wall.global).toBe('#383e42');
+  expect(wall.row).toBe('#c7d0da');
+
+  await placeGableRoofRow(page);
+  const roof = await page.evaluate(() => ({
+    global: globalThis.__holzDebug.state.facadeColor,
+    row: globalThis.__holzDebug.state.facadeRows[0].params.color,
+  }));
+  expect(roof.global).toBe('#383e42');
+  expect(roof.row).toBe('#c7d0da');
+});
+
+test('facade card color applies only to future rows of that element', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'wandtrapezblech',
+        color: '#c7d0da',
+        origin: [0, 0, 0],
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisZ: [0, 0, 1],
+        width: 1,
+        height: 1,
+        length: 1,
+        bottomY: 0,
+      },
+    });
+  });
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const cardCount = await page.locator('.facade-card').count();
+  expect(cardCount).toBe(15);
+  expect(await page.locator('.facade-card-color').count()).toBe(cardCount);
+
+  const card = page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' });
+  await card.locator('.facade-card-color').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeVisible();
+  await page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeHidden();
+
+  const afterColor = await page.evaluate(() => ({
+    session: globalThis.__holzDebug.state.facadeElementColors?.wandtrapezblech || null,
+    stored: localStorage.getItem('daeFacadeElementColors'),
+    existing: globalThis.__holzDebug.state.facadeRows[0].params.color,
+    mode: globalThis.__holzDebug.state.facadeMode,
+  }));
+  expect(afterColor.session).toBe('#383e42');
+  expect(afterColor.stored).toBeNull();
+  expect(afterColor.existing).toBe('#c7d0da');
+  expect(afterColor.mode).toBe(false);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    d.refreshFacadeSheets(false);
+  });
+  await page.locator('#btnFacadeClose').click();
+  await placeFacadeRowOnGable(page);
+  const newColor = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.color);
+  expect(newColor).toBe('#383e42');
 });

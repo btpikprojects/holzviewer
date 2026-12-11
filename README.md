@@ -80,6 +80,8 @@ Wall and roof targets are detected from known group names when available, with a
 
 Profil Außenecke can be placed manually on Wandtrapezblech against BSH4/BSH3; the picker skips roof, base and detail sheets in front of the wall. Its AUTO action pairs Wandtrapezblech rows with BSH4 or BSH3 caps and other wall rows at 90° corners, skips existing profiles, and covers front, rear and gable corners in one history step.
 
+Wandtrapezblech and Trapezblech Dach default to RAL 9006 (`#c7d0da`) from the element manifest, even when the saved global metal color is different. Every facade library card has a color swatch that opens the RAL palette and sets a session-only color for future rows of that element; existing rows are not recolored and the choice is not persisted across reloads. Torblende Senkrecht and Torblechkappe keep the outside of a single-pitch high side even when the eave row is closer than 1.5 m.
+
 ## Graphics settings
 
 The gear button in the top bar opens a compact graphics panel:

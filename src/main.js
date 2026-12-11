@@ -9940,6 +9940,17 @@ const FACADE_COLORS = [
   { id: 'white', labelKey: 'facadeColorWhite', color: '#ffffff' },
 ];
 
+// Colors chosen on a library card live only for this session. Existing rows
+// keep their own color; only rows created later read this value.
+function facadeElementColor(element, fallback = state.facadeColor || '#c7d0da') {
+  const target = typeof element === 'string' ? { id: element } : (element || {});
+  const id = typeof target.id === 'string' ? target.id : '';
+  const chosen = id ? state.facadeElementColors?.[id] : null;
+  if (/^#[0-9a-f]{6}$/i.test(chosen || '')) return chosen.toLowerCase();
+  if (/^#[0-9a-f]{6}$/i.test(target.color || '')) return target.color.toLowerCase();
+  return fallback;
+}
+
 function facadeColorLabel(color) {
   const value = String(color || '').toLowerCase();
   const option = FACADE_COLORS.find((item) => item.color.toLowerCase() === value);
@@ -9953,9 +9964,13 @@ function facadeRowColor(rowIndex) {
 }
 
 function activeFacadeColor() {
-  return Number.isInteger(state.facadeColorTarget)
-    ? facadeRowColor(state.facadeColorTarget)
-    : state.facadeColor;
+  if (Number.isInteger(state.facadeColorTarget)) {
+    return facadeRowColor(state.facadeColorTarget);
+  }
+  if (state.facadeColorElement) {
+    return facadeElementColor(state.facadeColorElement);
+  }
+  return state.facadeColor;
 }
 
 function markFacadeColorOptions() {
@@ -9991,16 +10006,29 @@ function renderFacadeColorOptions() {
   markFacadeColorOptions();
 }
 
-function setFacadeColorOpen(open, rowIndex = null) {
+function setFacadeColorOpen(open, rowIndex = null, elementId = null) {
   state.facadeColorOpen = Boolean(open);
   state.facadeColorTarget = state.facadeColorOpen && Number.isInteger(rowIndex)
     ? rowIndex
     : null;
+  state.facadeColorElement = state.facadeColorOpen
+    && state.facadeColorTarget === null
+    && typeof elementId === 'string'
+    ? elementId
+    : null;
   dom.facadeColorOverlay.hidden = !state.facadeColorOpen;
   dom.facadeColorOverlay.setAttribute('aria-hidden', String(!state.facadeColorOpen));
   if (state.facadeColorOpen) {
+    const element = state.facadeColorElement
+      ? (state.facadeElements || []).find((item) => item.id === state.facadeColorElement)
+      : null;
+    dom.facadeColorSubtitle.textContent = element
+      ? element.name
+      : t('facadeColorSubtitle');
     renderFacadeColorOptions();
     dom.facadeCustomColor.value = activeFacadeColor();
+  } else {
+    dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
   }
 }
 
@@ -10009,7 +10037,14 @@ function applyFacadeColor(color) {
 
   const value = color.toLowerCase();
   const rowIndex = state.facadeColorTarget;
-  if (Number.isInteger(rowIndex) && state.facadeRows[rowIndex]) {
+  const elementId = state.facadeColorElement;
+  if (elementId && !Number.isInteger(rowIndex)) {
+    state.facadeElementColors = {
+      ...(state.facadeElementColors || {}),
+      [elementId]: value,
+    };
+    refreshFacadeElementColorButtons();
+  } else if (Number.isInteger(rowIndex) && state.facadeRows[rowIndex]) {
     state.facadeRows[rowIndex].params = {
       ...state.facadeRows[rowIndex].params,
       color: value,
@@ -12618,7 +12653,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     axisZ: axisZ.toArray(),
     bottomY,
     offset: state.facadeOffset,
-    color: state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
     width,
     height: state.facadeBase?.height || 1,
     effectiveWidth,
@@ -13375,7 +13410,7 @@ function placeFacadeRoof(solution) {
     sheetWidth,
     sheetHeight,
     effectiveWidth: state.facadeElement?.effectiveWidth || sheetWidth,
-    color: state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
     offset: 0,
     bottomY: solution.origin.y,
     gable: Boolean(solution.gable),
@@ -13702,7 +13737,7 @@ function createFacadeCapRow(startHit, endHit) {
     length,
     bottomY,
     offset: 0,
-    color: state.facadeElement?.color || state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
     strip: true,
     cap: true,
   };
@@ -13814,7 +13849,7 @@ function createFacadeUnderRow(startHit, endHit) {
     length,
     bottomY: originY - rowHeight,
     offset: initialOffset,
-    color: state.facadeElement?.color || state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
     strip: true,
     cap: true,
     under: true,
@@ -14021,7 +14056,7 @@ function facadeDetailSpanExists(startBox, minWidth, maxWidth, widthAxis, frontNo
 
 function facadeDetailFrameRows(hit, {
   elementId = 'detail1-blende',
-  color = state.facadeColor,
+  color = facadeElementColor(state.facadeElement),
 } = {}) {
   const box = hit?.boardBox?.clone?.();
   if (!box || box.isEmpty()) return null;
@@ -14110,7 +14145,7 @@ function createFacadeDetailFrameRow(hit) {
 
   const rows = facadeDetailFrameRows(hit, {
     elementId: state.facadeElement?.id || 'detail1-blende',
-    color: state.facadeElement?.color || state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
   });
   if (!rows?.length) {
     toast(t('facadeDetailNoHit'), 'info', 2400);
@@ -14303,7 +14338,7 @@ function createFacadeDetail4Row(hit, options = {}) {
     axisY: widthAxis,
     axisZ: normal,
     length: size.y + 0.01,
-    color: color || state.facadeElement?.color || state.facadeColor,
+    color: color || facadeElementColor(state.facadeElement),
     stretch: true,
     detailKey: 'detail4',
     detailLabel: 'Detail 4',
@@ -14387,7 +14422,7 @@ function facadeTorblechParams(box, normal, point = null, element = state.facadeE
     length: width,
     bottomY,
     offset: 0,
-    color: target.color || state.facadeColor,
+    color: facadeElementColor(target),
     strip: true,
     cap: true,
     stretch: true,
@@ -14546,7 +14581,7 @@ function facadeTorblendeParams(box, normal, element = state.facadeElement) {
     length: coverWidth,
     bottomY,
     offset: 0,
-    color: target.color || state.facadeColor,
+    color: facadeElementColor(target),
     strip: true,
     cap: true,
     stretch: true,
@@ -14733,7 +14768,7 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
     length: panelWidth,
     bottomY,
     offset: 0,
-    color: element.color || state.facadeColor,
+    color: facadeElementColor(element),
     strip: true,
     cap: true,
     stretch: true,
@@ -15099,7 +15134,7 @@ function createFacadeDetailSpanRow(startHit, endHit) {
     widthAxis,
     minWidth,
     maxWidth,
-    state.facadeElement?.color || state.facadeColor,
+    facadeElementColor(state.facadeElement),
     { stretch: true, fallback: true },
   );
   if (!placement) {
@@ -15228,7 +15263,7 @@ function createFacadeDetailRunRow(startHit, endHit) {
     return;
   }
 
-  const color = state.facadeElement?.color || state.facadeColor;
+  const color = facadeElementColor(state.facadeElement);
   const rows = [];
   let skipped = 0;
   let duplicates = 0;
@@ -15330,23 +15365,33 @@ function facadeDetail1FrontHint(box, shortAxis) {
     const component = shortAxis === 'x' ? normal.x : normal.z;
     if (Math.abs(component) < 0.5) continue;
     const distance = Math.abs(centerCoord - origin[shortAxis]);
-    if (!best || distance < best.distance) best = { distance, normal };
 
     // A single-pitch roof has a row only at its eave. A board up-slope from
     // that row stands on the high side, so its outside is the opposite of the
-    // eave normal. This mirrors facadeDetail4OutwardHint; for gable slopes it
-    // keeps each wall on its own downhill side.
+    // eave normal. This also has to win when the eave row is closer than the
+    // old nearest-row shortcut; otherwise boards right under the eave flip.
+    let up = false;
     const slope = new THREE.Vector3().fromArray(params.axisY || []);
     slope.y = 0;
-    if (slope.lengthSq() < 1e-6) continue;
-    slope.normalize();
-    const along = center.clone().sub(origin).dot(slope);
-    if (along <= 0.1) continue;
-    if (!upSlope || distance < upSlope.distance) {
+    if (slope.lengthSq() > 1e-6) {
+      slope.normalize();
+      up = center.clone().sub(origin).dot(slope) > 0.1;
+    }
+    if (!best || distance < best.distance) {
+      best = {
+        distance,
+        normal: normal.clone(),
+        roof: params.kind === 'roof',
+        upSlope: up,
+      };
+    }
+    if (up && (!upSlope || distance < upSlope.distance)) {
       upSlope = { distance, normal: normal.clone().negate() };
     }
   }
-  if (best && best.distance <= 1.5) return best.normal;
+  if (best && best.distance <= 1.5 && !(best.roof && best.upSlope)) {
+    return best.normal;
+  }
   if (upSlope && upSlope.distance < 30) return upSlope.normal;
   return null;
 }
@@ -15455,7 +15500,7 @@ async function autoPlaceDetail1(element = state.facadeElement) {
 
   prepareFacadeTargets();
   const runs = facadeDetailAutoRuns();
-  const color = element?.color || state.facadeColor;
+  const color = facadeElementColor(element);
   const paramsList = [];
   let gaps = 0;
 
@@ -15568,7 +15613,7 @@ async function autoPlaceDetail4(element = state.facadeElement) {
 
   prepareFacadeTargets();
   const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
-  const color = target.color || state.facadeColor;
+  const color = facadeElementColor(target);
   const hits = [];
 
   for (const post of state.facadeDetail4Targets || []) {
@@ -15748,7 +15793,7 @@ function createFacadeBlendeRow(startHit, endHit) {
     length,
     bottomY,
     offset: initialOffset,
-    color: state.facadeElement?.color || state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
   };
   if (strip) params.strip = true;
 
@@ -15816,7 +15861,7 @@ function createFacadeBase(best) {
     curbBottomY,
     bottomY,
     offset: 0,
-    color: state.facadeElement?.color || state.facadeColor,
+    color: facadeElementColor(state.facadeElement),
   };
   if (bottomProfile?.length) params.bottomProfile = bottomProfile;
 
@@ -16169,7 +16214,27 @@ function renderFacadeElements() {
       name.append(auto);
     }
 
-    card.append(preview, name, meta);
+    const color = facadeElementColor(element);
+    const colorButton = document.createElement('button');
+    colorButton.type = 'button';
+    colorButton.className = 'facade-card-color';
+    colorButton.dataset.elementId = element.id;
+    colorButton.dataset.color = color;
+    colorButton.title = `${t('facadeColorTitle')}: ${element.name} · ${facadeColorLabel(color)}`;
+    colorButton.setAttribute('aria-label', colorButton.title);
+    const colorDot = document.createElement('span');
+    colorDot.className = 'facade-card-color-dot';
+    colorDot.style.background = color;
+    colorButton.append(colorDot);
+    colorButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setFacadeColorOpen(true, null, element.id);
+    });
+    colorButton.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+    });
+
+    card.append(preview, name, meta, colorButton);
     card.addEventListener('click', () => selectFacadeElement(element));
     card.addEventListener('keydown', (event) => {
       if (event.target !== card) return;
@@ -16182,6 +16247,21 @@ function renderFacadeElements() {
     dom.facadeGrid.append(card);
     requestFacadePreview(element, preview);
   }
+}
+
+function refreshFacadeElementColorButtons() {
+  if (!dom.facadeGrid) return;
+  dom.facadeGrid.querySelectorAll('.facade-card-color').forEach((button) => {
+    const element = (state.facadeElements || [])
+      .find((item) => item.id === button.dataset.elementId);
+    if (!element) return;
+    const color = facadeElementColor(element);
+    button.dataset.color = color;
+    button.title = `${t('facadeColorTitle')}: ${element.name} · ${facadeColorLabel(color)}`;
+    button.setAttribute('aria-label', button.title);
+    const dot = button.querySelector('.facade-card-color-dot');
+    if (dot) dot.style.background = color;
+  });
 }
 
 function selectFacadeElement(element) {
