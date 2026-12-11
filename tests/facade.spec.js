@@ -3089,6 +3089,155 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
   expect(result.world.max[2]).toBeCloseTo(0.0989, 2);
 });
 
+test('Profil Außenecke accepts a BSH4 row as a corner side', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeOuterCornerMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const makeRow = (params, sheet, size, center) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(size[0], size[1], size[2]),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(center[0], center[1], center[2]);
+      mesh.userData.facadeSheet = sheet;
+      group.add(mesh);
+      d.state.facadeRows.push({ group, params });
+      sheet.rowIndex = d.state.facadeRows.length - 1;
+      return { group, mesh };
+    };
+
+    const bsh4 = makeRow({
+      kind: 'blende',
+      elementId: 'bsh4',
+      origin: [0, 3.2, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, -1],
+      width: 1.1293,
+      height: 1,
+      rowHeight: 0.44,
+      effectiveWidth: 1.0804,
+      count: 3,
+      length: 3,
+      bottomY: 3.2,
+      color: '#383e42',
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.64,
+      topRight: 3.64,
+      bottomY: 3.2,
+    }, [3, 0.44, 0.01], [1.5, 3.42, 0]);
+    makeRow({
+      kind: 'blende',
+      elementId: 'bsh1',
+      origin: [0, 3.2, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, -1],
+      width: 3.55,
+      height: 0.1219,
+      rowHeight: 0.1219,
+      effectiveWidth: 3.43,
+      count: 1,
+      length: 3,
+      bottomY: 3.2,
+      strip: true,
+      color: '#383e42',
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.32,
+      topRight: 3.32,
+      bottomY: 3.2,
+    }, [3, 0.1219, 0.01], [1.5, 3.26, 0]);
+
+    const bsh4Sheet = bsh4.mesh.userData.facadeSheet;
+    const bsh1Sheet = d.state.facadeRows[d.state.facadeRows.length - 1]
+      .group.children[0].userData.facadeSheet;
+    const bsh4Wall = d.captureFacadeCornerWall(bsh4Sheet);
+    const bsh1Wall = d.captureFacadeCornerWall(bsh1Sheet);
+    if (!bsh4Wall) return { bsh4Accepted: false, bsh1Accepted: Boolean(bsh1Wall) };
+
+    const sideGroup = new d.THREE.Group();
+    const sideMesh = new d.THREE.Mesh(
+      new d.THREE.BufferGeometry(),
+      new d.THREE.MeshBasicMaterial(),
+    );
+    sideMesh.userData.facadeSheet = {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.6,
+      topRight: 3.6,
+      bottomY: 0,
+    };
+    sideGroup.add(sideMesh);
+    const sideWall = {
+      row: { group: sideGroup, params: {} },
+      normal: new d.THREE.Vector3(1, 0, 0),
+      tangent: new d.THREE.Vector3(0, 0, -1),
+      origin: new d.THREE.Vector3(0, 0, 0),
+      length: 3,
+      box: new d.THREE.Box3(
+        new d.THREE.Vector3(0, 0, 0),
+        new d.THREE.Vector3(0, 3.6, 3),
+      ),
+      front: 0,
+      center: new d.THREE.Vector3(0, 1.8, 1.5),
+    };
+
+    d.createFacadeOuterCornerRow(bsh4Wall, sideWall);
+    const describe = (row) => {
+      const box = new d.THREE.Box3().setFromObject(row.group);
+      return {
+        elementId: row.params.elementId,
+        rowHeight: row.params.rowHeight,
+        bottomY: row.params.bottomY,
+        worldMinY: box.min.y,
+        worldMaxY: box.max.y,
+      };
+    };
+    const first = describe(d.state.facadeRows[d.state.facadeRows.length - 1]);
+    d.createFacadeOuterCornerRow(sideWall, bsh4Wall);
+    const second = describe(d.state.facadeRows[d.state.facadeRows.length - 1]);
+    return {
+      bsh4Accepted: true,
+      bsh1Accepted: Boolean(bsh1Wall),
+      first,
+      second,
+    };
+  });
+
+  expect(result.bsh4Accepted).toBe(true);
+  expect(result.bsh1Accepted).toBe(false);
+  for (const row of [result.first, result.second]) {
+    expect(row.elementId).toBe('profil-aussenecke');
+    expect(row.rowHeight).toBeCloseTo(3.64, 2);
+    expect(row.bottomY).toBeCloseTo(0, 2);
+    expect(row.worldMinY).toBeCloseTo(0, 2);
+    expect(row.worldMaxY).toBeCloseTo(3.64, 2);
+  }
+});
+
 test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');

@@ -4737,9 +4737,12 @@ function captureFacadeCornerWall(sheet) {
   const row = state.facadeRows?.[sheet.rowIndex];
   const params = row?.params;
   if (!params) return null;
-  if (params.kind === 'roof' || params.kind === 'base' || params.kind === 'blende') return null;
-  if (params.detail === true || String(params.elementId || '').startsWith('detail')) return null;
-  if (params.elementId === 'profil-aussenecke') return null;
+  const elementId = String(params.elementId || '');
+  const isBsh4 = elementId === 'bsh4';
+  if (params.kind === 'roof' || params.kind === 'base') return null;
+  if (params.kind === 'blende' && !isBsh4) return null;
+  if (params.detail === true || elementId.startsWith('detail')) return null;
+  if (elementId === 'profil-aussenecke') return null;
 
   const axisY = new THREE.Vector3().fromArray(params.axisY || []);
   if (!(axisY.y >= 0.75)) return null;
