@@ -3006,7 +3006,7 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
   await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
   await expect(card).toHaveCount(1);
-  await expect(card.locator('.facade-auto-btn')).toHaveCount(0);
+  await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
   await card.click();
   await page.waitForFunction(
     () => globalThis.__holzDebug?.state?.facadeOuterCornerMode === true,
@@ -3236,6 +3236,210 @@ test('Profil Außenecke accepts a BSH4 row as a corner side', async ({ page }) =
     expect(row.worldMinY).toBeCloseTo(0, 2);
     expect(row.worldMaxY).toBeCloseTo(3.64, 2);
   }
+});
+
+test('Profil Außenecke accepts a BSH3 row as a corner side', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeOuterCornerMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const makeRow = (params, sheet, size, center) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(size[0], size[1], size[2]),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(center[0], center[1], center[2]);
+      mesh.userData.facadeSheet = sheet;
+      group.add(mesh);
+      d.state.facadeRows.push({ group, params });
+      sheet.rowIndex = d.state.facadeRows.length - 1;
+      return { group, mesh };
+    };
+
+    const wall = makeRow({
+      elementId: 'wandtrapezblech',
+      origin: [0, 0, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, -1],
+      length: 3,
+      width: 1,
+      height: 1,
+      bottomY: 0,
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.6,
+      topRight: 3.6,
+      bottomY: 0,
+    }, [3, 3.6, 0.01], [1.5, 1.8, 0]);
+
+    const bsh3 = makeRow({
+      kind: 'blende',
+      elementId: 'bsh3',
+      origin: [0, 3.2, 0],
+      axisX: [0, 0, 1],
+      axisY: [0, 1, 0],
+      axisZ: [1, 0, 0],
+      width: 3.55,
+      height: 0.13,
+      rowHeight: 0.13,
+      length: 3,
+      bottomY: 3.2,
+      color: '#383e42',
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.33,
+      topRight: 3.33,
+      bottomY: 3.2,
+    }, [0.01, 0.13, 3], [0, 3.265, 1.5]);
+
+    const wallCap = d.captureFacadeCornerWall(wall.mesh.userData.facadeSheet);
+    const bsh3Cap = d.captureFacadeCornerWall(bsh3.mesh.userData.facadeSheet);
+    if (!wallCap || !bsh3Cap) return { wall: Boolean(wallCap), bsh3: Boolean(bsh3Cap) };
+
+    d.createFacadeOuterCornerRow(wallCap, bsh3Cap);
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    const box = new d.THREE.Box3().setFromObject(row.group);
+    return {
+      wall: true,
+      bsh3: true,
+      elementId: row.params.elementId,
+      rowHeight: row.params.rowHeight,
+      worldMinY: box.min.y,
+      worldMaxY: box.max.y,
+    };
+  });
+
+  expect(result.wall).toBe(true);
+  expect(result.bsh3).toBe(true);
+  expect(result.elementId).toBe('profil-aussenecke');
+  expect(result.rowHeight).toBeCloseTo(3.6, 2);
+  expect(result.worldMinY).toBeCloseTo(0, 2);
+  expect(result.worldMaxY).toBeCloseTo(3.6, 2);
+});
+
+test('Profil Außenecke AUTO places a wall/BSH3 corner once', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const makeRow = (params, sheet, size, center) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(size[0], size[1], size[2]),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(center[0], center[1], center[2]);
+      mesh.userData.facadeSheet = sheet;
+      group.add(mesh);
+      d.state.facadeRows.push({ group, params });
+      sheet.rowIndex = d.state.facadeRows.length - 1;
+    };
+
+    makeRow({
+      elementId: 'wandtrapezblech',
+      origin: [0, 0, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, -1],
+      length: 3,
+      width: 1,
+      height: 1,
+      bottomY: 0,
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.6,
+      topRight: 3.6,
+      bottomY: 0,
+    }, [3, 3.6, 0.01], [1.5, 1.8, 0]);
+
+    makeRow({
+      kind: 'blende',
+      elementId: 'bsh3',
+      origin: [0, 3.2, 0],
+      axisX: [0, 0, 1],
+      axisY: [0, 1, 0],
+      axisZ: [1, 0, 0],
+      width: 3.55,
+      height: 0.13,
+      rowHeight: 0.13,
+      length: 3,
+      bottomY: 3.2,
+      color: '#383e42',
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.33,
+      topRight: 3.33,
+      bottomY: 3.2,
+    }, [0.01, 0.13, 3], [0, 3.265, 1.5]);
+
+    d.refreshFacadeSheets(true);
+  });
+
+  const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
+  const auto = card.locator('.facade-auto-btn');
+  await expect(auto).toHaveCount(1);
+  await auto.click();
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows
+      .filter((row) => row.params?.elementId === 'profil-aussenecke').length),
+    { timeout: 15000 },
+  ).toBe(1);
+
+  const row = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const corner = d.state.facadeRows
+      .find((item) => item.params?.elementId === 'profil-aussenecke');
+    const box = new d.THREE.Box3().setFromObject(corner.group);
+    return {
+      rowHeight: corner.params.rowHeight,
+      worldMinY: box.min.y,
+      worldMaxY: box.max.y,
+    };
+  });
+  expect(row.rowHeight).toBeCloseTo(3.6, 2);
+  expect(row.worldMinY).toBeCloseTo(0, 2);
+  expect(row.worldMaxY).toBeCloseTo(3.6, 2);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(900);
+  await page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' })
+    .locator('.facade-auto-btn').click();
+  await page.waitForTimeout(900);
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeRows
+    .filter((item) => item.params?.elementId === 'profil-aussenecke').length)).toBe(1);
 });
 
 test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async ({ page }) => {

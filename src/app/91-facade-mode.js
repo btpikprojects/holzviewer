@@ -4739,9 +4739,9 @@ function captureFacadeCornerWall(sheet) {
   const params = row?.params;
   if (!params) return null;
   const elementId = String(params.elementId || '');
-  const isBsh4 = elementId === 'bsh4';
+  const isBlendeSide = elementId === 'bsh4' || elementId === 'bsh3';
   if (params.kind === 'roof' || params.kind === 'base') return null;
-  if (params.kind === 'blende' && !isBsh4) return null;
+  if (params.kind === 'blende' && !isBlendeSide) return null;
   if (params.detail === true || elementId.startsWith('detail')) return null;
   if (elementId === 'profil-aussenecke') return null;
 
@@ -4813,19 +4813,21 @@ function facadeCornerWallTopAt(wall, t) {
   return best || { top: wall.box.max.y, bottom: wall.box.min.y };
 }
 
-function createFacadeOuterCornerRow(startWall, endWall) {
-  if (!startWall || !endWall || startWall.row === endWall.row) return;
+function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
+  const silent = options.silent === true;
+  const commit = options.commit !== false;
+  if (!startWall || !endWall || startWall.row === endWall.row) return null;
   const nA = startWall.normal;
   const nB = endWall.normal;
   if (Math.abs(nA.dot(nB)) > 0.35) {
-    toast(t('facadeCornerNotSquare'), 'info', 2800);
-    return;
+    if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return null;
   }
 
   const det = nA.x * nB.z - nA.z * nB.x;
   if (Math.abs(det) < 0.3) {
-    toast(t('facadeCornerNotSquare'), 'info', 2800);
-    return;
+    if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return null;
   }
   const x = (startWall.front * nB.z - endWall.front * nA.z) / det;
   const z = (nA.x * endWall.front - nB.x * startWall.front) / det;
@@ -4838,8 +4840,8 @@ function createFacadeOuterCornerRow(startWall, endWall) {
   const distA = Math.min(Math.abs(tA), Math.abs(tA - startWall.length));
   const distB = Math.min(Math.abs(tB), Math.abs(tB - endWall.length));
   if (distA > 0.8 || distB > 0.8) {
-    toast(t('facadeCornerNotAtEnd'), 'info', 2800);
-    return;
+    if (!silent) toast(t('facadeCornerNotAtEnd'), 'info', 2800);
+    return null;
   }
 
   const awayA = startWall.tangent.clone();
@@ -4868,8 +4870,8 @@ function createFacadeOuterCornerRow(startWall, endWall) {
     }
   }
   if (!basis) {
-    toast(t('facadeCornerNotSquare'), 'info', 2800);
-    return;
+    if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return null;
   }
 
   const topA = facadeCornerWallTopAt(startWall, tA);
@@ -4878,17 +4880,17 @@ function createFacadeOuterCornerRow(startWall, endWall) {
   const bottomY = Math.min(topA.bottom, topB.bottom);
   const height = topY - bottomY;
   if (!(height >= 0.2)) {
-    toast(t('facadeCornerNotAtEnd'), 'info', 2800);
-    return;
+    if (!silent) toast(t('facadeCornerNotAtEnd'), 'info', 2800);
+    return null;
   }
 
-  const element = state.facadeElement || {};
+  const element = options.element || state.facadeElement || {};
   const id = element.id || 'profil-aussenecke';
   const base = state.facadeGeometries?.[id]?.base;
   const panelWidth = base?.width || element.width || 0.1025;
   const panelHeight = base?.height || element.height || 1;
   const outward = nA.clone().add(nB);
-  if (outward.lengthSq() < 1e-6) return;
+  if (outward.lengthSq() < 1e-6) return null;
   outward.normalize();
   const cornerWorld = corner.clone().addScaledVector(outward, 0.0015);
   const origin = cornerWorld
@@ -4917,6 +4919,8 @@ function createFacadeOuterCornerRow(startWall, endWall) {
     stretch: true,
   };
 
+  if (!commit) return params;
+
   let placed = 0;
   recordHistoryAction(t('historyFacade'), () => {
     const group = buildFacadeCap(params);
@@ -4928,10 +4932,124 @@ function createFacadeOuterCornerRow(startWall, endWall) {
     refreshFacadeSheets(true);
   });
 
+  if (!silent) {
+    if (placed > 0) {
+      toast(t('facadeCornerPlaced', { n: placed }), 'info', 2600);
+    } else {
+      toast(t('facadeBadRow'), 'warn', 2600);
+    }
+  }
+  return params;
+}
+
+function facadeCornerWallFromRow(row, rowIndex) {
+  for (const mesh of row.group.children) {
+    const sheet = mesh.userData?.facadeSheet;
+    if (!sheet || mesh.userData?.facadeProxy) continue;
+    sheet.rowIndex = rowIndex;
+    return captureFacadeCornerWall(sheet);
+  }
+  return null;
+}
+
+function facadeCornerExists(params) {
+  const [x, y, z] = params.origin;
+  const [ax, ay, az] = params.axisX;
+  return state.facadeRows.some((row) => {
+    const existing = row.params;
+    if (existing?.elementId !== 'profil-aussenecke') return false;
+    if (!Array.isArray(existing.origin) || !Array.isArray(existing.axisX)) return false;
+    const dx = existing.origin[0] - x;
+    const dy = existing.origin[1] - y;
+    const dz = existing.origin[2] - z;
+    if (dx * dx + dy * dy + dz * dz > 0.0009) return false;
+    return Math.abs(
+      existing.axisX[0] * ax + existing.axisX[1] * ay + existing.axisX[2] * az,
+    ) > 0.99;
+  });
+}
+
+async function autoPlaceOuterCorner(element = state.facadeElement) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+
+  let target = element?.detailMode === 'outer-corner' ? element : null;
+  if (!target) {
+    await loadFacadeElements();
+    target = (state.facadeElements || [])
+      .find((item) => item.detailMode === 'outer-corner') || null;
+  }
+  if (!target) {
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  try {
+    await ensureFacadeElement(target);
+  } catch (error) {
+    console.error('Profil Außenecke geometry failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+
+  refreshFacadeSheets(false);
+  const candidates = [];
+  state.facadeRows.forEach((row, rowIndex) => {
+    const elementId = row.params?.elementId;
+    if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3') return;
+    const wall = facadeCornerWallFromRow(row, rowIndex);
+    if (wall) candidates.push({ wall, kind: elementId });
+  });
+
+  const paramsList = [];
+  for (let left = 0; left < candidates.length; left += 1) {
+    for (let right = left + 1; right < candidates.length; right += 1) {
+      const a = candidates[left];
+      const b = candidates[right];
+      if (a.kind === 'bsh3' && b.kind === 'bsh3') continue;
+      const params = createFacadeOuterCornerRow(a.wall, b.wall, {
+        silent: true,
+        commit: false,
+        element: target,
+      });
+      if (!params) continue;
+      if (facadeCornerExists(params)) continue;
+      if (paramsList.some((item) => {
+        const dx = item.origin[0] - params.origin[0];
+        const dy = item.origin[1] - params.origin[1];
+        const dz = item.origin[2] - params.origin[2];
+        return dx * dx + dy * dy + dz * dz < 0.0009;
+      })) continue;
+      paramsList.push(params);
+    }
+  }
+
+  if (!paramsList.length) {
+    toast(t('facadeCornerAutoNothing'), 'info', 3200);
+    return;
+  }
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    for (const params of paramsList) {
+      const group = buildFacadeCap(params);
+      if (!group) continue;
+      placed += group.children.length;
+      state.facadeRows.push({ group, params });
+    }
+    if (placed > 0) {
+      state.facadeBaseHandleRow = null;
+      state.facadeBlendeHandleRow = null;
+      refreshFacadeSheets(true);
+    }
+  });
+
   if (placed > 0) {
-    toast(t('facadeCornerPlaced', { n: placed }), 'info', 2600);
+    setFacadeOpen(false);
+    toast(t('facadeCornerAutoPlaced', { n: paramsList.length }), 'info', 3500);
   } else {
-    toast(t('facadeBadRow'), 'warn', 2600);
+    toast(t('facadeCornerAutoNothing'), 'warn', 3200);
   }
 }
 
@@ -6188,15 +6306,18 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail' && element.detailMode !== 'outer-corner') {
+    if (element.placement === 'detail') {
       const isSide4 = element.detailMode === 'side4';
       const isTorblech = element.detailMode === 'torblechkappe';
       const isTorblende = element.detailMode === 'torblende-senkrecht';
-      const autoTitle = isTorblende
-        ? t('facadeTorblendeAutoTitle')
-        : (isTorblech
-          ? t('facadeTorblechAutoTitle')
-          : (isSide4 ? t('facadeDetail4AutoTitle') : t('facadeDetailAutoTitle')));
+      const isOuterCorner = element.detailMode === 'outer-corner';
+      const autoTitle = isOuterCorner
+        ? t('facadeCornerAutoTitle')
+        : (isTorblende
+          ? t('facadeTorblendeAutoTitle')
+          : (isTorblech
+            ? t('facadeTorblechAutoTitle')
+            : (isSide4 ? t('facadeDetail4AutoTitle') : t('facadeDetailAutoTitle'))));
       const auto = document.createElement('button');
       auto.type = 'button';
       auto.className = 'facade-auto-btn';
@@ -6205,6 +6326,10 @@ function renderFacadeElements() {
       auto.setAttribute('aria-label', `${autoTitle}: ${element.name}`);
       auto.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (isOuterCorner) {
+          void autoPlaceOuterCorner(element);
+          return;
+        }
         if (isTorblende) {
           void autoPlaceTorblende(element);
           return;
