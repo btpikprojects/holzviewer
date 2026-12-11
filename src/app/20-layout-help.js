@@ -247,6 +247,9 @@ function applyLanguage() {
   dom.facadeOffsetUnit.textContent = t('facadeOffsetUnit');
   dom.facadeOffsetCancel.textContent = t('facadeOffsetCancel');
   dom.facadeOffsetApply.textContent = t('facadeOffsetApply');
+  dom.facadeHeightLabel.textContent = t('facadeWallManualHeightLabel');
+  dom.facadeHeightUnit.textContent = t('facadeOffsetUnit');
+  dom.btnFacadeHeightApply.textContent = t('facadeWallManualHeightApply');
   setFilebarCollapsed(dom.filebar.classList.contains('collapsed'));
   dom.facadeElementsEyebrow.textContent = t('facadeElementsEyebrow');
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');

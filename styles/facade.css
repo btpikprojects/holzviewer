@@ -144,6 +144,38 @@
     outline-offset: 2px;
   }
 
+  .facade-manual-wall-btn {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 3;
+    margin: 0;
+    padding: 3px 7px;
+    border: 1px solid rgba(103, 190, 255, .45);
+    border-radius: 4px;
+    background: rgba(9, 12, 17, .62);
+    color: #8fd0ff;
+    font: inherit;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .18s, border-color .18s;
+  }
+
+  .facade-manual-wall-btn:hover {
+    border-color: rgba(103, 190, 255, .75);
+    background: rgba(103, 190, 255, .22);
+  }
+
+  .facade-manual-wall-btn:focus-visible {
+    outline: 2px solid rgba(103, 190, 255, .7);
+    outline-offset: 2px;
+  }
+
   .facade-card-preview {
     position: relative;
     display: grid;

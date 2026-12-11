@@ -1753,6 +1753,29 @@ function clearFacadeMarker() {
 function updateFacadeHud() {
   if (!dom.facadeHudText || !dom.facadeHudMeta) return;
 
+  if (state.facadeCutMode) {
+    dom.facadeHudText.textContent = state.facadeCutStage === 'side'
+      ? t('facadeWallCutHintSide')
+      : t('facadeWallCutHintPlane');
+    dom.facadeHudMeta.textContent = t('facadeWallCutMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
+  if (state.facadeWallManualMode) {
+    const stage = state.facadeWallManualStage;
+    dom.facadeHudText.textContent = stage === 'height'
+      ? t('facadeWallManualHintHeight')
+      : (stage === 'second'
+        ? t('facadeWallManualHintSecond')
+        : t('facadeWallManualHintFirst'));
+    dom.facadeHudMeta.textContent = stage === 'height'
+      ? `${Math.round(state.facadeWallManualHeight * 1000)} ${t('facadeOffsetUnit')} · ${t('facadeWallManualMeta')}`
+      : t('facadeWallManualMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeRoofMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeRoofHintSecond')
@@ -2189,6 +2212,27 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
+    if (rowParams.manualWall === true) {
+      const cutButton = document.createElement('button');
+      cutButton.type = 'button';
+      cutButton.className = 'facade-color-btn facade-cut-btn';
+      const cutLabel = document.createElement('span');
+      cutLabel.className = 'facade-setting-label';
+      cutLabel.textContent = rowParams.cutPlane
+        ? t('facadeWallCutRemove')
+        : t('facadeWallCutButton');
+      const cutState = document.createElement('span');
+      cutState.className = 'facade-color-name';
+      cutState.textContent = rowParams.cutPlane ? t('facadeWallCutActive') : '';
+      cutButton.append(cutLabel, cutState);
+      cutButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (rowParams.cutPlane) removeFacadeWallCut(rowIndex);
+        else startFacadeWallCut(rowIndex);
+      });
+      settings.append(cutButton);
+    }
+
     settings.append(colorButton);
     if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
       settings.prepend(offsetRow);
@@ -2582,6 +2626,7 @@ function refreshFacadeSheets(openPanel = false) {
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
+  updateFacadeWallHandle();
   refreshFacadeShadowFlags();
 }
 

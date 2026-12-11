@@ -184,7 +184,29 @@ function normalizeRow(value, index) {
 
   const bottomProfile = normalizeBottomProfile(value.bottomProfile, `row ${index} bottomProfile`);
   if (bottomProfile) row.bottomProfile = bottomProfile;
+  if (value.manualWall === true) row.manualWall = true;
+  if (value.manualHeight != null) {
+    row.manualHeight = normalizePositive(value.manualHeight, `row ${index} manualHeight`);
+  }
+  if (value.cutPlane != null) {
+    row.cutPlane = normalizeCutPlane(value.cutPlane, `row ${index} cutPlane`);
+  }
   return row;
+}
+
+function normalizeCutPlane(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid(`Facade ${label} must be an object.`);
+  }
+  const normal = normalizeVector(value.normal, `${label} normal`);
+  const length = Math.hypot(normal[0], normal[1], normal[2]);
+  if (!(length >= 0.5)) {
+    throw invalid(`Facade ${label} normal must have a length.`);
+  }
+  return {
+    normal: normal.map((entry) => entry / length),
+    point: normalizeVector(value.point, `${label} point`),
+  };
 }
 
 function normalizeBottomProfile(value, label) {

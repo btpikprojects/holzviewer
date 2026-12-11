@@ -220,6 +220,37 @@ test('keeps a wall row bottom profile', () => {
   assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
 });
 
+test('keeps a manual wall height and cut plane', () => {
+  const bottomProfile = [
+    { t: 0, y: 1 },
+    { t: 4, y: 1.4 },
+  ];
+  const cutPlane = { normal: [0, 0, 1], point: [0, 0, 0] };
+  const payload = createFacadePayload({
+    rows: [{
+      ...wall,
+      bottomProfile,
+      manualWall: true,
+      manualHeight: 3.2,
+      cutPlane,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.manualWall, true);
+  assert.equal(row.manualHeight, 3.2);
+  assert.deepEqual(row.bottomProfile, bottomProfile);
+  assert.deepEqual(row.cutPlane, cutPlane);
+});
+
+test('rejects a cut plane with a zero normal', () => {
+  const broken = clone(wall);
+  broken.cutPlane = { normal: [0, 0, 0], point: [0, 0, 0] };
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
 test('creates a blende panel payload with the board height', () => {
   const payload = createFacadePayload({
     rows: [{

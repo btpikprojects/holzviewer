@@ -316,6 +316,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
+  if (startFacadeWallDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -330,12 +334,17 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
-  if (!state.facadeBaseDrag && !state.facadeBlendeDrag) {
+  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
+    updateFacadeWallHover(event.clientX, event.clientY);
   }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
+    return;
+  }
+  if (state.facadeWallDrag) {
+    updateFacadeWallDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBlendeDrag) {
@@ -377,6 +386,12 @@ window.addEventListener('pointerup', (event) => {
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY, true);
     finishFacadeBaseDrag();
+    canvasPress = null;
+    return;
+  }
+  if (state.facadeWallDrag) {
+    updateFacadeWallDrag(event.clientX, event.clientY, true);
+    finishFacadeWallDrag();
     canvasPress = null;
     return;
   }
@@ -433,6 +448,7 @@ window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
+  if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
@@ -548,6 +564,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (state.facadeWallDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeWallDrag();
+    return;
+  }
+
   if (state.facadeBlendeDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeBlendeDrag();
@@ -587,7 +609,8 @@ window.addEventListener('keydown', (event) => {
     }
     if (state.facadeMode) {
       event.preventDefault();
-      exitFacadeMode();
+      if (state.facadeCutMode) cancelFacadeWallCut();
+      else exitFacadeMode();
       return;
     }
   }

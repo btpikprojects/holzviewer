@@ -151,6 +151,11 @@ facadeBlendeHandleGroup.name = 'Facade blende handles';
 facadeBlendeHandleGroup.visible = false;
 scene.add(facadeBlendeHandleGroup);
 
+const facadeWallHandleGroup = new THREE.Group();
+facadeWallHandleGroup.name = 'Facade wall handles';
+facadeWallHandleGroup.visible = false;
+scene.add(facadeWallHandleGroup);
+
 const hoverHighlightGroup = new THREE.Group();
 hoverHighlightGroup.name = 'Hover highlight';
 scene.add(hoverHighlightGroup);
