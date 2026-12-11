@@ -3894,6 +3894,90 @@ test('Torblende and Torblechkappe keep the outside below a close single-pitch ea
   expect(cap.axisZ[2]).toBeCloseTo(-1, 3);
 });
 
+test('Torblende and Torblechkappe follow the door frame side', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const dummy = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(1, 1, 1),
+      new d.THREE.MeshBasicMaterial(),
+    );
+    dummy.position.set(0, 0, 20);
+    dummy.visible = false;
+    d.modelHolder.add(dummy);
+    // A roof row that would otherwise place both details on +Z.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'trapezblech',
+        kind: 'roof',
+        origin: [0, 3, -8],
+        axisX: [1, 0, 0],
+        axisY: [0, 0.054, 0.999],
+        axisZ: [0, 0.999, -0.054],
+        length: 8,
+        gable: false,
+      },
+    });
+    const board = (d.state.facadeDetailTargets || []).find((element) => {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      const size = box.getSize(new d.THREE.Vector3());
+      return Math.abs(size.x - 0.55) < 0.03
+        && Math.abs(size.z - 0.08) < 0.03
+        && size.y > 2.5;
+    });
+    const boardBox = new d.THREE.Box3().setFromObject(board.object);
+    const center = boardBox.getCenter(new d.THREE.Vector3());
+    const frame = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(0.14, 3, 0.14),
+      new d.THREE.MeshBasicMaterial(),
+    );
+    frame.position.set(center.x, center.y, center.z - 0.11);
+    frame.updateMatrixWorld(true);
+    d.state.elements.push({
+      name: 'RT frame',
+      displayName: 'RT frame',
+      group: { label: 'RT', name: 'RT' },
+      object: frame,
+    });
+
+    const elements = d.state.facadeElements || [];
+    await d.autoPlaceTorblende(
+      elements.find((item) => item.detailMode === 'torblende-senkrecht'),
+    );
+    await d.autoPlaceTorblechkappe(
+      elements.find((item) => item.detailMode === 'torblechkappe'),
+    );
+    const rows = d.state.facadeRows
+      .filter((row) => row.params?.elementId === 'torblende-senkrecht'
+        || row.params?.elementId === 'torblechkappe')
+      .map((row) => ({
+        elementId: row.params.elementId,
+        axisZ: row.params.axisZ,
+      }));
+    return { rows };
+  });
+  const cover = result.rows.find((row) => row.elementId === 'torblende-senkrecht');
+  const cap = result.rows.find((row) => row.elementId === 'torblechkappe');
+  expect(cover).toBeTruthy();
+  expect(cap).toBeTruthy();
+  expect(cover.axisZ[2]).toBeCloseTo(-1, 3);
+  expect(cap.axisZ[2]).toBeCloseTo(1, 3);
+});
+
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
