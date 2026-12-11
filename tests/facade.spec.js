@@ -2936,6 +2936,46 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
   expect(second).toEqual({ total: 3, torblech: 3 });
 });
 
+test('facade elements apply their configured metal roughness', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTorblendeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const element = (d.state.facadeElements || [])
+      .find((item) => item.id === 'torblende-senkrecht');
+    const material = d.state.facadeGeometries?.['torblende-senkrecht']?.material;
+    return {
+      configured: element?.roughness ?? null,
+      roughness: material?.roughness ?? null,
+      metalness: material?.metalness ?? null,
+      envMapIntensity: material?.envMapIntensity ?? null,
+    };
+  });
+  expect(typeof result.configured).toBe('number');
+  expect(result.roughness).toBeCloseTo(result.configured, 5);
+  expect(result.metalness).toBeCloseTo(0.65, 5);
+  expect(result.envMapIntensity).toBeCloseTo(2.2, 5);
+});
+
 test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');

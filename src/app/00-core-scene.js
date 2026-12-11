@@ -88,7 +88,7 @@ scene.environment = (() => {
   room.dispose?.();
   return texture;
 })();
-scene.environmentIntensity = 0.4;
+scene.environmentIntensity = 1.0;
 
 const hemiLight = new THREE.HemisphereLight(0xaec6ff, 0x090a0d, 0.34);
 scene.add(hemiLight);

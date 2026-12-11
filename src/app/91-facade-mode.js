@@ -11,6 +11,20 @@ const FACADE_DETAIL_BELOW = 0.01;
 // board face leaves that 1 mm as an anti-z-fight gap, so no extra seat shift.
 const FACADE_DETAIL_SEAT = 0;
 
+// Facade profiles are painted sheet metal. Keep a glossy powder-coat look with
+// strong environment reflections; elements may override roughness in the
+// manifest through their `roughness` field.
+const FACADE_METAL_METALNESS = 0.65;
+const FACADE_METAL_ROUGHNESS = 0.12;
+const FACADE_METAL_ENV_INTENSITY = 2.2;
+
+function facadeMetalRoughness(element) {
+  const value = Number(element?.roughness);
+  return Number.isFinite(value)
+    ? THREE.MathUtils.clamp(value, 0, 1)
+    : FACADE_METAL_ROUGHNESS;
+}
+
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
   const mesh = sheet.mesh;
@@ -452,7 +466,13 @@ function buildFacadeRow(params) {
     ? info.material.clone()
     : (state.facadeMaterial
       ? state.facadeMaterial.clone()
-      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+      : new THREE.MeshStandardMaterial({
+        color: params.color || state.facadeColor,
+        metalness: FACADE_METAL_METALNESS,
+        roughness: FACADE_METAL_ROUGHNESS,
+        envMapIntensity: FACADE_METAL_ENV_INTENSITY,
+        side: THREE.DoubleSide,
+      }));
   rowMaterial.color.set(params.color || state.facadeColor);
   group.userData.rowMaterial = rowMaterial;
 
@@ -739,7 +759,13 @@ function buildFacadeBase(params) {
     ? info.material.clone()
     : (state.facadeMaterial
       ? state.facadeMaterial.clone()
-      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+      : new THREE.MeshStandardMaterial({
+        color: params.color || state.facadeColor,
+        metalness: FACADE_METAL_METALNESS,
+        roughness: FACADE_METAL_ROUGHNESS,
+        envMapIntensity: FACADE_METAL_ENV_INTENSITY,
+        side: THREE.DoubleSide,
+      }));
   material.color.set(params.color || state.facadeColor);
 
   const group = new THREE.Group();
@@ -862,7 +888,13 @@ function buildFacadeBlende(params) {
     ? info.material.clone()
     : (state.facadeMaterial
       ? state.facadeMaterial.clone()
-      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+      : new THREE.MeshStandardMaterial({
+        color: params.color || state.facadeColor,
+        metalness: FACADE_METAL_METALNESS,
+        roughness: FACADE_METAL_ROUGHNESS,
+        envMapIntensity: FACADE_METAL_ENV_INTENSITY,
+        side: THREE.DoubleSide,
+      }));
   material.color.set(params.color || state.facadeColor);
 
   const group = new THREE.Group();
@@ -973,7 +1005,13 @@ function buildFacadeCap(params) {
     ? info.material.clone()
     : (state.facadeMaterial
       ? state.facadeMaterial.clone()
-      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+      : new THREE.MeshStandardMaterial({
+        color: params.color || state.facadeColor,
+        metalness: FACADE_METAL_METALNESS,
+        roughness: FACADE_METAL_ROUGHNESS,
+        envMapIntensity: FACADE_METAL_ENV_INTENSITY,
+        side: THREE.DoubleSide,
+      }));
   material.color.set(params.color || state.facadeColor);
 
   const group = new THREE.Group();
@@ -1821,7 +1859,13 @@ function buildFacadeRoof(params) {
     ? info.material.clone()
     : (state.facadeMaterial
       ? state.facadeMaterial.clone()
-      : new THREE.MeshStandardMaterial({ color: params.color || state.facadeColor, side: THREE.DoubleSide }));
+      : new THREE.MeshStandardMaterial({
+        color: params.color || state.facadeColor,
+        metalness: FACADE_METAL_METALNESS,
+        roughness: FACADE_METAL_ROUGHNESS,
+        envMapIntensity: FACADE_METAL_ENV_INTENSITY,
+        side: THREE.DoubleSide,
+      }));
   material.color.set(params.color || state.facadeColor);
   group.userData.rowMaterial = material;
 
@@ -2199,10 +2243,10 @@ async function ensureFacadeElement(element = null) {
     };
     const material = new THREE.MeshStandardMaterial({
       color: new THREE.Color(state.facadeColor),
-      metalness: 0.55,
-      roughness: 0.36,
+      metalness: FACADE_METAL_METALNESS,
+      roughness: facadeMetalRoughness(target),
       side: THREE.DoubleSide,
-      envMapIntensity: 0.8,
+      envMapIntensity: FACADE_METAL_ENV_INTENSITY,
       dithering: true,
     });
 
@@ -5747,7 +5791,7 @@ async function renderFacadePreview(element) {
     pmrem = new THREE.PMREMGenerator(renderer);
     envMap = pmrem.fromScene(room, 0.04).texture;
     previewScene.environment = envMap;
-    previewScene.environmentIntensity = 0.55;
+    previewScene.environmentIntensity = 0.8;
 
     const camera = new THREE.OrthographicCamera(-0.33, 0.33, 0.185625, -0.185625, 0.01, 20);
     camera.position.set(0.08, 2.4, 0.42);
@@ -5769,9 +5813,9 @@ async function renderFacadePreview(element) {
 
     material = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#8195a8'),
-      metalness: 0.52,
-      roughness: 0.3,
-      envMapIntensity: 0.7,
+      metalness: FACADE_METAL_METALNESS,
+      roughness: facadeMetalRoughness(element),
+      envMapIntensity: FACADE_METAL_ENV_INTENSITY,
       side: THREE.DoubleSide,
       flatShading: true,
     });
@@ -5809,7 +5853,7 @@ async function renderFacadePreview(element) {
 }
 
 function requestFacadePreview(element, host) {
-  const key = element?.obj || element?.id || element?.name;
+  const key = `${element?.obj || element?.id || element?.name}:${facadeMetalRoughness(element)}`;
   if (!key) {
     showFacadePreviewFallback(host);
     return;
