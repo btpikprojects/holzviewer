@@ -31,6 +31,20 @@ import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './u
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
 
+const FACADE_METAL_METALNESS = 0.65;
+const FACADE_METAL_ROUGHNESS = 0.12;
+const FACADE_METAL_ENV_INTENSITY = 2.2;
+const FACADE_ROUGHNESS_STORAGE = 'daeFacadeRoughness';
+try {
+  const raw = localStorage.getItem(FACADE_ROUGHNESS_STORAGE);
+  if (raw !== null && raw !== '') {
+    const stored = Number(raw);
+    if (Number.isFinite(stored)) {
+      state.facadeRoughness = THREE.MathUtils.clamp(stored, 0, 1);
+    }
+  }
+} catch {}
+
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({

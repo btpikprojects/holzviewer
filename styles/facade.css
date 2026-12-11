@@ -309,6 +309,42 @@
     border-bottom: 1px solid var(--line);
   }
 
+  .facade-metal-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .facade-metal-label {
+    flex: 0 0 auto;
+    max-width: 96px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 8.5px;
+    line-height: 1.3;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+
+  .facade-metal-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 20px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .facade-metal-value {
+    flex: 0 0 auto;
+    width: 30px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10px;
+    text-align: right;
+  }
+
   .facade-save-action {
     display: flex;
     align-items: center;

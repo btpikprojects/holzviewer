@@ -243,6 +243,7 @@ function applyLanguage() {
   dom.btnFacadeSaveLabel.textContent = t('facadeSaveButton');
   dom.btnFacadeSave.title = t('facadeSaveButton');
   dom.btnFacadeSave.setAttribute('aria-label', t('facadeSaveButton'));
+  syncFacadeRoughnessControl();
   dom.facadeSaveNameLabel.textContent = t('facadeSaveNameLabel');
   dom.btnFacadeSaveCancel.textContent = t('facadeOffsetCancel');
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');

@@ -95,6 +95,8 @@ export const state = {
   facadeBlendeHoverSide: null,
   facadeOffset: 0.07,
   facadeColor: '#c7d0da',
+  facadeRoughness: null,
+  hdrEnvironmentLoaded: false,
   facadeColorTarget: null,
   facadeColorOpen: false,
   facadeRows: [],

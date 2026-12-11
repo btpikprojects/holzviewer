@@ -2976,6 +2976,56 @@ test('facade elements apply their configured metal roughness', async ({ page }) 
   expect(result.envMapIntensity).toBeCloseTo(2.2, 5);
 });
 
+test('facade metal loads the HDR environment and honors the roughness slider', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  if (await page.locator('#libraryOverlay').isVisible()) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTorblendeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.hdrEnvironmentLoaded === true,
+    null,
+    { timeout: 30000 },
+  );
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const input = globalThis.document.querySelector('#facadeRoughness');
+    input.value = '0.42';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const material = d.state.facadeGeometries?.['torblende-senkrecht']?.material;
+    return {
+      environment: Boolean(d.scene.environment),
+      environmentIntensity: d.scene.environmentIntensity,
+      state: d.state.facadeRoughness,
+      material: material?.roughness ?? null,
+      output: globalThis.document.querySelector('#facadeRoughnessValue')?.textContent,
+      stored: localStorage.getItem('daeFacadeRoughness'),
+    };
+  });
+  expect(result.environment).toBe(true);
+  expect(result.environmentIntensity).toBeCloseTo(1, 2);
+  expect(result.state).toBeCloseTo(0.42, 2);
+  expect(result.material).toBeCloseTo(0.42, 2);
+  expect(result.output).toBe('0.42');
+  expect(result.stored).toBe('0.42');
+});
+
 test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
