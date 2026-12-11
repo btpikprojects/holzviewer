@@ -3065,6 +3065,8 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
     const box = new d.THREE.Box3().setFromObject(row.group);
     return {
       elementId: row.params.elementId,
+      color: row.params.color,
+      materialColor: `#${row.group.userData.rowMaterial.color.getHexString()}`,
       axisX: row.params.axisX,
       axisZ: row.params.axisZ,
       rowHeight: row.params.rowHeight,
@@ -3073,6 +3075,8 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
     };
   });
   expect(result.elementId).toBe('profil-aussenecke');
+  expect(result.color).toBe('#383e42');
+  expect(result.materialColor).toBe('#383e42');
   expect(result.axisX[2]).toBeCloseTo(1, 3);
   expect(result.axisZ[0]).toBeCloseTo(-1, 3);
   expect(result.rowHeight).toBeCloseTo(3, 3);
