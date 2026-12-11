@@ -82,7 +82,7 @@ Profil Außenecke can be placed manually on Wandtrapezblech against BSH4/BSH3; t
 
 Wandtrapezblech and Trapezblech Dach default to RAL 9006 (`#c7d0da`) from the element manifest, even when the saved global metal color is different. Every facade library card has a color swatch that opens the RAL palette and sets a session-only color for future rows of that element; existing rows are not recolored and the choice is not persisted across reloads. Torblende Senkrecht and Torblechkappe follow the nearest wall/roof row and use the single-pitch high-side rule for boards above the eave.
 
-The Wandtrapezblech card also has a manual row mode. Two snapped points define the sloped bottom line, a translucent line-and-wall preview follows the cursor, and the height is chosen with a live preview and a millimetre field. Manual rows show length handles at both ends, an inward/outward wall-distance handle, and a Cut action that clips the row by a picked model plane and kept side. Manual heights, bottom lines and cut planes are stored in the facade payload.
+The Wandtrapezblech card also has a manual row mode. Two snapped points define the sloped bottom line, a translucent line-and-wall preview follows the cursor, and the height is chosen with a live preview and a millimetre field. Manual rows show length handles at both ends, separated inward/outward wall-distance handles, and top/bottom height handles: the top arrow extends the sheet upward, the bottom arrow lowers the bottom edge while keeping the top fixed. A Cut action clips the row by a picked model plane and kept side. Manual heights, bottom lines and cut planes are stored in the facade payload.
 
 ## Graphics settings
 

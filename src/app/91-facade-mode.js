@@ -1326,6 +1326,8 @@ function ensureFacadeWallHandles() {
     end: makeArrow(),
     outward: makeArrow(),
     inward: makeArrow(),
+    top: makeArrow(),
+    bottom: makeArrow(),
   };
   return facadeWallHandles;
 }
@@ -1382,16 +1384,30 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   handles.end.position.y = endY;
   handles.end.quaternion.setFromUnitVectors(up, frame.axisX.clone());
 
-  const midPoint = frame.origin.clone()
-    .addScaledVector(frame.axisX, midT)
+  const normalGap = Math.min(Math.max(frame.length * 0.15, 0.4), 1.2);
+  const outwardPoint = frame.origin.clone()
+    .addScaledVector(frame.axisX, midT - normalGap)
     .addScaledVector(frame.axisZ, 0.02);
-  midPoint.y = midY;
-  handles.outward.position.copy(midPoint);
+  outwardPoint.y = midY;
+  const inwardPoint = frame.origin.clone()
+    .addScaledVector(frame.axisX, midT + normalGap)
+    .addScaledVector(frame.axisZ, 0.02);
+  inwardPoint.y = midY;
+  handles.outward.position.copy(outwardPoint);
   handles.outward.quaternion.setFromUnitVectors(up, frame.axisZ.clone());
-  handles.inward.position.copy(midPoint);
+  handles.inward.position.copy(inwardPoint);
   handles.inward.quaternion.setFromUnitVectors(up, frame.axisZ.clone().negate());
 
-  for (const side of ['start', 'end', 'outward', 'inward']) {
+  const topPoint = frame.origin.clone().addScaledVector(frame.axisX, midT);
+  topPoint.y = midBottom + frame.height + 0.06;
+  handles.top.position.copy(topPoint);
+  handles.top.quaternion.setFromUnitVectors(up, up.clone());
+  const bottomPoint = frame.origin.clone().addScaledVector(frame.axisX, midT);
+  bottomPoint.y = midBottom - 0.06;
+  handles.bottom.position.copy(bottomPoint);
+  handles.bottom.quaternion.setFromUnitVectors(up, up.clone().negate());
+
+  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
     handles[side].userData.facadeWallHandle = { rowIndex: index, side };
   }
   if (state.facadeWallHandleRow !== index) state.facadeWallHoverSide = null;
@@ -1431,7 +1447,7 @@ function pickFacadeWallHandle(clientX, clientY) {
   }
 
   let best = null;
-  for (const side of ['start', 'end', 'outward', 'inward']) {
+  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
     const handle = facadeWallHandles[side];
     const point = handle.position.clone().project(camera);
     const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
@@ -1452,7 +1468,7 @@ function updateFacadeWallHover(clientX, clientY) {
 function updateFacadeWallHandleAnimation(delta, time) {
   if (!facadeWallHandleGroup.visible || !facadeWallHandles) return;
   const dragSide = state.facadeWallDrag?.side || null;
-  for (const side of ['start', 'end', 'outward', 'inward']) {
+  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
     const handle = facadeWallHandles[side];
     const fill = handle.userData.fillMaterial;
     if (!fill) continue;
@@ -1500,6 +1516,8 @@ function setFacadeWallGeometry(rowIndex, {
   startY = null,
   endY = null,
   normalOffset = null,
+  height = null,
+  bottomShift = null,
 } = {}) {
   const row = state.facadeRows[rowIndex];
   if (!row || row.params?.manualWall !== true) return null;
@@ -1513,6 +1531,20 @@ function setFacadeWallGeometry(rowIndex, {
   }
   if (length !== null && Number.isFinite(Number(length))) {
     params.length = Number(length);
+  }
+  if (height !== null && Number.isFinite(Number(height))) {
+    params.manualHeight = THREE.MathUtils.clamp(Number(height), 0.2, 20);
+  }
+  if (bottomShift !== null && Number.isFinite(Number(bottomShift))) {
+    const currentHeight = THREE.MathUtils.clamp(Number(params.manualHeight) || 0.2, 0.2, 20);
+    const shift = THREE.MathUtils.clamp(Number(bottomShift), -20, currentHeight - 0.2);
+    params.manualHeight = currentHeight - shift;
+    if (Array.isArray(params.bottomProfile)) {
+      params.bottomProfile = params.bottomProfile.map((point) => ({
+        ...point,
+        y: point.y + shift,
+      }));
+    }
   }
   if (startY !== null && Number.isFinite(Number(startY))) {
     const endValue = endY !== null && Number.isFinite(Number(endY))
@@ -1622,6 +1654,25 @@ function updateFacadeWallDrag(clientX, clientY, force = false) {
 
   if (!target) return;
 
+  if (drag.side === 'top' || drag.side === 'bottom') {
+    const bottomMid = facadeBottomAt(
+      row.params.bottomProfile,
+      drag.length / 2,
+      Number(row.params.bottomY) || 0,
+    );
+    drag.lastUpdate = now;
+    if (drag.side === 'top') {
+      setFacadeWallGeometry(drag.rowIndex, {
+        height: target.y - bottomMid,
+      });
+    } else {
+      setFacadeWallGeometry(drag.rowIndex, {
+        bottomShift: target.y - bottomMid,
+      });
+    }
+    return;
+  }
+
   const rawT = (target.x - drag.origin.x) * drag.axisX.x
     + (target.z - drag.origin.z) * drag.axisX.z;
   if (!Number.isFinite(rawT)) return;
@@ -1669,6 +1720,7 @@ function finishFacadeWallDrag() {
   const finalParams = cloneFacadeParams(row.params);
   const before = drag.beforeParams;
   const unchanged = Math.abs(finalParams.length - before.length) < 0.002
+    && Math.abs(finalParams.manualHeight - before.manualHeight) < 0.002
     && JSON.stringify(finalParams.origin) === JSON.stringify(before.origin)
     && JSON.stringify(finalParams.bottomProfile) === JSON.stringify(before.bottomProfile);
   if (unchanged) {

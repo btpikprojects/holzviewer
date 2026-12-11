@@ -5959,7 +5959,7 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
     }
     const params = {
       elementId: 'wandtrapezblech',
-      origin: [0, 1, 0],
+      origin: [0, 1, 20],
       axisX: [1, 0, 0],
       axisY: [0, 1, 0],
       axisZ: [0, 0, 1],
@@ -5982,8 +5982,8 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
     d.state.autoRotate = false;
     d.controls.autoRotate = false;
     d.controls.enabled = false;
-    d.camera.position.set(2, 2, 15);
-    d.controls.target.set(2, 2, 0);
+    d.camera.position.set(2, 2, 30);
+    d.controls.target.set(2, 2, 20);
     d.camera.lookAt(d.controls.target);
     d.controls.update();
     d.camera.updateMatrixWorld(true);
@@ -6002,43 +6002,90 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
 
     const visible = d.facadeWallHandleGroup.visible;
     const handleCount = d.facadeWallHandleGroup.children.length;
+    const outwardPos = handle('outward').position.clone();
+    const inwardPos = handle('inward').position.clone();
+    const normalGap = outwardPos.distanceTo(inwardPos);
     const endScreen = project(handle('end').position);
-    const endTarget = project(new d.THREE.Vector3(6.12, 2.5, 0.02));
+    const endTarget = project(new d.THREE.Vector3(6.12, 2.5, 20.02));
     const startedEnd = d.startFacadeWallDrag(endScreen.x, endScreen.y);
     d.updateFacadeWallDrag(endTarget.x, endTarget.y, true);
     d.finishFacadeWallDrag();
     const afterLength = d.state.facadeRows[0].params.length;
 
     const outwardScreen = project(handle('outward').position);
-    const normalTarget = project(new d.THREE.Vector3(3, 6, 5));
+    const normalTarget = project(new d.THREE.Vector3(3, 6, 25));
     const startedNormal = d.startFacadeWallDrag(outwardScreen.x, outwardScreen.y);
     d.updateFacadeWallDrag(normalTarget.x, normalTarget.y, true);
     d.finishFacadeWallDrag();
     const finalParams = d.state.facadeRows[0].params;
 
+    d.camera.position.set(2, 2, 35);
+    d.controls.target.set(2, 2, 25);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const midT = finalParams.length / 2;
+    const mid = new d.THREE.Vector3().fromArray(finalParams.origin)
+      .addScaledVector(new d.THREE.Vector3().fromArray(finalParams.axisX), midT);
+    const bottomMid = d.state.facadeRows[0].params.bottomProfile[0].y;
+    const topScreen = project(handle('top').position);
+    const topTarget = project(new d.THREE.Vector3(mid.x, bottomMid + 4, mid.z));
+    const startedTop = d.startFacadeWallDrag(topScreen.x, topScreen.y);
+    d.updateFacadeWallDrag(topTarget.x, topTarget.y, true);
+    d.finishFacadeWallDrag();
+    const afterTop = d.state.facadeRows[0].params;
+    const topAfterTop = afterTop.bottomProfile[0].y + afterTop.manualHeight;
+
+    const bottomScreen = project(handle('bottom').position);
+    const bottomTarget = project(new d.THREE.Vector3(mid.x, bottomMid - 2, mid.z));
+    const startedBottom = d.startFacadeWallDrag(bottomScreen.x, bottomScreen.y);
+    d.updateFacadeWallDrag(bottomTarget.x, bottomTarget.y, true);
+    d.finishFacadeWallDrag();
+    const afterBottom = d.state.facadeRows[0].params;
+    const topAfterBottom = afterBottom.bottomProfile[0].y + afterBottom.manualHeight;
+
     return {
       visible,
       handleCount,
+      normalGap,
       startedEnd,
       startedNormal,
+      startedTop,
+      startedBottom,
       afterLength,
       finalLength: finalParams.length,
       origin: finalParams.origin,
       bottomProfile: finalParams.bottomProfile,
       manualHeight: finalParams.manualHeight,
+      afterTopHeight: afterTop.manualHeight,
+      afterTopBottom: afterTop.bottomProfile[0].y,
+      afterBottomHeight: afterBottom.manualHeight,
+      afterBottomBottom: afterBottom.bottomProfile[0].y,
+      topAfterTop,
+      topAfterBottom,
     };
   });
 
   expect(result.visible).toBe(true);
-  expect(result.handleCount).toBe(4);
+  expect(result.handleCount).toBe(6);
+  expect(result.normalGap).toBeGreaterThan(0.3);
   expect(result.startedEnd).toBe(true);
   expect(result.startedNormal).toBe(true);
+  expect(result.startedTop).toBe(true);
+  expect(result.startedBottom).toBe(true);
   expect(result.afterLength).toBeGreaterThan(4.5);
   expect(result.finalLength).toBeCloseTo(result.afterLength, 2);
   expect(result.origin[2]).toBeGreaterThan(0.2);
   expect(result.bottomProfile[0].y).toBeCloseTo(1, 1);
   expect(result.bottomProfile[result.bottomProfile.length - 1].y).toBeCloseTo(1, 1);
   expect(result.manualHeight).toBeCloseTo(3, 2);
+  expect(result.afterTopHeight).toBeGreaterThan(3);
+  expect(result.afterTopBottom).toBeCloseTo(result.bottomProfile[0].y, 1);
+  expect(result.afterBottomHeight).toBeGreaterThan(result.afterTopHeight);
+  expect(result.afterBottomBottom).toBeLessThan(result.afterTopBottom - 1);
+  expect(result.topAfterBottom).toBeCloseTo(result.topAfterTop, 1);
 });
 
 test('manual wall row cut plane clips every sheet and can be removed', async ({ page }) => {

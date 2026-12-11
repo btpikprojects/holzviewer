@@ -56,11 +56,14 @@ existing machinery.
 
 ## Handles
 
-New `facadeWallHandleGroup` with left/right arrows along `axisX` at the row ends
-and two arrows along `±axisZ` at the row midpoint. Only manual rows. Dragging
-projects the snapped model point onto the relevant axis. Left/right edits
-recompute `origin`, `length`, `count`, `bottomProfile`, and keep the original
-bottom line slope; normal edits move the row along `axisZ` only.
+New `facadeWallHandleGroup` with left/right arrows along `axisX` at the row ends,
+two separated arrows along `±axisZ` on the row, and top/bottom arrows for row
+height. Only manual rows. Dragging projects the snapped model point onto the
+relevant axis. Left/right edits recompute `origin`, `length`, `count`,
+`bottomProfile`, and keep the original bottom line slope; normal edits move the
+row along `axisZ` only. The top height arrow changes `manualHeight` upward; the
+bottom arrow shifts the bottom line and adjusts `manualHeight` so the top edge
+stays fixed.
 
 ## Cut
 
