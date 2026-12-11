@@ -3831,69 +3831,6 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   expect(cap.world.max[2]).toBeCloseTo(result.board.min[2] + 0.001, 3);
 });
 
-test('Torblende and Torblechkappe keep the outside below a close single-pitch eave', async ({ page }) => {
-  test.setTimeout(120000);
-  await page.goto('/?debug');
-  await page.waitForTimeout(1000);
-  await page.locator('#btnLibraryClose').click();
-  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
-  await expect(page.locator('body')).toHaveClass(/has-model/);
-  await page.evaluate(() => {
-    globalThis.document.querySelector('#btnLibraryClose')?.click();
-    globalThis.document.querySelector('#btnCloseElements')?.click();
-  });
-  await page.locator('#btnFacade').click();
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
-
-  const result = await page.evaluate(async () => {
-    const d = globalThis.__holzDebug;
-    const dummy = new d.THREE.Mesh(
-      new d.THREE.BoxGeometry(1, 1, 1),
-      new d.THREE.MeshBasicMaterial(),
-    );
-    dummy.position.set(0, 0, 20);
-    dummy.visible = false;
-    d.modelHolder.add(dummy);
-    // The eave row is only 1 m behind the board. The roof rises toward +Z,
-    // so +Z is still the outside of the high-side wall even though the row is
-    // closer than the old nearest-row shortcut.
-    d.state.facadeRows.push({
-      group: new d.THREE.Group(),
-      params: {
-        elementId: 'trapezblech',
-        kind: 'roof',
-        origin: [0, 3, -1],
-        axisX: [1, 0, 0],
-        axisY: [0, 0.054, 0.999],
-        axisZ: [0, 0.999, -0.054],
-        length: 8,
-      },
-    });
-    const elements = d.state.facadeElements || [];
-    await d.autoPlaceTorblende(
-      elements.find((item) => item.detailMode === 'torblende-senkrecht'),
-    );
-    await d.autoPlaceTorblechkappe(
-      elements.find((item) => item.detailMode === 'torblechkappe'),
-    );
-    const rows = d.state.facadeRows
-      .filter((row) => row.params?.elementId === 'torblende-senkrecht'
-        || row.params?.elementId === 'torblechkappe')
-      .map((row) => ({
-        elementId: row.params.elementId,
-        axisZ: row.params.axisZ,
-      }));
-    return { rows };
-  });
-  const cover = result.rows.find((row) => row.elementId === 'torblende-senkrecht');
-  const cap = result.rows.find((row) => row.elementId === 'torblechkappe');
-  expect(cover).toBeTruthy();
-  expect(cap).toBeTruthy();
-  expect(cover.axisZ[2]).toBeCloseTo(1, 3);
-  expect(cap.axisZ[2]).toBeCloseTo(-1, 3);
-});
-
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');

@@ -15365,33 +15365,23 @@ function facadeDetail1FrontHint(box, shortAxis) {
     const component = shortAxis === 'x' ? normal.x : normal.z;
     if (Math.abs(component) < 0.5) continue;
     const distance = Math.abs(centerCoord - origin[shortAxis]);
+    if (!best || distance < best.distance) best = { distance, normal };
 
     // A single-pitch roof has a row only at its eave. A board up-slope from
     // that row stands on the high side, so its outside is the opposite of the
-    // eave normal. This also has to win when the eave row is closer than the
-    // old nearest-row shortcut; otherwise boards right under the eave flip.
-    let up = false;
+    // eave normal. This mirrors facadeDetail4OutwardHint; for gable slopes it
+    // keeps each wall on its own downhill side.
     const slope = new THREE.Vector3().fromArray(params.axisY || []);
     slope.y = 0;
-    if (slope.lengthSq() > 1e-6) {
-      slope.normalize();
-      up = center.clone().sub(origin).dot(slope) > 0.1;
-    }
-    if (!best || distance < best.distance) {
-      best = {
-        distance,
-        normal: normal.clone(),
-        roof: params.kind === 'roof',
-        upSlope: up,
-      };
-    }
-    if (up && (!upSlope || distance < upSlope.distance)) {
+    if (slope.lengthSq() < 1e-6) continue;
+    slope.normalize();
+    const along = center.clone().sub(origin).dot(slope);
+    if (along <= 0.1) continue;
+    if (!upSlope || distance < upSlope.distance) {
       upSlope = { distance, normal: normal.clone().negate() };
     }
   }
-  if (best && best.distance <= 1.5 && !(best.roof && best.upSlope)) {
-    return best.normal;
-  }
+  if (best && best.distance <= 1.5) return best.normal;
   if (upSlope && upSlope.distance < 30) return upSlope.normal;
   return null;
 }
