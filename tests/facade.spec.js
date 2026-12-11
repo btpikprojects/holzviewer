@@ -3238,6 +3238,98 @@ test('Profil Außenecke accepts a BSH4 row as a corner side', async ({ page }) =
   }
 });
 
+test('Profil Außenecke pick skips a detail sheet in front of the wall', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const makeRow = (params, z) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(2, 3, 0.02),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(0, 1.5, z);
+      mesh.userData.facadeSheet = {
+        leftOffset: 0,
+        visibleWidth: 2,
+        topLeft: 3,
+        topRight: 3,
+        bottomY: 0,
+      };
+      group.add(mesh);
+      d.facadeGroup.add(group);
+      d.state.facadeRows.push({ group, params });
+    };
+
+    makeRow({
+      kind: 'blende',
+      elementId: 'detail1-blende',
+      detail: true,
+      origin: [0, 0, 1],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      length: 2,
+      width: 1,
+      height: 3,
+      bottomY: 0,
+    }, 1);
+
+    makeRow({
+      elementId: 'wandtrapezblech',
+      origin: [0, 0, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      length: 2,
+      width: 1,
+      height: 3,
+      bottomY: 0,
+    }, 0);
+
+    d.refreshFacadeSheets(true);
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 1.5, 8);
+    d.controls.target.set(0, 1.5, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(0, 1.5, 1).project(d.camera);
+    const clientX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const clientY = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const plain = d.pickFacadeSheetAt(clientX, clientY);
+    const accepted = d.pickFacadeSheetAt(
+      clientX,
+      clientY,
+      (sheet) => Boolean(d.captureFacadeCornerWall(sheet)),
+    );
+    return {
+      plain: plain ? d.state.facadeRows[plain.rowIndex]?.params?.elementId : null,
+      accepted: accepted ? d.state.facadeRows[accepted.rowIndex]?.params?.elementId : null,
+    };
+  });
+
+  expect(result.plain).toBe('detail1-blende');
+  expect(result.accepted).toBe('wandtrapezblech');
+});
+
 test('Profil Außenecke accepts a BSH3 row as a corner side', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
@@ -3432,6 +3524,111 @@ test('Profil Außenecke AUTO places a wall/BSH3 corner once', async ({ page }) =
   expect(row.rowHeight).toBeCloseTo(3.6, 2);
   expect(row.worldMinY).toBeCloseTo(0, 2);
   expect(row.worldMaxY).toBeCloseTo(3.6, 2);
+
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(900);
+  await page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' })
+    .locator('.facade-auto-btn').click();
+  await page.waitForTimeout(900);
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeRows
+    .filter((item) => item.params?.elementId === 'profil-aussenecke').length)).toBe(1);
+});
+
+test('Profil Außenecke AUTO places a wall/BSH4 corner once', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const makeRow = (params, sheet, size, center) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(size[0], size[1], size[2]),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(center[0], center[1], center[2]);
+      mesh.userData.facadeSheet = sheet;
+      group.add(mesh);
+      d.state.facadeRows.push({ group, params });
+      sheet.rowIndex = d.state.facadeRows.length - 1;
+    };
+
+    makeRow({
+      elementId: 'wandtrapezblech',
+      origin: [0, 0, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, -1],
+      length: 3,
+      width: 1,
+      height: 1,
+      bottomY: 0,
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.6,
+      topRight: 3.6,
+      bottomY: 0,
+    }, [3, 3.6, 0.01], [1.5, 1.8, 0]);
+
+    makeRow({
+      kind: 'blende',
+      elementId: 'bsh4',
+      origin: [0, 3.2, 0],
+      axisX: [0, 0, 1],
+      axisY: [0, 1, 0],
+      axisZ: [1, 0, 0],
+      width: 1.1293,
+      height: 0.44,
+      rowHeight: 0.44,
+      length: 3,
+      bottomY: 3.2,
+      color: '#383e42',
+    }, {
+      leftOffset: 0,
+      visibleWidth: 3,
+      topLeft: 3.64,
+      topRight: 3.64,
+      bottomY: 3.2,
+    }, [0.01, 0.44, 3], [0, 3.42, 1.5]);
+
+    d.refreshFacadeSheets(true);
+  });
+
+  const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
+  const auto = card.locator('.facade-auto-btn');
+  await expect(auto).toHaveCount(1);
+  await auto.click();
+  await expect.poll(
+    () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows
+      .filter((row) => row.params?.elementId === 'profil-aussenecke').length),
+    { timeout: 15000 },
+  ).toBe(1);
+
+  const row = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const corner = d.state.facadeRows
+      .find((item) => item.params?.elementId === 'profil-aussenecke');
+    const box = new d.THREE.Box3().setFromObject(corner.group);
+    return {
+      rowHeight: corner.params.rowHeight,
+      worldMinY: box.min.y,
+      worldMaxY: box.max.y,
+    };
+  });
+  expect(row.rowHeight).toBeCloseTo(3.64, 2);
+  expect(row.worldMinY).toBeCloseTo(0, 2);
+  expect(row.worldMaxY).toBeCloseTo(3.64, 2);
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(900);
@@ -5435,4 +5632,110 @@ test('wall sheet bottom follows a stepped curb', async ({ page }) => {
   const profileLast = result.profile[result.profile.length - 1];
   expect(profileLast.y).toBeGreaterThan(0.9);
   expect(profileLast.y).toBeLessThan(1.2);
+});
+
+test('restoring an old facade lifts wall and corner bottoms to the curb', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const wallTarget = d.state.facadeWallTargets[0];
+    const wallBounds = new d.THREE.Box3().setFromObject(wallTarget.object);
+    const probeZ = wallBounds.max.z + 0.3;
+    const sampleY = wallBounds.max.y + 1;
+    const lowYs = [];
+    for (let index = 0; index <= 64; index += 1) {
+      const x = wallBounds.min.x + (wallBounds.max.x - wallBounds.min.x) * (index / 64);
+      const y = d.findFacadeConcreteY(new d.THREE.Vector3(x, sampleY, probeZ));
+      lowYs.push({ x, y });
+    }
+    const low = lowYs.filter((sample) => Math.abs(sample.y - 0.5) < 0.03);
+    if (low.length < 4) throw new Error('low curb span was not found');
+    const minX = low[0].x;
+    const maxX = low[low.length - 1].x;
+    const startX = minX + Math.min(0.3, (maxX - minX) * 0.1);
+    const length = Math.min(2.5, Math.max(0.5, maxX - startX - 0.2));
+    const lowY = low[0].y;
+    const bottom = lowY + 0.01;
+    const payload = {
+      schema: 1,
+      color: '#c7d0da',
+      offset: 0.01,
+      rows: [
+        {
+          elementId: 'wandtrapezblech',
+          origin: [startX, 0.25, probeZ],
+          axisX: [1, 0, 0],
+          axisY: [0, 1, 0],
+          axisZ: [0, 0, -1],
+          width: 1.0839,
+          length,
+          bottomY: 0.25,
+          color: '#c7d0da',
+          offset: 0.01,
+          count: 3,
+          effectiveWidth: 1.035,
+          height: 1,
+          bottomProfile: [{ t: 0, y: 0.25 }, { t: length, y: 0.25 }],
+        },
+        {
+          elementId: 'profil-aussenecke',
+          kind: 'blende',
+          origin: [startX - 0.1, 0.25, probeZ],
+          axisX: [0, 0, 1],
+          axisY: [0, 1, 0],
+          axisZ: [-1, 0, 0],
+          width: 0.1025,
+          length: 0.1025,
+          bottomY: 0.25,
+          color: '#383e42',
+          offset: 0,
+          count: 1,
+          effectiveWidth: 0.1025,
+          rowHeight: 2.75,
+          strip: true,
+          cap: true,
+          stretch: true,
+        },
+      ],
+    };
+    const restored = await d.restoreFacadeProject(payload);
+    const wall = d.state.facadeRows.find((row) => row.params.elementId === 'wandtrapezblech')?.params;
+    const corner = d.state.facadeRows
+      .find((row) => row.params.elementId === 'profil-aussenecke')?.params;
+    return {
+      restored,
+      lowY,
+      bottom,
+      wallBottom: wall?.bottomY,
+      wallProfile: wall?.bottomProfile || [],
+      cornerBottom: corner?.bottomY,
+      cornerTop: (corner?.bottomY || 0) + (corner?.rowHeight || 0),
+      rows: d.state.facadeRows.length,
+    };
+  });
+
+  expect(result.restored.rows).toBe(2);
+  expect(result.rows).toBe(2);
+  expect(result.lowY).toBeCloseTo(0.5, 2);
+  expect(result.wallBottom).toBeCloseTo(result.bottom, 2);
+  expect(result.wallBottom).toBeCloseTo(0.51, 2);
+  expect(result.wallProfile.length).toBeGreaterThan(1);
+  for (const point of result.wallProfile) {
+    expect(point.y).toBeCloseTo(result.bottom, 2);
+  }
+  expect(result.cornerBottom).toBeCloseTo(result.bottom, 2);
+  expect(result.cornerTop).toBeCloseTo(3.0, 2);
 });

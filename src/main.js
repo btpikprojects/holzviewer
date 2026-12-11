@@ -8004,6 +8004,76 @@ function buildFacadeBottomProfile(origin, axisX, length, offset) {
   return kept.length >= 2 ? kept : null;
 }
 
+function facadeHorizontalDistanceToRow(x, z, row) {
+  if (!Array.isArray(row?.origin) || !Array.isArray(row?.axisX)) return Infinity;
+  const span = Number(row.axisX[0]) ** 2 + Number(row.axisX[2]) ** 2;
+  const length = Number(row.length);
+  if (!(span > 1e-8) || !Number.isFinite(length) || length < 0.2) return Infinity;
+  let t = ((x - row.origin[0]) * row.axisX[0]
+    + (z - row.origin[2]) * row.axisX[2]) / span;
+  t = THREE.MathUtils.clamp(t, 0, length);
+  return Math.hypot(
+    x - (row.origin[0] + row.axisX[0] * t),
+    z - (row.origin[2] + row.axisX[2] * t),
+  );
+}
+
+// Projects saved before the curb sampling fix stored the lower concrete slab
+// under some wall rows. Re-sample the raw curb geometry once on restore and
+// lift only the rows that sit below their local curb; rows already at or above
+// the curb are left alone.
+function refreshFacadeCurbBottoms(rows) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  if (!(state.facadeConcreteTargets || []).length) return rows;
+
+  const walls = [];
+  for (const row of rows) {
+    if (!row || row.elementId !== 'wandtrapezblech' || row.kind) continue;
+    const origin = new THREE.Vector3().fromArray(row.origin || []);
+    const axisX = new THREE.Vector3().fromArray(row.axisX || []);
+    const length = Number(row.length);
+    if (!Number.isFinite(length) || length < 0.2 || axisX.lengthSq() < 1e-8) continue;
+    axisX.normalize();
+    const offset = Number.isFinite(Number(row.offset))
+      ? Number(row.offset)
+      : state.facadeOffset;
+    const profile = buildFacadeBottomProfile(
+      new THREE.Vector3(origin.x, 0, origin.z), axisX, length, offset,
+    );
+    if (!profile?.length) continue;
+    const bottom = Math.min(...profile.map((point) => point.y));
+    const current = Number(row.bottomY);
+    if (Number.isFinite(current) && bottom > current + 0.002) {
+      row.bottomProfile = profile;
+      row.bottomY = bottom;
+      row.origin = [origin.x, bottom, origin.z];
+    }
+    walls.push(row);
+  }
+
+  for (const row of rows) {
+    if (!row || row.elementId !== 'profil-aussenecke' || row.kind !== 'blende') continue;
+    const origin = new THREE.Vector3().fromArray(row.origin || []);
+    let target = Infinity;
+    for (const wall of walls) {
+      if (facadeHorizontalDistanceToRow(origin.x, origin.z, wall) > 1.0) continue;
+      const bottom = Number(wall.bottomY);
+      if (Number.isFinite(bottom)) target = Math.min(target, bottom);
+    }
+    if (!Number.isFinite(target)) continue;
+    const current = Number(row.bottomY);
+    const rowHeight = Number(row.rowHeight);
+    if (!Number.isFinite(current) || !Number.isFinite(rowHeight)) continue;
+    if (target <= current + 0.002 || rowHeight - (target - current) < 0.2) continue;
+    const delta = target - current;
+    row.bottomY = target;
+    row.origin = [origin.x, origin.y + delta, origin.z];
+    row.rowHeight = rowHeight - delta;
+  }
+
+  return rows;
+}
+
 function refineFacadeCurbStep(
   origin, axisX, sampleY, tBefore, tAfter, yBefore, yAfter, offset,
 ) {
@@ -10018,7 +10088,7 @@ function clearFacadeSelection() {
   renderFacadeSheetPanel(false);
 }
 
-function pickFacadeSheetAt(clientX, clientY) {
+function pickFacadeSheetAt(clientX, clientY, accept = null) {
   if (!state.facadeRows.length) return null;
 
   const rect = dom.canvas.getBoundingClientRect();
@@ -10028,14 +10098,20 @@ function pickFacadeSheetAt(clientX, clientY) {
     const pointer = new THREE.Vector2(x, y);
     facadeRaycaster.setFromCamera(pointer, camera);
     const hits = facadeRaycaster.intersectObject(facadeGroup, true);
+    const seen = new Set();
 
     for (const hit of hits) {
       let node = hit.object;
       while (node) {
         const sheet = node.userData?.facadeSheet;
-        if (sheet) return sheet;
+        if (sheet) break;
         node = node.parent;
       }
+      const sheet = node?.userData?.facadeSheet;
+      if (!sheet || seen.has(sheet)) continue;
+      seen.add(sheet);
+      if (accept && !accept(sheet)) continue;
+      return sheet;
     }
     return null;
   };
@@ -11812,6 +11888,9 @@ async function restoreFacadeProject(facade) {
     return { rows: 0, sheets: 0, skipped };
   }
 
+  if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
+  refreshFacadeCurbBottoms(validRows);
+
   state.facadeColor = payload.color;
   state.facadeOffset = payload.offset;
   rebuildFacadeRows(validRows, { openPanel: false });
@@ -12211,12 +12290,19 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   }
 
   if (state.facadeOuterCornerMode) {
-    const sheet = pickFacadeSheetAt(clientX, clientY);
+    const captured = new Map();
+    const acceptCornerSheet = (candidate) => {
+      if (!captured.has(candidate)) {
+        captured.set(candidate, captureFacadeCornerWall(candidate));
+      }
+      return Boolean(captured.get(candidate));
+    };
+    const sheet = pickFacadeSheetAt(clientX, clientY, acceptCornerSheet);
     if (!sheet) {
       toast(t('facadeCornerPickSheet'), 'info', 2600);
       return;
     }
-    const wall = captureFacadeCornerWall(sheet);
+    const wall = captured.get(sheet) || captureFacadeCornerWall(sheet);
     if (!wall) {
       toast(t('facadeCornerPickSheet'), 'info', 2600);
       return;
@@ -14731,7 +14817,7 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
   const candidates = [];
   state.facadeRows.forEach((row, rowIndex) => {
     const elementId = row.params?.elementId;
-    if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3') return;
+    if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3' && elementId !== 'bsh4') return;
     const wall = facadeCornerWallFromRow(row, rowIndex);
     if (wall) candidates.push({ wall, kind: elementId });
   });
@@ -14741,7 +14827,10 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
     for (let right = left + 1; right < candidates.length; right += 1) {
       const a = candidates[left];
       const b = candidates[right];
-      if (a.kind === 'bsh3' && b.kind === 'bsh3') continue;
+      // A corner profile must run down to the curb, so at least one side has
+      // to be a wall row. Two wooden caps would produce a short band-height
+      // strip instead of a full corner.
+      if (a.kind !== 'wandtrapezblech' && b.kind !== 'wandtrapezblech') continue;
       const params = createFacadeOuterCornerRow(a.wall, b.wall, {
         silent: true,
         commit: false,
@@ -16293,7 +16382,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
 }
 
 let lastViewKey = '';

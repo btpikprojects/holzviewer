@@ -863,6 +863,76 @@ function buildFacadeBottomProfile(origin, axisX, length, offset) {
   return kept.length >= 2 ? kept : null;
 }
 
+function facadeHorizontalDistanceToRow(x, z, row) {
+  if (!Array.isArray(row?.origin) || !Array.isArray(row?.axisX)) return Infinity;
+  const span = Number(row.axisX[0]) ** 2 + Number(row.axisX[2]) ** 2;
+  const length = Number(row.length);
+  if (!(span > 1e-8) || !Number.isFinite(length) || length < 0.2) return Infinity;
+  let t = ((x - row.origin[0]) * row.axisX[0]
+    + (z - row.origin[2]) * row.axisX[2]) / span;
+  t = THREE.MathUtils.clamp(t, 0, length);
+  return Math.hypot(
+    x - (row.origin[0] + row.axisX[0] * t),
+    z - (row.origin[2] + row.axisX[2] * t),
+  );
+}
+
+// Projects saved before the curb sampling fix stored the lower concrete slab
+// under some wall rows. Re-sample the raw curb geometry once on restore and
+// lift only the rows that sit below their local curb; rows already at or above
+// the curb are left alone.
+function refreshFacadeCurbBottoms(rows) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  if (!(state.facadeConcreteTargets || []).length) return rows;
+
+  const walls = [];
+  for (const row of rows) {
+    if (!row || row.elementId !== 'wandtrapezblech' || row.kind) continue;
+    const origin = new THREE.Vector3().fromArray(row.origin || []);
+    const axisX = new THREE.Vector3().fromArray(row.axisX || []);
+    const length = Number(row.length);
+    if (!Number.isFinite(length) || length < 0.2 || axisX.lengthSq() < 1e-8) continue;
+    axisX.normalize();
+    const offset = Number.isFinite(Number(row.offset))
+      ? Number(row.offset)
+      : state.facadeOffset;
+    const profile = buildFacadeBottomProfile(
+      new THREE.Vector3(origin.x, 0, origin.z), axisX, length, offset,
+    );
+    if (!profile?.length) continue;
+    const bottom = Math.min(...profile.map((point) => point.y));
+    const current = Number(row.bottomY);
+    if (Number.isFinite(current) && bottom > current + 0.002) {
+      row.bottomProfile = profile;
+      row.bottomY = bottom;
+      row.origin = [origin.x, bottom, origin.z];
+    }
+    walls.push(row);
+  }
+
+  for (const row of rows) {
+    if (!row || row.elementId !== 'profil-aussenecke' || row.kind !== 'blende') continue;
+    const origin = new THREE.Vector3().fromArray(row.origin || []);
+    let target = Infinity;
+    for (const wall of walls) {
+      if (facadeHorizontalDistanceToRow(origin.x, origin.z, wall) > 1.0) continue;
+      const bottom = Number(wall.bottomY);
+      if (Number.isFinite(bottom)) target = Math.min(target, bottom);
+    }
+    if (!Number.isFinite(target)) continue;
+    const current = Number(row.bottomY);
+    const rowHeight = Number(row.rowHeight);
+    if (!Number.isFinite(current) || !Number.isFinite(rowHeight)) continue;
+    if (target <= current + 0.002 || rowHeight - (target - current) < 0.2) continue;
+    const delta = target - current;
+    row.bottomY = target;
+    row.origin = [origin.x, origin.y + delta, origin.z];
+    row.rowHeight = rowHeight - delta;
+  }
+
+  return rows;
+}
+
 function refineFacadeCurbStep(
   origin, axisX, sampleY, tBefore, tAfter, yBefore, yAfter, offset,
 ) {

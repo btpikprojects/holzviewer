@@ -284,7 +284,7 @@ function clearFacadeSelection() {
   renderFacadeSheetPanel(false);
 }
 
-function pickFacadeSheetAt(clientX, clientY) {
+function pickFacadeSheetAt(clientX, clientY, accept = null) {
   if (!state.facadeRows.length) return null;
 
   const rect = dom.canvas.getBoundingClientRect();
@@ -294,14 +294,20 @@ function pickFacadeSheetAt(clientX, clientY) {
     const pointer = new THREE.Vector2(x, y);
     facadeRaycaster.setFromCamera(pointer, camera);
     const hits = facadeRaycaster.intersectObject(facadeGroup, true);
+    const seen = new Set();
 
     for (const hit of hits) {
       let node = hit.object;
       while (node) {
         const sheet = node.userData?.facadeSheet;
-        if (sheet) return sheet;
+        if (sheet) break;
         node = node.parent;
       }
+      const sheet = node?.userData?.facadeSheet;
+      if (!sheet || seen.has(sheet)) continue;
+      seen.add(sheet);
+      if (accept && !accept(sheet)) continue;
+      return sheet;
     }
     return null;
   };
@@ -2078,6 +2084,9 @@ async function restoreFacadeProject(facade) {
     return { rows: 0, sheets: 0, skipped };
   }
 
+  if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
+  refreshFacadeCurbBottoms(validRows);
+
   state.facadeColor = payload.color;
   state.facadeOffset = payload.offset;
   rebuildFacadeRows(validRows, { openPanel: false });
@@ -2477,12 +2486,19 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   }
 
   if (state.facadeOuterCornerMode) {
-    const sheet = pickFacadeSheetAt(clientX, clientY);
+    const captured = new Map();
+    const acceptCornerSheet = (candidate) => {
+      if (!captured.has(candidate)) {
+        captured.set(candidate, captureFacadeCornerWall(candidate));
+      }
+      return Boolean(captured.get(candidate));
+    };
+    const sheet = pickFacadeSheetAt(clientX, clientY, acceptCornerSheet);
     if (!sheet) {
       toast(t('facadeCornerPickSheet'), 'info', 2600);
       return;
     }
-    const wall = captureFacadeCornerWall(sheet);
+    const wall = captured.get(sheet) || captureFacadeCornerWall(sheet);
     if (!wall) {
       toast(t('facadeCornerPickSheet'), 'info', 2600);
       return;
@@ -4997,7 +5013,7 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
   const candidates = [];
   state.facadeRows.forEach((row, rowIndex) => {
     const elementId = row.params?.elementId;
-    if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3') return;
+    if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3' && elementId !== 'bsh4') return;
     const wall = facadeCornerWallFromRow(row, rowIndex);
     if (wall) candidates.push({ wall, kind: elementId });
   });
@@ -5007,7 +5023,10 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
     for (let right = left + 1; right < candidates.length; right += 1) {
       const a = candidates[left];
       const b = candidates[right];
-      if (a.kind === 'bsh3' && b.kind === 'bsh3') continue;
+      // A corner profile must run down to the curb, so at least one side has
+      // to be a wall row. Two wooden caps would produce a short band-height
+      // strip instead of a full corner.
+      if (a.kind !== 'wandtrapezblech' && b.kind !== 'wandtrapezblech') continue;
       const params = createFacadeOuterCornerRow(a.wall, b.wall, {
         silent: true,
         commit: false,
