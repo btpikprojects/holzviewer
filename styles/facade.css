@@ -36,10 +36,9 @@
   }
 
   .facade-grid {
-    display: flex;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    align-content: start;
     flex: 1 1 auto;
     min-height: 0;
     gap: 14px;
@@ -52,9 +51,8 @@
   .facade-card {
     display: flex;
     flex-direction: column;
-    flex: 0 1 225px;
-    width: 225px;
-    max-width: 225px;
+    width: auto;
+    max-width: none;
     min-width: 0;
     aspect-ratio: 1 / 1;
     padding: 0;
