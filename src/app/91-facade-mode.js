@@ -2331,12 +2331,15 @@ async function enterFacadeMode() {
     && facadeDetailMode !== 'span-all'
     && facadeDetailMode !== 'side4'
     && facadeDetailMode !== 'torblechkappe'
-    && facadeDetailMode !== 'torblende-senkrecht';
+    && facadeDetailMode !== 'torblende-senkrecht'
+    && facadeDetailMode !== 'outer-corner';
   state.facadeDetailSpanMode = facadeDetailPlacement && facadeDetailMode === 'span';
   state.facadeDetailRunMode = facadeDetailPlacement && facadeDetailMode === 'span-all';
   state.facadeDetail4Mode = facadeDetailPlacement && facadeDetailMode === 'side4';
   state.facadeTorblechMode = facadeDetailPlacement && facadeDetailMode === 'torblechkappe';
   state.facadeTorblendeMode = facadeDetailPlacement && facadeDetailMode === 'torblende-senkrecht';
+  state.facadeOuterCornerMode = facadeDetailPlacement && facadeDetailMode === 'outer-corner';
+  state.facadeCornerStart = null;
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2378,6 +2381,8 @@ function exitFacadeMode() {
   state.facadeDetail4Mode = false;
   state.facadeTorblechMode = false;
   state.facadeTorblendeMode = false;
+  state.facadeOuterCornerMode = false;
+  state.facadeCornerStart = null;
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -2467,6 +2472,36 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       return;
     }
     createFacadeTorblendeRow(hit);
+    return;
+  }
+
+  if (state.facadeOuterCornerMode) {
+    const sheet = pickFacadeSheetAt(clientX, clientY);
+    if (!sheet) {
+      toast(t('facadeCornerPickSheet'), 'info', 2600);
+      return;
+    }
+    const wall = captureFacadeCornerWall(sheet);
+    if (!wall) {
+      toast(t('facadeCornerPickSheet'), 'info', 2600);
+      return;
+    }
+    if (!state.facadeCornerStart) {
+      state.facadeCornerStart = wall;
+      state.facadeStage = 'second';
+      const marker = new THREE.Vector3();
+      sheet.mesh?.getWorldPosition?.(marker);
+      setFacadeMarker(marker);
+      updateFacadeHud();
+      return;
+    }
+    if (wall.row === state.facadeCornerStart.row) {
+      toast(t('facadeCornerSameWall'), 'info', 2600);
+      return;
+    }
+    createFacadeOuterCornerRow(state.facadeCornerStart, wall);
+    state.facadeCornerStart = null;
+    resetFacadeRoofPlacement();
     return;
   }
 
@@ -4697,6 +4732,205 @@ function facadeTorblendeParams(box, normal, element = state.facadeElement) {
   };
 }
 
+function captureFacadeCornerWall(sheet) {
+  if (!sheet || !Number.isInteger(sheet.rowIndex)) return null;
+  const row = state.facadeRows?.[sheet.rowIndex];
+  const params = row?.params;
+  if (!params) return null;
+  if (params.kind === 'roof' || params.kind === 'base' || params.kind === 'blende') return null;
+  if (params.detail === true || String(params.elementId || '').startsWith('detail')) return null;
+  if (params.elementId === 'profil-aussenecke') return null;
+
+  const axisY = new THREE.Vector3().fromArray(params.axisY || []);
+  if (!(axisY.y >= 0.75)) return null;
+  const normal = new THREE.Vector3().fromArray(params.axisZ || []);
+  if (Math.abs(normal.y) > 0.45) return null;
+  normal.y = 0;
+  if (normal.lengthSq() < 1e-6) return null;
+  normal.normalize();
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const tangent = new THREE.Vector3().crossVectors(up, normal).normalize();
+  if (tangent.lengthSq() < 1e-6) return null;
+  const origin = new THREE.Vector3().fromArray(params.origin || []);
+  const length = Number(params.length);
+  if (!Number.isFinite(length) || length < 0.2) return null;
+
+  const box = new THREE.Box3().setFromObject(row.group);
+  if (box.isEmpty()) return null;
+  let front = -Infinity;
+  const corner = new THREE.Vector3();
+  for (let xi = 0; xi < 2; xi += 1) {
+    for (let zi = 0; zi < 2; zi += 1) {
+      corner.set(
+        xi ? box.max.x : box.min.x,
+        0,
+        zi ? box.max.z : box.min.z,
+      );
+      front = Math.max(front, corner.dot(normal));
+    }
+  }
+  if (!Number.isFinite(front)) return null;
+
+  return {
+    row,
+    sheet,
+    normal,
+    tangent,
+    origin,
+    length,
+    box,
+    front,
+    center: box.getCenter(new THREE.Vector3()),
+  };
+}
+
+function facadeCornerWallTopAt(wall, t) {
+  let best = null;
+  for (const child of wall.row.group.children) {
+    const sheet = child.userData?.facadeSheet;
+    if (!sheet || !Number.isFinite(sheet.visibleWidth) || !Number.isFinite(sheet.leftOffset)) {
+      continue;
+    }
+    const local = t - sheet.leftOffset;
+    if (local < -0.05 || local > sheet.visibleWidth + 0.05) continue;
+    const ratio = THREE.MathUtils.clamp(
+      local / Math.max(sheet.visibleWidth, 1e-6),
+      0,
+      1,
+    );
+    const top = Number.isFinite(sheet.topLeft) && Number.isFinite(sheet.topRight)
+      ? sheet.topLeft + (sheet.topRight - sheet.topLeft) * ratio
+      : wall.box.max.y;
+    const bottom = Number.isFinite(sheet.bottomY) ? sheet.bottomY : wall.box.min.y;
+    const distance = Math.abs(local - sheet.visibleWidth / 2);
+    if (!best || distance < best.distance) best = { top, bottom, distance };
+  }
+  return best || { top: wall.box.max.y, bottom: wall.box.min.y };
+}
+
+function createFacadeOuterCornerRow(startWall, endWall) {
+  if (!startWall || !endWall || startWall.row === endWall.row) return;
+  const nA = startWall.normal;
+  const nB = endWall.normal;
+  if (Math.abs(nA.dot(nB)) > 0.35) {
+    toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return;
+  }
+
+  const det = nA.x * nB.z - nA.z * nB.x;
+  if (Math.abs(det) < 0.3) {
+    toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return;
+  }
+  const x = (startWall.front * nB.z - endWall.front * nA.z) / det;
+  const z = (nA.x * endWall.front - nB.x * startWall.front) / det;
+  const corner = new THREE.Vector3(x, 0, z);
+
+  const tA = (corner.x - startWall.origin.x) * startWall.tangent.x
+    + (corner.z - startWall.origin.z) * startWall.tangent.z;
+  const tB = (corner.x - endWall.origin.x) * endWall.tangent.x
+    + (corner.z - endWall.origin.z) * endWall.tangent.z;
+  const distA = Math.min(Math.abs(tA), Math.abs(tA - startWall.length));
+  const distB = Math.min(Math.abs(tB), Math.abs(tB - endWall.length));
+  if (distA > 0.8 || distB > 0.8) {
+    toast(t('facadeCornerNotAtEnd'), 'info', 2800);
+    return;
+  }
+
+  const awayA = startWall.tangent.clone();
+  if ((startWall.center.x - corner.x) * awayA.x
+    + (startWall.center.z - corner.z) * awayA.z < 0) {
+    awayA.negate();
+  }
+  const awayB = endWall.tangent.clone();
+  if ((endWall.center.x - corner.x) * awayB.x
+    + (endWall.center.z - corner.z) * awayB.z < 0) {
+    awayB.negate();
+  }
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const candidates = [
+    { axisX: awayB.clone(), axisZ: awayA.clone().negate() },
+    { axisX: awayA.clone(), axisZ: awayB.clone().negate() },
+  ];
+  let basis = null;
+  for (const candidate of candidates) {
+    candidate.axisX.normalize();
+    candidate.axisZ.normalize();
+    if (candidate.axisX.clone().cross(up).dot(candidate.axisZ) > 0.5) {
+      basis = candidate;
+      break;
+    }
+  }
+  if (!basis) {
+    toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return;
+  }
+
+  const topA = facadeCornerWallTopAt(startWall, tA);
+  const topB = facadeCornerWallTopAt(endWall, tB);
+  const topY = Math.max(topA.top, topB.top);
+  const bottomY = Math.min(topA.bottom, topB.bottom);
+  const height = topY - bottomY;
+  if (!(height >= 0.2)) {
+    toast(t('facadeCornerNotAtEnd'), 'info', 2800);
+    return;
+  }
+
+  const element = state.facadeElement || {};
+  const id = element.id || 'profil-aussenecke';
+  const base = state.facadeGeometries?.[id]?.base;
+  const panelWidth = base?.width || element.width || 0.1025;
+  const panelHeight = base?.height || element.height || 1;
+  const outward = nA.clone().add(nB);
+  if (outward.lengthSq() < 1e-6) return;
+  outward.normalize();
+  const cornerWorld = corner.clone().addScaledVector(outward, 0.0015);
+  const origin = cornerWorld
+    .addScaledVector(basis.axisX, -0.0025)
+    .addScaledVector(basis.axisZ, -0.13);
+  origin.y = bottomY;
+
+  const params = {
+    kind: 'blende',
+    elementId: id,
+    origin: origin.toArray(),
+    axisX: basis.axisX.toArray(),
+    axisY: up.toArray(),
+    axisZ: basis.axisZ.toArray(),
+    width: panelWidth,
+    height: panelHeight,
+    rowHeight: height,
+    effectiveWidth: panelWidth,
+    count: 1,
+    length: panelWidth,
+    bottomY,
+    offset: 0,
+    color: element.color || state.facadeColor,
+    strip: true,
+    cap: true,
+    stretch: true,
+  };
+
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeBaseHandleRow = null;
+    state.facadeBlendeHandleRow = null;
+    refreshFacadeSheets(true);
+  });
+
+  if (placed > 0) {
+    toast(t('facadeCornerPlaced', { n: placed }), 'info', 2600);
+  } else {
+    toast(t('facadeBadRow'), 'warn', 2600);
+  }
+}
+
 function createFacadeTorblendeRow(hit) {
   const params = facadeTorblendeParams(hit?.boardBox, hit?.normal);
   if (!params) {
@@ -5950,7 +6184,7 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' && element.detailMode !== 'outer-corner') {
       const isSide4 = element.detailMode === 'side4';
       const isTorblech = element.detailMode === 'torblechkappe';
       const isTorblende = element.detailMode === 'torblende-senkrecht';
@@ -6075,6 +6309,8 @@ function selectFacadeElement(element) {
     state.facadeDetail4Mode = false;
     state.facadeTorblechMode = false;
     state.facadeTorblendeMode = false;
+    state.facadeOuterCornerMode = false;
+    state.facadeCornerStart = null;
     void enterFacadeMode();
     return;
   }

@@ -1692,6 +1692,17 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeOuterCornerMode) {
+    dom.facadeHudText.textContent = state.facadeStage === 'second'
+      ? t('facadeCornerHintSecond')
+      : t('facadeCornerHintFirst');
+    dom.facadeHudMeta.textContent = state.facadeStage === 'second'
+      ? t('facadeCornerMetaSecond')
+      : t('facadeCornerMetaFirst');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeTorblendeMode) {
     dom.facadeHudText.textContent = t('facadeTorblendeHint');
     dom.facadeHudMeta.textContent = t('facadeTorblendeMeta');

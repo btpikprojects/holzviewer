@@ -225,7 +225,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -997,9 +997,7 @@ test('base profile repeats with a 210 mm overlap and sits on the curb', async ({
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/curb-step/step.obj',
     'tests/fixtures/curb-step/step.mtl',
@@ -1116,9 +1114,7 @@ test('base profile can be placed from curb points', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/curb-step/step.obj',
     'tests/fixtures/curb-step/step.mtl',
@@ -1222,9 +1218,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/curb-step/step.obj',
     'tests/fixtures/curb-step/step.mtl',
@@ -1235,7 +1229,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1324,9 +1318,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -1338,7 +1330,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1476,9 +1468,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -1490,7 +1480,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1819,9 +1809,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -1833,7 +1821,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2000,9 +1988,7 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -2013,7 +1999,7 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Einlaufblech' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2090,9 +2076,7 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -2106,7 +2090,7 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     globalThis.document.querySelector('#btnFacade')?.click();
   });
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -2248,9 +2232,7 @@ test('Detail 4 places on a clicked 60x40 post side', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/post.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -2331,9 +2313,7 @@ test('Detail 4 auto places on every 60x40 post', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -2430,9 +2410,7 @@ test('Detail 4 auto follows the nearest facade row normal', async ({ page }) => 
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -2498,9 +2476,7 @@ test('Detail 4 auto flips the overhang on a single-pitch high side', async ({ pa
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -2580,9 +2556,7 @@ test('focus buttons center the camera on scene and facade elements', async ({ pa
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/posts.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.waitForTimeout(500);
@@ -2648,9 +2622,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -2659,7 +2631,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -2747,9 +2719,7 @@ test('Torblende Senkrecht wraps the outside of a vertical Blende', async ({ page
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -2758,7 +2728,7 @@ test('Torblende Senkrecht wraps the outside of a vertical Blende', async ({ page
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -2841,9 +2811,7 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -2851,7 +2819,7 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -2940,9 +2908,7 @@ test('facade elements apply their configured metal roughness', async ({ page }) 
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -2980,9 +2946,7 @@ test('facade metal loads the HDR environment and honors the roughness slider', a
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -3026,13 +2990,106 @@ test('facade metal loads the HDR environment and honors the roughness slider', a
   expect(result.stored).toBe('0.42');
 });
 
+test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
+  const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.facade-auto-btn')).toHaveCount(0);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeOuterCornerMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const up = new d.THREE.Vector3(0, 1, 0);
+    const makeWall = (normal, tangent, box, top) => {
+      const group = new d.THREE.Group();
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BufferGeometry(),
+        new d.THREE.MeshBasicMaterial(),
+      );
+      mesh.userData.facadeSheet = {
+        leftOffset: 0,
+        visibleWidth: 3,
+        topLeft: top,
+        topRight: top,
+        bottomY: 0,
+      };
+      group.add(mesh);
+      return {
+        row: { group, params: {} },
+        normal,
+        tangent,
+        origin: new d.THREE.Vector3(0, 0, 0),
+        length: 3,
+        box,
+        front: 0,
+        center: box.getCenter(new d.THREE.Vector3()),
+      };
+    };
+    const wallA = makeWall(
+      new d.THREE.Vector3(0, 0, -1),
+      new d.THREE.Vector3(1, 0, 0),
+      new d.THREE.Box3(
+        new d.THREE.Vector3(0, 0, 0),
+        new d.THREE.Vector3(3, 3, 0),
+      ),
+      3,
+    );
+    const wallB = makeWall(
+      new d.THREE.Vector3(1, 0, 0),
+      up.clone().cross(new d.THREE.Vector3(1, 0, 0)),
+      new d.THREE.Box3(
+        new d.THREE.Vector3(0, 0, 0),
+        new d.THREE.Vector3(0, 3, 3),
+      ),
+      3,
+    );
+    d.createFacadeOuterCornerRow(wallA, wallB);
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    const box = new d.THREE.Box3().setFromObject(row.group);
+    return {
+      elementId: row.params.elementId,
+      axisX: row.params.axisX,
+      axisZ: row.params.axisZ,
+      rowHeight: row.params.rowHeight,
+      origin: row.params.origin,
+      world: { min: box.min.toArray(), max: box.max.toArray() },
+    };
+  });
+  expect(result.elementId).toBe('profil-aussenecke');
+  expect(result.axisX[2]).toBeCloseTo(1, 3);
+  expect(result.axisZ[0]).toBeCloseTo(-1, 3);
+  expect(result.rowHeight).toBeCloseTo(3, 3);
+  expect(result.origin[1]).toBeCloseTo(0, 3);
+  expect(result.world.min[1]).toBeCloseTo(0, 3);
+  expect(result.world.max[1]).toBeCloseTo(3, 3);
+  expect(result.world.min[0]).toBeCloseTo(-0.0014, 2);
+  expect(result.world.max[0]).toBeCloseTo(0.1311, 2);
+  expect(result.world.min[2]).toBeCloseTo(-0.0036, 2);
+  expect(result.world.max[2]).toBeCloseTo(0.0989, 2);
+});
+
 test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -3040,7 +3097,7 @@ test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -3129,9 +3186,7 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -3140,7 +3195,7 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
 
   const result = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
@@ -3221,9 +3276,7 @@ test('BSH3 automatically caps the garage front side', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -3410,9 +3463,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -3424,7 +3475,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -3597,9 +3648,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -3609,7 +3658,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(14);
+  await expect(page.locator('.facade-card')).toHaveCount(15);
   const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
   await expect(frameCard).toHaveCount(1);
   await frameCard.click();
@@ -3774,9 +3823,7 @@ test('Detail 1 spans between two vertical Blendes on the horizontal underside', 
   };
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -3892,9 +3939,7 @@ test('Detail 1 fills every gap between the outer vertical Blendes', async ({ pag
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -4011,9 +4056,7 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -4132,9 +4175,7 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
 async function placeDetailRunForOpenBoards(page, fixture) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles(fixture);
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -4227,9 +4268,7 @@ test('Detail 1 auto follows the nearest wall row side', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -4314,9 +4353,7 @@ test('Detail 1 allows the other side and a Blende frame on a shared board', asyn
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   await page.evaluate(() => {
@@ -4417,9 +4454,7 @@ test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => 
   test.setTimeout(90000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/three-boards.obj');
   await expect(page.locator('body')).toHaveClass(/has-model/);
   if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
@@ -4528,9 +4563,7 @@ test('Detail 1 skips the outer side on garage edge boards', async ({ page }) => 
 async function placeBlendeRowForHeight(page) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/blende/blende.obj',
     'tests/fixtures/blende/blende.mtl',
@@ -4630,9 +4663,7 @@ async function blendeHeightPoints(page) {
 async function placeBaseRowForDrag(page) {
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
-  if (await page.locator('#libraryOverlay').isVisible()) {
-    await page.locator('#btnLibraryClose').click();
-  }
+  await page.locator('#btnLibraryClose').click();
   await page.locator('#fileInput').setInputFiles([
     'tests/fixtures/curb-step/step.obj',
     'tests/fixtures/curb-step/step.mtl',

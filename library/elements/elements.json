@@ -196,6 +196,19 @@
       "placement": "detail",
       "detailMode": "torblende-senkrecht",
       "roughness": 0.12
+    },
+    {
+      "id": "profil-aussenecke",
+      "name": "Profil Außenecke",
+      "obj": "library/elements/profil-aussenecke.obj",
+      "width": 0.1025,
+      "height": 1,
+      "effectiveWidth": 0.1025,
+      "overlap": 0,
+      "color": "#c7d0da",
+      "placement": "detail",
+      "detailMode": "outer-corner",
+      "roughness": 0.12
     }
   ]
 }
