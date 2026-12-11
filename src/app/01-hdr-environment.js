@@ -1,8 +1,32 @@
-// CC0 studio HDRI from Poly Haven (studio_small_03, 1k). The radiance data is
-// decoded in place and prefiltered with PMREM so the facade metal gets bright,
-// directional studio reflections instead of the flat room environment.
+// CC0 HDRIs from Poly Haven. The radiance data is decoded in place and
+// prefiltered with PMREM so the facade metal gets bright, directional
+// reflections instead of the flat room environment.
 
-const FACADE_HDR_URL = 'assets/env/studio_small_03_1k.hdr';
+const HDR_PRESETS = [
+  {
+    id: 'studio-small-03',
+    label: 'Studio Small 03',
+    url: 'assets/env/studio_small_03_1k.hdr',
+  },
+  {
+    id: 'studio-small-09',
+    label: 'Studio Small 09',
+    url: 'assets/env/studio_small_09_1k.hdr',
+  },
+  {
+    id: 'autumn-field',
+    label: 'Autumn Field',
+    url: 'assets/env/autumn_field_puresky_1k.hdr',
+  },
+  {
+    id: 'sunset',
+    label: 'Sunset',
+    url: 'assets/env/sunset_jhbcentral_1k.hdr',
+  },
+];
+
+const hdrEnvironmentCache = new Map();
+let roomEnvironment = null;
 
 function hdrHeaderEnd(bytes) {
   for (let index = 0; index + 1 < bytes.length; index += 1) {
@@ -14,7 +38,7 @@ function hdrHeaderEnd(bytes) {
   return -1;
 }
 
-function decodeRgbe(buffer) {
+function decodeRgbe(buffer, maxPixels = Infinity) {
   const bytes = new Uint8Array(buffer);
   const headerEnd = hdrHeaderEnd(bytes);
   if (headerEnd < 0) throw new Error('HDR header is missing');
@@ -30,6 +54,9 @@ function decodeRgbe(buffer) {
   const height = Number(match[2]);
   const width = Number(match[4]);
   if (!(width > 0 && height > 0)) throw new Error('HDR size is invalid');
+  if (width > 4096 || height > 2048 || width * height > maxPixels) {
+    throw new Error('HDR dimensions are too large');
+  }
 
   const pixels = new Float32Array(width * height * 4);
   const scanline = new Uint8Array(width * 4);
@@ -50,6 +77,7 @@ function decodeRgbe(buffer) {
           offset += 1;
           if (count > 128) {
             const run = count - 128;
+            if (offset >= bytes.length) throw new Error('HDR scanline is truncated');
             const value = bytes[offset];
             offset += 1;
             if (x + run > width) throw new Error('HDR run is too long');
@@ -93,10 +121,7 @@ function decodeRgbe(buffer) {
   return { pixels, width, height };
 }
 
-async function loadFacadeHdrEnvironment() {
-  const response = await fetch(FACADE_HDR_URL, { cache: 'force-cache' });
-  if (!response.ok) throw new Error(`HDR is unavailable: ${response.status}`);
-  const { pixels, width, height } = decodeRgbe(await response.arrayBuffer());
+function createEnvironmentFromPixels(pixels, width, height) {
   const texture = new THREE.DataTexture(
     pixels,
     width,
@@ -112,18 +137,51 @@ async function loadFacadeHdrEnvironment() {
   texture.needsUpdate = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const previous = scene.environment;
   try {
-    const envMap = pmrem.fromEquirectangular(texture).texture;
-    scene.environment = envMap;
-    state.hdrEnvironmentLoaded = true;
-    previous?.dispose?.();
+    return pmrem.fromEquirectangular(texture).texture;
   } finally {
     texture.dispose();
     pmrem.dispose();
   }
 }
 
-loadFacadeHdrEnvironment().catch((error) => {
-  console.warn('HDR environment unavailable; keeping the room environment.', error);
-});
+function createEnvironmentFromBuffer(buffer, maxPixels = Infinity) {
+  const { pixels, width, height } = decodeRgbe(buffer, maxPixels);
+  return createEnvironmentFromPixels(pixels, width, height);
+}
+
+function createCustomHdrEnvironment(bytes) {
+  const arrayBuffer = bytes instanceof ArrayBuffer
+    ? bytes
+    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const decoded = decodeRgbe(arrayBuffer, 8_388_608);
+  if (decoded.width > 4096 || decoded.height > 2048) {
+    throw new Error('HDR dimensions are too large');
+  }
+  return createEnvironmentFromPixels(decoded.pixels, decoded.width, decoded.height);
+}
+
+function getRoomEnvironment() {
+  if (roomEnvironment) return roomEnvironment;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  try {
+    roomEnvironment = pmrem.fromScene(room, 0.04).texture;
+  } finally {
+    room.dispose?.();
+    pmrem.dispose();
+  }
+  return roomEnvironment;
+}
+
+async function loadPresetEnvironment(id) {
+  const preset = HDR_PRESETS.find((item) => item.id === id);
+  if (!preset) throw new Error(`Unknown HDR preset: ${id}`);
+  if (hdrEnvironmentCache.has(id)) return hdrEnvironmentCache.get(id);
+
+  const response = await fetch(preset.url, { cache: 'force-cache' });
+  if (!response.ok) throw new Error(`HDR is unavailable: ${response.status}`);
+  const environment = createEnvironmentFromBuffer(await response.arrayBuffer());
+  hdrEnvironmentCache.set(id, environment);
+  return environment;
+}

@@ -422,6 +422,8 @@ function buildBatchedModel() {
     batch.name = `Batch: ${group.material.name || 'material'}`;
     batch.perObjectFrustumCulled = true;
     batch.sortObjects = Boolean(group.material.transparent);
+    batch.castShadow = shadowsActive();
+    batch.receiveShadow = shadowsActive();
 
     state.batches.push(batch);
     modelHolder.add(batch);
@@ -542,6 +544,10 @@ function updateStage(radius) {
   contactShadow.scale.set(footprintX * 1.62, footprintZ * 1.62, 1);
   contactShadow.position.set(footprintX * 0.08, -radius * 0.001, footprintZ * 0.22);
 
+  const catcherSize = Math.max(radius * 4, 1);
+  shadowCatcher.scale.set(catcherSize, catcherSize, 1);
+  shadowCatcher.position.set(0, -radius * 0.0005, 0);
+
   if (gridHelper) {
     gridHelper.removeFromParent();
     gridHelper.geometry.dispose();
@@ -558,6 +564,7 @@ function updateStage(radius) {
   gridHelper.visible = state.grid;
   stageGroup.add(gridHelper);
   stageGroup.visible = true;
+  refreshShadowDecorations();
 }
 
 function updateLights(radius, height) {
@@ -576,6 +583,7 @@ function updateLights(radius, height) {
   rimLight.intensity = 1.45;
 
   hemiLight.intensity = 0.34;
+  updateShadowCamera();
 }
 
 function computeFit() {
@@ -846,6 +854,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   state.maxPixelRatio = heavy ? 1.25 : 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, state.maxPixelRatio));
   renderer.setSize(dom.canvas.clientWidth || window.innerWidth, dom.canvas.clientHeight || window.innerHeight, false);
+  resizeGraphicsComposer();
   if (heavy) state.autoRotate = false;
 
   updateStage(info.radius);
@@ -892,6 +901,12 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
     console.warn('Batching failed; using standard rendering.', error);
     resetBatchedModel();
   }
+  applyModelShadowFlags(object);
+  for (const batch of state.batches) {
+    batch.castShadow = shadowsActive();
+    batch.receiveShadow = shadowsActive();
+  }
+  refreshShadowDecorations();
 }
 
 function createAssetManager(files, urls, blobUrls) {
@@ -1313,7 +1328,7 @@ function downloadPreview() {
   if (!state.hasModel) return;
 
   try {
-    renderer.render(scene, camera);
+    renderFrame();
     const source = renderer.domElement;
     const width = source.width;
     const height = source.height;
@@ -1387,5 +1402,6 @@ function onResize() {
     controls.target.copy(fit.target);
     controls.update();
   }
+  resizeGraphicsComposer();
 }
 

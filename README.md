@@ -78,6 +78,27 @@ The library password is managed outside this repository. Only encrypted assets, 
 
 Wall and roof targets are detected from known group names when available, with a geometry fallback (vertical/top surface area) for new models whose groups are named differently. For eave walls the roof surface is fitted as a plane and evaluated at the clicked wall, so the row reaches the roof/eave line instead of the highest purlin inside the roof. For gable walls the vertical roof ray profile is used, so the row follows the rake. Gable rows are cut at the intersection of the purlin top planes (Koppelpfetten): one plane is fitted through the upper faces on each slope and the sheet apex is where those planes meet, so the angle matches the roof and the peak is sharp. The cut is independent of the row offset; the offset only moves the sheet bottom. Roof cut sampling is anchored to the model ground, not the row offset, so changing the cladding offset moves only the bottom of the row and leaves the roof cut unchanged. Purlin-like roof beams are recognized by their long/narrow geometry instead of group names, so parks with different naming, roof angles and wall heights use the same rule. Gable sheets are rendered from a 100 m blank and clipped by the roof planes; a hidden pick proxy at the visible height keeps ruler and selection measurements at the real sheet length. Cut profiles are kept within the row range; if the measured roof profile ends before the row edge, its slope continues to the edge, so the first/last sheet is cut at the roof angle instead of a horizontal step. This also stops a narrow end sheet from sticking above the rest of the row. The second click is resolved against both clicked wall planes; a corner/edge click no longer makes the row fail when the second point is on the adjacent wall.
 
+## Graphics settings
+
+The gear button in the top bar opens a compact graphics panel:
+
+- **HDR** can be switched on/off, chosen from four bundled CC0 Poly Haven
+  environments, or replaced with a local `.hdr` file. A custom file is stored
+  in IndexedDB on this device and is never uploaded or written into a facade
+  project.
+- **Directional light** toggles the main key light.
+- **Soft shadows** enables PCF soft shadows from that light, with a shadow
+  catcher on the ground and the decorative contact shadow hidden while active.
+- **SSAO** enables the screen-space ambient occlusion pass.
+
+Defaults are HDR on (`studio-small-03`), directional light on, shadows off and
+SSAO off. Selections persist in `localStorage`; the custom HDR has a 64 MB
+compressed / 4096×2048 decoded limit.
+
+SSAO is a full-frame post-process. Opaque model colors match the direct render,
+but the decorative ground/stage gradient can shift slightly in tone while SSAO
+is enabled because the composer tone-maps the whole frame.
+
 ## Tests
 
 `tests/library.spec.js` is skipped unless `LIBRARY_PASSWORD` is set. Set it locally to run the real library flow:

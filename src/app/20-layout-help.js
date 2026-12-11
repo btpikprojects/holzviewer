@@ -62,6 +62,17 @@ contactShadow.rotation.x = -Math.PI / 2;
 contactShadow.renderOrder = 1;
 stageGroup.add(contactShadow);
 
+const shadowCatcher = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.ShadowMaterial({ opacity: 0.28 }),
+);
+shadowCatcher.rotation.x = -Math.PI / 2;
+shadowCatcher.position.y = 0.001;
+shadowCatcher.receiveShadow = true;
+shadowCatcher.visible = false;
+shadowCatcher.renderOrder = 1;
+stageGroup.add(shadowCatcher);
+
 let gridHelper = null;
 
 const decoGroup = new THREE.Group();
@@ -258,6 +269,22 @@ function applyLanguage() {
   if (state.facadeSheets.length) renderFacadeSheetPanel(false);
   setFacadePanelOpen(state.facadePanelOpen);
   updateFacadeHud();
+  dom.btnSettingsLabel.textContent = t('settings');
+  dom.btnSettings.title = t('settings');
+  dom.btnSettings.setAttribute('aria-label', t('settings'));
+  dom.settingsEyebrow.textContent = 'DAE Studio · Graphics';
+  dom.settingsTitle.textContent = t('settingsTitle');
+  dom.settingsHdrLabel.textContent = t('settingsHdr');
+  dom.settingsHdrHint.textContent = t('settingsHdrHint');
+  dom.settingsHdrPresetLabel.textContent = t('settingsHdrPreset');
+  dom.settingsHdrUpload.textContent = t('settingsHdrUpload');
+  dom.settingsDirectionalLabel.textContent = t('settingsDirectional');
+  dom.settingsDirectionalHint.textContent = t('settingsDirectionalHint');
+  dom.settingsShadowsLabel.textContent = t('settingsShadows');
+  dom.settingsShadowsHint.textContent = t('settingsShadowsHint');
+  dom.settingsSsaoLabel.textContent = t('settingsSsao');
+  dom.settingsSsaoHint.textContent = t('settingsSsaoHint');
+  refreshSettingsUi();
   dom.btnHelpLabel.textContent = t('help');
   dom.btnHelp.title = t('help');
   dom.btnHelp.setAttribute('aria-label', t('help'));

@@ -2140,6 +2140,7 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
 
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
+    resizeGraphicsComposer();
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     const fit = computeFit();
@@ -2147,7 +2148,7 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
     controls.target.copy(fit.target);
     camera.lookAt(fit.target);
     controls.update();
-    renderer.render(scene, camera);
+    renderFrame();
 
     drawThumbnailBackground(context, width, height);
     context.drawImage(renderer.domElement, 0, 0, width, height);

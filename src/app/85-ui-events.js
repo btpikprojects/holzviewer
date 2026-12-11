@@ -193,6 +193,7 @@ function setLibraryOpen(open) {
 }
 
 function setLangMenuOpen(open) {
+  if (open) setSettingsOpen(false);
   dom.langSwitch.classList.toggle('open', open);
   dom.langCurrent.setAttribute('aria-expanded', String(open));
   dom.langMenu.setAttribute('aria-hidden', String(!open));
@@ -213,8 +214,67 @@ document.querySelectorAll('.lang-option').forEach((option) => {
   });
 });
 
+function setSettingsOpen(open) {
+  dom.settingsSwitch.classList.toggle('open', open);
+  dom.btnSettings.setAttribute('aria-expanded', String(open));
+  dom.settingsMenu.setAttribute('aria-hidden', String(!open));
+}
+
+dom.btnSettings.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (dom.langSwitch.classList.contains('open')) setLangMenuOpen(false);
+  setSettingsOpen(!dom.settingsSwitch.classList.contains('open'));
+  if (dom.settingsSwitch.classList.contains('open')) refreshSettingsUi();
+});
+
+dom.settingsHdrToggle.addEventListener('click', () => {
+  void setHdrEnabled(!state.hdrEnabled);
+});
+
+dom.settingsDirectionalToggle.addEventListener('click', () => {
+  setDirectionalLightEnabled(state.directionalLightEnabled === false);
+});
+
+dom.settingsShadowsToggle.addEventListener('click', () => {
+  if (state.directionalLightEnabled === false) return;
+  setShadowsEnabled(!state.shadowsEnabled);
+});
+
+dom.settingsSsaoToggle.addEventListener('click', () => {
+  setSsaoEnabled(!state.ssaoEnabled);
+});
+
+dom.settingsHdrPreset.addEventListener('change', () => {
+  const value = dom.settingsHdrPreset.value;
+  if (value === 'custom') {
+    if (!state.hdrCustomName) {
+      dom.settingsHdrInput.value = '';
+      dom.settingsHdrInput.click();
+      refreshSettingsUi();
+      return;
+    }
+    state.hdrPreset = 'custom';
+    void setHdrEnabled(true);
+    return;
+  }
+  void setHdrPreset(value);
+});
+
+dom.settingsHdrUpload.addEventListener('click', () => {
+  dom.settingsHdrInput.value = '';
+  dom.settingsHdrInput.click();
+});
+
+dom.settingsHdrInput.addEventListener('change', () => {
+  const file = dom.settingsHdrInput.files?.[0];
+  dom.settingsHdrInput.value = '';
+  if (!file) return;
+  void setCustomHdrFile(file);
+});
+
 document.addEventListener('click', (event) => {
   if (!event.target.closest?.('#langSwitch')) setLangMenuOpen(false);
+  if (!event.target.closest?.('#settingsSwitch')) setSettingsOpen(false);
 });
 
 
@@ -451,6 +511,12 @@ window.addEventListener('keydown', (event) => {
     || shortcutTarget.tagName === 'SELECT'
     || shortcutTarget.isContentEditable
   );
+
+  if (event.key === 'Escape' && dom.settingsSwitch.classList.contains('open')) {
+    event.preventDefault();
+    setSettingsOpen(false);
+    return;
+  }
 
   if (state.helpOpen) {
     if (event.key === 'Escape') {

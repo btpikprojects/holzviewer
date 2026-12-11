@@ -78,6 +78,12 @@
       <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
     </g>
   </symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </g>
+  </symbol>
   <symbol id="flag-ru" viewBox="0 0 24 16">
     <rect width="24" height="16" fill="#fff"/>
     <rect y="5.33" width="24" height="5.34" fill="#1b4fa0"/>
@@ -171,6 +177,74 @@
       </svg>
       <span id="btnFacadeLabel">Фасад</span>
     </button>
+    <div class="settings-switch" id="settingsSwitch">
+      <button class="library-btn" id="btnSettings" type="button" aria-label="Настройки" title="Настройки" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#i-settings"/>
+        </svg>
+        <span id="btnSettingsLabel">Настройки</span>
+      </button>
+      <div class="settings-menu" id="settingsMenu" role="dialog" aria-hidden="true" aria-labelledby="settingsTitle">
+        <header class="settings-head">
+          <div>
+            <p class="settings-eyebrow" id="settingsEyebrow">DAE Studio · Graphics</p>
+            <h2 id="settingsTitle">Настройки графики</h2>
+          </div>
+        </header>
+        <section class="settings-section">
+          <div class="settings-row">
+            <div class="settings-copy">
+              <span id="settingsHdrLabel">HDR</span>
+              <small id="settingsHdrHint">Окружение и отражения металла</small>
+            </div>
+            <button class="settings-toggle" id="settingsHdrToggle" type="button" role="switch" aria-checked="true">
+              <span class="settings-toggle-knob" aria-hidden="true"></span>
+            </button>
+          </div>
+          <label class="settings-field">
+            <span id="settingsHdrPresetLabel">Окружение</span>
+            <select id="settingsHdrPreset"></select>
+          </label>
+          <div class="settings-upload-row">
+            <button class="settings-upload" id="settingsHdrUpload" type="button">Загрузить .hdr</button>
+            <input id="settingsHdrInput" type="file" accept=".hdr,image/vnd.radiance" hidden>
+          </div>
+          <p class="settings-custom" id="settingsHdrCustomName"></p>
+          <p class="settings-status" id="settingsHdrStatus" aria-live="polite"></p>
+        </section>
+        <section class="settings-section">
+          <div class="settings-row">
+            <div class="settings-copy">
+              <span id="settingsDirectionalLabel">Directional light</span>
+              <small id="settingsDirectionalHint">Основной направленный свет</small>
+            </div>
+            <button class="settings-toggle" id="settingsDirectionalToggle" type="button" role="switch" aria-checked="true">
+              <span class="settings-toggle-knob" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-copy">
+              <span id="settingsShadowsLabel">Мягкие тени</span>
+              <small id="settingsShadowsHint">Тени от направленного света</small>
+            </div>
+            <button class="settings-toggle" id="settingsShadowsToggle" type="button" role="switch" aria-checked="false">
+              <span class="settings-toggle-knob" aria-hidden="true"></span>
+            </button>
+          </div>
+        </section>
+        <section class="settings-section">
+          <div class="settings-row">
+            <div class="settings-copy">
+              <span id="settingsSsaoLabel">SSAO</span>
+              <small id="settingsSsaoHint">Мягкое затенение в углах</small>
+            </div>
+            <button class="settings-toggle" id="settingsSsaoToggle" type="button" role="switch" aria-checked="false">
+              <span class="settings-toggle-knob" aria-hidden="true"></span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
     <button class="open-btn" type="button" data-open>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
         <path d="M5 12h14M12 5v14"/>
@@ -635,6 +709,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=d3cbc967ca"></script>
+<script type="module" src="src/main.js?v=eda1b6ba08"></script>
 </body>
 </html>

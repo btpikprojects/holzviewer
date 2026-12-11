@@ -10,6 +10,10 @@ import {
   ColladaLoader,
   TGALoader,
   RoomEnvironment,
+  EffectComposer,
+  RenderPass,
+  SSAOPass,
+  OutputPass,
 } from './core/three.js';
 
 import { state } from './core/state.js';
@@ -30,6 +34,7 @@ import { toast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
+import { idbGet, idbPut, KEYS } from './security/idb.js';
 
 const FACADE_METAL_METALNESS = 0.65;
 const FACADE_METAL_ROUGHNESS = 0.12;
@@ -64,6 +69,7 @@ renderer.setSize(dom.canvas.clientWidth || window.innerWidth, dom.canvas.clientH
 renderer.localClippingEnabled = true;
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = false;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 
@@ -389,7 +395,7 @@ function enterWalkMode() {
   stageGroup.visible = false;
   walkGround.visible = true;
   walkGround.position.y = state.groundY - 0.012;
-  walkShadow.visible = true;
+  walkShadow.visible = !shadowsActive();
   walkShadow.position.y = state.groundY - 0.004;
   walkShadow.scale.set(
     Math.max(state.size.x * 1.16, 1),

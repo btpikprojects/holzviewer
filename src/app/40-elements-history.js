@@ -118,11 +118,16 @@ function updatePanelMeta() {
   dom.elementsMeta.textContent = text;
 }
 
-function updateVisibilitySummary() {
+function refreshContactShadowVisibility() {
   const total = state.elements.length;
   const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  contactShadow.visible = !shadowsActive() && (total === 0 ? true : hidden < total);
+}
 
-  contactShadow.visible = total === 0 ? true : hidden < total;
+function updateVisibilitySummary() {
+  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+
+  refreshContactShadowVisibility();
   dom.btnShowAllElements.disabled = hidden === 0;
   dom.btnElements.classList.toggle('has-hidden', hidden > 0);
   updatePanelMeta();

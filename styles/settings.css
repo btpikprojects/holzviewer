@@ -1,0 +1,212 @@
+/* ---------- graphics settings ---------- */
+
+  .settings-switch { position: relative; }
+
+  .settings-menu {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    z-index: 46;
+    width: min(360px, calc(100vw - 24px));
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: rgba(12, 15, 21, .97);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(24px);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition: opacity .16s, transform .18s, visibility .16s;
+  }
+
+  .settings-switch.open .settings-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .settings-head {
+    padding: 15px 17px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-eyebrow {
+    margin: 0 0 5px;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .settings-head h2 {
+    margin: 0;
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+
+  .settings-section {
+    padding: 10px 17px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .settings-section:last-child { border-bottom: 0; }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 6px 0;
+  }
+
+  .settings-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .settings-copy > span {
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .settings-copy small {
+    color: var(--dim);
+    font-size: 9px;
+    line-height: 1.35;
+  }
+
+  .settings-toggle {
+    flex: none;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .06);
+    cursor: pointer;
+    transition: background .16s, border-color .16s, opacity .16s;
+  }
+
+  .settings-toggle-knob {
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #7a8290;
+    transition: transform .18s ease, background .18s ease;
+  }
+
+  .settings-toggle.is-on {
+    border-color: rgba(215, 255, 99, .4);
+    background: var(--accent-soft);
+  }
+
+  .settings-toggle.is-on .settings-toggle-knob {
+    transform: translateX(16px);
+    background: var(--accent);
+  }
+
+  .settings-toggle:disabled {
+    opacity: .38;
+    cursor: not-allowed;
+  }
+
+  .settings-toggle:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 5px 0 4px;
+  }
+
+  .settings-field > span {
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .settings-field select {
+    height: 34px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .settings-field select:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .settings-upload-row {
+    display: flex;
+    gap: 8px;
+    padding-top: 5px;
+  }
+
+  .settings-upload {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .16s, background .16s;
+  }
+
+  .settings-upload:hover {
+    border-color: rgba(215, 255, 99, .3);
+    background: rgba(21, 25, 32, .85);
+  }
+
+  .settings-custom {
+    margin: 7px 0 0;
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-custom:empty { display: none; }
+
+  .settings-status {
+    margin: 4px 0 0;
+    min-height: 12px;
+    color: var(--dim);
+    font-size: 9px;
+    line-height: 1.4;
+  }
+
+  .settings-status.is-error { color: #ff9a7a; }
+
+  @media (max-width: 720px) {
+    .settings-menu {
+      position: fixed;
+      top: 64px;
+      right: 12px;
+      left: 12px;
+      width: auto;
+    }
+  }

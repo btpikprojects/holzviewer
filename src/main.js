@@ -13,6 +13,10 @@ import {
   ColladaLoader,
   TGALoader,
   RoomEnvironment,
+  EffectComposer,
+  RenderPass,
+  SSAOPass,
+  OutputPass,
 } from './core/three.js';
 
 import { state } from './core/state.js';
@@ -33,6 +37,7 @@ import { toast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
+import { idbGet, idbPut, KEYS } from './security/idb.js';
 
 const FACADE_METAL_METALNESS = 0.65;
 const FACADE_METAL_ROUGHNESS = 0.12;
@@ -67,6 +72,7 @@ renderer.setSize(dom.canvas.clientWidth || window.innerWidth, dom.canvas.clientH
 renderer.localClippingEnabled = true;
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = false;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 
@@ -392,7 +398,7 @@ function enterWalkMode() {
   stageGroup.visible = false;
   walkGround.visible = true;
   walkGround.position.y = state.groundY - 0.012;
-  walkShadow.visible = true;
+  walkShadow.visible = !shadowsActive();
   walkShadow.position.y = state.groundY - 0.004;
   walkShadow.scale.set(
     Math.max(state.size.x * 1.16, 1),
@@ -507,11 +513,35 @@ const rulerPointMaterial = new THREE.PointsMaterial({
 });
 
 // ---- 01-hdr-environment.js ----
-// CC0 studio HDRI from Poly Haven (studio_small_03, 1k). The radiance data is
-// decoded in place and prefiltered with PMREM so the facade metal gets bright,
-// directional studio reflections instead of the flat room environment.
+// CC0 HDRIs from Poly Haven. The radiance data is decoded in place and
+// prefiltered with PMREM so the facade metal gets bright, directional
+// reflections instead of the flat room environment.
 
-const FACADE_HDR_URL = 'assets/env/studio_small_03_1k.hdr';
+const HDR_PRESETS = [
+  {
+    id: 'studio-small-03',
+    label: 'Studio Small 03',
+    url: 'assets/env/studio_small_03_1k.hdr',
+  },
+  {
+    id: 'studio-small-09',
+    label: 'Studio Small 09',
+    url: 'assets/env/studio_small_09_1k.hdr',
+  },
+  {
+    id: 'autumn-field',
+    label: 'Autumn Field',
+    url: 'assets/env/autumn_field_puresky_1k.hdr',
+  },
+  {
+    id: 'sunset',
+    label: 'Sunset',
+    url: 'assets/env/sunset_jhbcentral_1k.hdr',
+  },
+];
+
+const hdrEnvironmentCache = new Map();
+let roomEnvironment = null;
 
 function hdrHeaderEnd(bytes) {
   for (let index = 0; index + 1 < bytes.length; index += 1) {
@@ -523,7 +553,7 @@ function hdrHeaderEnd(bytes) {
   return -1;
 }
 
-function decodeRgbe(buffer) {
+function decodeRgbe(buffer, maxPixels = Infinity) {
   const bytes = new Uint8Array(buffer);
   const headerEnd = hdrHeaderEnd(bytes);
   if (headerEnd < 0) throw new Error('HDR header is missing');
@@ -539,6 +569,9 @@ function decodeRgbe(buffer) {
   const height = Number(match[2]);
   const width = Number(match[4]);
   if (!(width > 0 && height > 0)) throw new Error('HDR size is invalid');
+  if (width > 4096 || height > 2048 || width * height > maxPixels) {
+    throw new Error('HDR dimensions are too large');
+  }
 
   const pixels = new Float32Array(width * height * 4);
   const scanline = new Uint8Array(width * 4);
@@ -559,6 +592,7 @@ function decodeRgbe(buffer) {
           offset += 1;
           if (count > 128) {
             const run = count - 128;
+            if (offset >= bytes.length) throw new Error('HDR scanline is truncated');
             const value = bytes[offset];
             offset += 1;
             if (x + run > width) throw new Error('HDR run is too long');
@@ -602,10 +636,7 @@ function decodeRgbe(buffer) {
   return { pixels, width, height };
 }
 
-async function loadFacadeHdrEnvironment() {
-  const response = await fetch(FACADE_HDR_URL, { cache: 'force-cache' });
-  if (!response.ok) throw new Error(`HDR is unavailable: ${response.status}`);
-  const { pixels, width, height } = decodeRgbe(await response.arrayBuffer());
+function createEnvironmentFromPixels(pixels, width, height) {
   const texture = new THREE.DataTexture(
     pixels,
     width,
@@ -621,21 +652,598 @@ async function loadFacadeHdrEnvironment() {
   texture.needsUpdate = true;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const previous = scene.environment;
   try {
-    const envMap = pmrem.fromEquirectangular(texture).texture;
-    scene.environment = envMap;
-    state.hdrEnvironmentLoaded = true;
-    previous?.dispose?.();
+    return pmrem.fromEquirectangular(texture).texture;
   } finally {
     texture.dispose();
     pmrem.dispose();
   }
 }
 
-loadFacadeHdrEnvironment().catch((error) => {
-  console.warn('HDR environment unavailable; keeping the room environment.', error);
-});
+function createEnvironmentFromBuffer(buffer, maxPixels = Infinity) {
+  const { pixels, width, height } = decodeRgbe(buffer, maxPixels);
+  return createEnvironmentFromPixels(pixels, width, height);
+}
+
+function createCustomHdrEnvironment(bytes) {
+  const arrayBuffer = bytes instanceof ArrayBuffer
+    ? bytes
+    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const decoded = decodeRgbe(arrayBuffer, 8_388_608);
+  if (decoded.width > 4096 || decoded.height > 2048) {
+    throw new Error('HDR dimensions are too large');
+  }
+  return createEnvironmentFromPixels(decoded.pixels, decoded.width, decoded.height);
+}
+
+function getRoomEnvironment() {
+  if (roomEnvironment) return roomEnvironment;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  try {
+    roomEnvironment = pmrem.fromScene(room, 0.04).texture;
+  } finally {
+    room.dispose?.();
+    pmrem.dispose();
+  }
+  return roomEnvironment;
+}
+
+async function loadPresetEnvironment(id) {
+  const preset = HDR_PRESETS.find((item) => item.id === id);
+  if (!preset) throw new Error(`Unknown HDR preset: ${id}`);
+  if (hdrEnvironmentCache.has(id)) return hdrEnvironmentCache.get(id);
+
+  const response = await fetch(preset.url, { cache: 'force-cache' });
+  if (!response.ok) throw new Error(`HDR is unavailable: ${response.status}`);
+  const environment = createEnvironmentFromBuffer(await response.arrayBuffer());
+  hdrEnvironmentCache.set(id, environment);
+  return environment;
+}
+
+// ---- 02-graphics-settings.js ----
+/* ---------- graphics settings ---------- */
+
+const SETTINGS_HDR_KEY = 'daeGraphicsHdr';
+const SETTINGS_HDR_PRESET_KEY = 'daeGraphicsHdrPreset';
+const SETTINGS_DIRECTIONAL_KEY = 'daeGraphicsDirectional';
+const SETTINGS_SHADOWS_KEY = 'daeGraphicsShadows';
+const SETTINGS_SSAO_KEY = 'daeGraphicsSsao';
+const SETTINGS_CUSTOM_HDR_KEY = 'settingsCustomHdr';
+const SETTINGS_CUSTOM_HDR_NAME_KEY = 'daeGraphicsCustomHdrName';
+const CUSTOM_HDR_MAX_BYTES = 64 * 1024 * 1024;
+let customHdrEnvironment = null;
+
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.bias = -0.0005;
+keyLight.shadow.normalBias = 0.02;
+
+let graphicsComposer = null;
+let graphicsSsaoPass = null;
+
+function readSettingString(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value === null ? fallback : value;
+  } catch {
+    return fallback;
+  }
+}
+
+function readSettingBool(key, fallback) {
+  const value = readSettingString(key, null);
+  if (value === null) return fallback;
+  return value === '1' || value === 'true';
+}
+
+function writeSettingString(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+let hdrLoadToken = 0;
+
+function refreshSettingsUi() {
+  if (!dom.settingsMenu) return;
+
+  const setToggle = (button, on, disabled = false) => {
+    if (!button) return;
+    button.classList.toggle('is-on', Boolean(on));
+    button.setAttribute('aria-checked', String(Boolean(on)));
+    button.disabled = Boolean(disabled);
+  };
+
+  setToggle(dom.settingsHdrToggle, state.hdrEnabled === true);
+  setToggle(dom.settingsDirectionalToggle, state.directionalLightEnabled !== false);
+  setToggle(dom.settingsShadowsToggle, state.shadowsEnabled === true,
+    state.directionalLightEnabled === false);
+  setToggle(dom.settingsSsaoToggle, state.ssaoEnabled === true);
+
+  if (dom.settingsHdrPreset) {
+    if (dom.settingsHdrPreset.options.length !== HDR_PRESETS.length + 1) {
+      const options = HDR_PRESETS.map((preset) => {
+        const option = document.createElement('option');
+        option.value = preset.id;
+        option.textContent = preset.label;
+        return option;
+      });
+      const custom = document.createElement('option');
+      custom.value = 'custom';
+      custom.dataset.custom = 'true';
+      options.push(custom);
+      dom.settingsHdrPreset.replaceChildren(...options);
+    }
+
+    const customOption = dom.settingsHdrPreset.querySelector('option[value="custom"]');
+    if (customOption) customOption.textContent = t('settingsHdrCustom');
+
+    const known = HDR_PRESETS.some((preset) => preset.id === state.hdrPreset);
+    dom.settingsHdrPreset.value = state.hdrPreset === 'custom'
+      ? 'custom'
+      : (known ? state.hdrPreset : defaultHdrPresetId());
+  }
+
+  if (dom.settingsHdrCustomName) {
+    dom.settingsHdrCustomName.textContent = state.hdrCustomName
+      ? t('settingsHdrCustomFile', { name: state.hdrCustomName })
+      : t('settingsHdrCustomHint');
+  }
+
+  if (dom.settingsHdrStatus) {
+    let text = '';
+    let isError = false;
+    if (state.hdrLoading) {
+      text = t('settingsHdrLoading');
+    } else if (state.hdrError === 'custom-too-large') {
+      text = t('settingsHdrTooLarge');
+      isError = true;
+    } else if (state.hdrError === 'not-saved') {
+      text = t('settingsHdrNotSaved');
+      isError = true;
+    } else if (state.hdrError === 'custom-missing') {
+      text = t('settingsHdrCustomMissing');
+      isError = true;
+    } else if (state.hdrError) {
+      text = t('settingsHdrError');
+      isError = true;
+    }
+    dom.settingsHdrStatus.textContent = text;
+    dom.settingsHdrStatus.classList.toggle('is-error', isError);
+  }
+}
+
+
+function defaultHdrPresetId() {
+  return HDR_PRESETS[0]?.id || 'studio-small-03';
+}
+
+function normalizeHdrPresetId(id) {
+  if (id === 'custom') return 'custom';
+  return HDR_PRESETS.some((preset) => preset.id === id) ? id : defaultHdrPresetId();
+}
+
+async function setHdrPreset(id, { persist = true } = {}) {
+  const preset = HDR_PRESETS.find((item) => item.id === id);
+  if (!preset) return false;
+
+  const token = ++hdrLoadToken;
+  state.hdrLoading = true;
+  state.hdrError = '';
+  refreshSettingsUi();
+
+  try {
+    const environment = await loadPresetEnvironment(id);
+    if (token !== hdrLoadToken) return false;
+
+    scene.environment = environment;
+    state.hdrEnabled = true;
+    state.hdrPreset = id;
+    state.hdrSource = 'preset';
+    state.hdrEnvironmentLoaded = true;
+    state.hdrLoading = false;
+    state.hdrError = '';
+    if (persist) {
+      writeSettingString(SETTINGS_HDR_KEY, '1');
+      writeSettingString(SETTINGS_HDR_PRESET_KEY, id);
+    }
+    refreshSettingsUi();
+    return true;
+  } catch (error) {
+    if (token === hdrLoadToken) {
+      state.hdrLoading = false;
+      state.hdrError = error?.message || 'HDR environment failed';
+      refreshSettingsUi();
+      toast(t('settingsHdrError'), 'warn', 5000);
+    }
+    console.warn('HDR preset failed', error);
+    return false;
+  }
+}
+
+async function readCustomHdrRecord() {
+  try {
+    const record = await idbGet(KEYS, SETTINGS_CUSTOM_HDR_KEY);
+    if (!record || !record.bytes) return null;
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+function adoptCustomEnvironment(environment, name) {
+  const previous = customHdrEnvironment;
+  customHdrEnvironment = environment;
+  scene.environment = environment;
+  state.hdrEnabled = true;
+  state.hdrPreset = 'custom';
+  state.hdrSource = 'custom';
+  state.hdrCustomName = name;
+  state.hdrEnvironmentLoaded = true;
+  state.hdrLoading = false;
+  state.hdrError = '';
+  if (previous && previous !== environment) previous.dispose?.();
+}
+
+async function applyCustomHdrBytes(bytes, name, { persist = true, token = hdrLoadToken } = {}) {
+  const arrayBuffer = bytes instanceof ArrayBuffer
+    ? bytes
+    : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const environment = createCustomHdrEnvironment(arrayBuffer);
+  if (token !== hdrLoadToken) {
+    environment.dispose?.();
+    return false;
+  }
+  adoptCustomEnvironment(environment, name);
+  refreshSettingsUi();
+
+  if (!persist) return true;
+
+  try {
+    await idbPut(KEYS, SETTINGS_CUSTOM_HDR_KEY, {
+      name,
+      bytes: arrayBuffer,
+      size: arrayBuffer.byteLength,
+      savedAt: Date.now(),
+    });
+    if (token !== hdrLoadToken) return false;
+    writeSettingString(SETTINGS_HDR_KEY, '1');
+    writeSettingString(SETTINGS_HDR_PRESET_KEY, 'custom');
+    writeSettingString(SETTINGS_CUSTOM_HDR_NAME_KEY, name);
+  } catch (error) {
+    if (token === hdrLoadToken) {
+      state.hdrError = 'not-saved';
+      refreshSettingsUi();
+      toast(t('settingsHdrNotSaved'), 'warn', 5000);
+    }
+    console.warn('Custom HDR could not be saved', error);
+  }
+  refreshSettingsUi();
+  return true;
+}
+
+function hdrFailureCode(error) {
+  const message = String(error?.message || '');
+  if (/dimensions are too large/i.test(message)) return 'custom-too-large';
+  return message || 'HDR environment failed';
+}
+
+function validateCustomHdrInput(bytes, name) {
+  const cleanName = String(name || '').trim();
+  const byteLength = Number(bytes?.byteLength) || 0;
+  if (!cleanName || !byteLength) return { error: 'custom-invalid' };
+  if (byteLength > CUSTOM_HDR_MAX_BYTES) return { error: 'custom-too-large' };
+  return { name: cleanName };
+}
+
+async function runCustomHdrRequest(bytes, name, token) {
+  try {
+    const ok = await applyCustomHdrBytes(bytes, name, { persist: true, token });
+    if (token !== hdrLoadToken) return false;
+    return ok;
+  } catch (error) {
+    if (token === hdrLoadToken) {
+      state.hdrLoading = false;
+      state.hdrError = hdrFailureCode(error);
+      refreshSettingsUi();
+      toast(t('settingsHdrError'), 'warn', 5000);
+    }
+    console.warn('Custom HDR failed', error);
+    return false;
+  }
+}
+
+async function setCustomHdr(bytes, name) {
+  const validated = validateCustomHdrInput(bytes, name);
+  if (validated.error) {
+    state.hdrError = validated.error;
+    refreshSettingsUi();
+    return false;
+  }
+
+  const token = ++hdrLoadToken;
+  state.hdrLoading = true;
+  state.hdrError = '';
+  refreshSettingsUi();
+  return runCustomHdrRequest(bytes, validated.name, token);
+}
+
+async function setCustomHdrFile(file) {
+  if (!file) return false;
+
+  const token = ++hdrLoadToken;
+  state.hdrLoading = true;
+  state.hdrError = '';
+  refreshSettingsUi();
+
+  try {
+    const buffer = await file.arrayBuffer();
+    if (token !== hdrLoadToken) return false;
+    const validated = validateCustomHdrInput(buffer, file.name);
+    if (validated.error) {
+      if (token === hdrLoadToken) {
+        state.hdrLoading = false;
+        state.hdrError = validated.error;
+        refreshSettingsUi();
+      }
+      return false;
+    }
+    return await runCustomHdrRequest(buffer, validated.name, token);
+  } catch (error) {
+    if (token === hdrLoadToken) {
+      state.hdrLoading = false;
+      state.hdrError = hdrFailureCode(error);
+      refreshSettingsUi();
+      toast(t('settingsHdrError'), 'warn', 5000);
+    }
+    console.warn('Custom HDR file failed', error);
+    return false;
+  }
+}
+
+async function setHdrEnabled(enabled) {
+  if (!enabled) {
+    ++hdrLoadToken;
+    scene.environment = getRoomEnvironment();
+    state.hdrEnabled = false;
+    state.hdrSource = 'room';
+    state.hdrEnvironmentLoaded = false;
+    state.hdrLoading = false;
+    state.hdrError = '';
+    writeSettingString(SETTINGS_HDR_KEY, '0');
+    refreshSettingsUi();
+    return true;
+  }
+
+  if (state.hdrPreset !== 'custom') {
+    return setHdrPreset(normalizeHdrPresetId(state.hdrPreset));
+  }
+
+  const token = ++hdrLoadToken;
+  state.hdrLoading = true;
+  state.hdrError = '';
+  refreshSettingsUi();
+
+  if (customHdrEnvironment) {
+    if (token !== hdrLoadToken) return false;
+    adoptCustomEnvironment(customHdrEnvironment, state.hdrCustomName || 'custom.hdr');
+    writeSettingString(SETTINGS_HDR_KEY, '1');
+    refreshSettingsUi();
+    return true;
+  }
+
+  const record = await readCustomHdrRecord();
+  if (token !== hdrLoadToken) return false;
+
+  if (record) {
+    try {
+      const ok = await applyCustomHdrBytes(
+        record.bytes,
+        record.name || state.hdrCustomName || 'custom.hdr',
+        { persist: false, token },
+      );
+      if (token !== hdrLoadToken) return false;
+      writeSettingString(SETTINGS_HDR_KEY, '1');
+      return ok;
+    } catch (error) {
+      console.warn('Stored custom HDR could not be applied', error);
+      if (token === hdrLoadToken) state.hdrError = 'custom-missing';
+    }
+  } else if (token === hdrLoadToken) {
+    state.hdrError = 'custom-missing';
+  }
+
+  const ok = await setHdrPreset(defaultHdrPresetId(), { persist: false });
+  state.hdrError = 'custom-missing';
+  writeSettingString(SETTINGS_HDR_KEY, '1');
+  refreshSettingsUi();
+  toast(t('settingsHdrCustomMissing'), 'warn', 5000);
+  return ok;
+}
+
+function shadowsActive() {
+  return Boolean(state.shadowsEnabled && state.directionalLightEnabled);
+}
+
+function updateShadowCamera() {
+  const radius = Math.max(Number(state.radius) || 1, 0.5);
+  const camera = keyLight.shadow.camera;
+  camera.left = -radius * 2.2;
+  camera.right = radius * 2.2;
+  camera.top = radius * 2.2;
+  camera.bottom = -radius * 2.2;
+  camera.near = 0.1;
+  camera.far = Math.max(radius * 10, 10);
+  camera.updateProjectionMatrix();
+  updateSsaoScale();
+}
+
+function refreshShadowDecorations() {
+  if (shadowCatcher) {
+    shadowCatcher.visible = shadowsActive() && state.hasModel && stageGroup.visible;
+  }
+  walkShadow.visible = state.walkMode ? !shadowsActive() : false;
+  refreshContactShadowVisibility();
+}
+
+function updateShadowState() {
+  const active = shadowsActive();
+  renderer.shadowMap.enabled = active;
+  keyLight.castShadow = active;
+  keyLight.visible = state.directionalLightEnabled !== false;
+  updateShadowCamera();
+  applyModelShadowFlags(modelHolder);
+  for (const batch of state.batches || []) {
+    batch.castShadow = active;
+    batch.receiveShadow = active;
+  }
+  refreshFacadeShadowFlags();
+  refreshShadowDecorations();
+}
+
+function setDirectionalLightEnabled(enabled) {
+  state.directionalLightEnabled = Boolean(enabled);
+  writeSettingString(SETTINGS_DIRECTIONAL_KEY, enabled ? '1' : '0');
+  updateShadowState();
+  refreshSettingsUi();
+}
+
+function setShadowsEnabled(enabled) {
+  state.shadowsEnabled = Boolean(enabled);
+  writeSettingString(SETTINGS_SHADOWS_KEY, enabled ? '1' : '0');
+  updateShadowState();
+  refreshSettingsUi();
+}
+
+function applyModelShadowFlags(root) {
+  const active = shadowsActive();
+  root?.traverse?.((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = active;
+    child.receiveShadow = active;
+  });
+}
+
+function refreshFacadeShadowFlags() {
+  const active = shadowsActive();
+  facadeGroup.traverse((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = active;
+    child.receiveShadow = active;
+  });
+}
+
+function resizeGraphicsComposer() {
+  if (!graphicsComposer) return;
+  const width = Math.max(1, dom.canvas.clientWidth || window.innerWidth);
+  const height = Math.max(1, dom.canvas.clientHeight || window.innerHeight);
+  const pixelRatio = renderer.getPixelRatio();
+  graphicsComposer.setPixelRatio(pixelRatio);
+  graphicsComposer.setSize(width, height);
+}
+
+function updateSsaoScale() {
+  if (!graphicsSsaoPass) return;
+  const radius = Math.max(Number(state.radius) || 1, 0.1);
+  graphicsSsaoPass.kernelRadius = THREE.MathUtils.clamp(radius * 0.035, 0.05, 0.8);
+  graphicsSsaoPass.minDistance = THREE.MathUtils.clamp(radius * 0.0005, 0.0001, 0.02);
+  graphicsSsaoPass.maxDistance = THREE.MathUtils.clamp(radius * 0.08, 0.01, 0.8);
+}
+
+function syncSsaoCamera() {
+  if (!graphicsSsaoPass) return;
+  const uniforms = graphicsSsaoPass.ssaoMaterial.uniforms;
+  uniforms.cameraNear.value = camera.near;
+  uniforms.cameraFar.value = camera.far;
+  uniforms.cameraProjectionMatrix.value.copy(camera.projectionMatrix);
+  uniforms.cameraInverseProjectionMatrix.value.copy(camera.projectionMatrixInverse);
+}
+
+function ensureGraphicsComposer() {
+  if (graphicsComposer) return graphicsComposer;
+
+  graphicsComposer = new EffectComposer(renderer);
+  graphicsComposer.addPass(new RenderPass(scene, camera));
+
+  graphicsSsaoPass = new SSAOPass(scene, camera, 1, 1);
+  updateSsaoScale();
+  graphicsComposer.addPass(graphicsSsaoPass);
+  graphicsComposer.addPass(new OutputPass());
+
+  resizeGraphicsComposer();
+  if (globalThis.__holzDebug) {
+    globalThis.__holzDebug.settingsComposer = graphicsComposer;
+    globalThis.__holzDebug.ssaoPass = graphicsSsaoPass;
+  }
+  return graphicsComposer;
+}
+
+function setSsaoEnabled(enabled) {
+  state.ssaoEnabled = Boolean(enabled);
+  writeSettingString(SETTINGS_SSAO_KEY, enabled ? '1' : '0');
+  if (enabled) {
+    ensureGraphicsComposer();
+    updateSsaoScale();
+  }
+  refreshSettingsUi();
+}
+
+function renderFrame() {
+  if (state.ssaoEnabled) {
+    ensureGraphicsComposer();
+    syncSsaoCamera();
+    graphicsComposer.render();
+    return;
+  }
+  renderer.render(scene, camera);
+}
+
+async function initGraphicsSettings() {
+  const enabled = readSettingBool(SETTINGS_HDR_KEY, true);
+  const savedPreset = readSettingString(SETTINGS_HDR_PRESET_KEY, defaultHdrPresetId());
+
+  state.hdrEnabled = enabled;
+  state.hdrPreset = savedPreset === 'custom' ? 'custom' : normalizeHdrPresetId(savedPreset);
+  state.hdrCustomName = readSettingString(SETTINGS_CUSTOM_HDR_NAME_KEY, '');
+  state.directionalLightEnabled = readSettingBool(SETTINGS_DIRECTIONAL_KEY, true);
+  state.shadowsEnabled = readSettingBool(SETTINGS_SHADOWS_KEY, false);
+  state.ssaoEnabled = readSettingBool(SETTINGS_SSAO_KEY, false);
+  updateShadowState();
+  if (state.ssaoEnabled) ensureGraphicsComposer();
+
+  if (!enabled) {
+    scene.environment = getRoomEnvironment();
+    state.hdrSource = 'room';
+    state.hdrEnvironmentLoaded = false;
+    state.hdrLoading = false;
+    refreshSettingsUi();
+    return;
+  }
+
+  if (state.hdrPreset === 'custom') {
+    const record = await readCustomHdrRecord();
+    if (record) {
+      try {
+        await applyCustomHdrBytes(record.bytes, record.name || state.hdrCustomName, { persist: false });
+        return;
+      } catch (error) {
+        console.warn('Stored custom HDR could not be applied', error);
+      }
+    }
+    state.hdrError = 'custom-missing';
+    await setHdrPreset(defaultHdrPresetId(), { persist: false });
+    state.hdrError = 'custom-missing';
+    refreshSettingsUi();
+    toast(t('settingsHdrCustomMissing'), 'warn', 5000);
+    return;
+  }
+
+  const ok = await setHdrPreset(state.hdrPreset, { persist: false });
+  if (!ok) {
+    state.hdrLoading = false;
+    refreshSettingsUi();
+  }
+}
 
 // ---- 10-ruler.js ----
 
@@ -2056,6 +2664,17 @@ contactShadow.rotation.x = -Math.PI / 2;
 contactShadow.renderOrder = 1;
 stageGroup.add(contactShadow);
 
+const shadowCatcher = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.ShadowMaterial({ opacity: 0.28 }),
+);
+shadowCatcher.rotation.x = -Math.PI / 2;
+shadowCatcher.position.y = 0.001;
+shadowCatcher.receiveShadow = true;
+shadowCatcher.visible = false;
+shadowCatcher.renderOrder = 1;
+stageGroup.add(shadowCatcher);
+
 let gridHelper = null;
 
 const decoGroup = new THREE.Group();
@@ -2252,6 +2871,22 @@ function applyLanguage() {
   if (state.facadeSheets.length) renderFacadeSheetPanel(false);
   setFacadePanelOpen(state.facadePanelOpen);
   updateFacadeHud();
+  dom.btnSettingsLabel.textContent = t('settings');
+  dom.btnSettings.title = t('settings');
+  dom.btnSettings.setAttribute('aria-label', t('settings'));
+  dom.settingsEyebrow.textContent = 'DAE Studio · Graphics';
+  dom.settingsTitle.textContent = t('settingsTitle');
+  dom.settingsHdrLabel.textContent = t('settingsHdr');
+  dom.settingsHdrHint.textContent = t('settingsHdrHint');
+  dom.settingsHdrPresetLabel.textContent = t('settingsHdrPreset');
+  dom.settingsHdrUpload.textContent = t('settingsHdrUpload');
+  dom.settingsDirectionalLabel.textContent = t('settingsDirectional');
+  dom.settingsDirectionalHint.textContent = t('settingsDirectionalHint');
+  dom.settingsShadowsLabel.textContent = t('settingsShadows');
+  dom.settingsShadowsHint.textContent = t('settingsShadowsHint');
+  dom.settingsSsaoLabel.textContent = t('settingsSsao');
+  dom.settingsSsaoHint.textContent = t('settingsSsaoHint');
+  refreshSettingsUi();
   dom.btnHelpLabel.textContent = t('help');
   dom.btnHelp.title = t('help');
   dom.btnHelp.setAttribute('aria-label', t('help'));
@@ -2608,11 +3243,16 @@ function updatePanelMeta() {
   dom.elementsMeta.textContent = text;
 }
 
-function updateVisibilitySummary() {
+function refreshContactShadowVisibility() {
   const total = state.elements.length;
   const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  contactShadow.visible = !shadowsActive() && (total === 0 ? true : hidden < total);
+}
 
-  contactShadow.visible = total === 0 ? true : hidden < total;
+function updateVisibilitySummary() {
+  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+
+  refreshContactShadowVisibility();
   dom.btnShowAllElements.disabled = hidden === 0;
   dom.btnElements.classList.toggle('has-hidden', hidden > 0);
   updatePanelMeta();
@@ -4780,6 +5420,8 @@ function buildBatchedModel() {
     batch.name = `Batch: ${group.material.name || 'material'}`;
     batch.perObjectFrustumCulled = true;
     batch.sortObjects = Boolean(group.material.transparent);
+    batch.castShadow = shadowsActive();
+    batch.receiveShadow = shadowsActive();
 
     state.batches.push(batch);
     modelHolder.add(batch);
@@ -4900,6 +5542,10 @@ function updateStage(radius) {
   contactShadow.scale.set(footprintX * 1.62, footprintZ * 1.62, 1);
   contactShadow.position.set(footprintX * 0.08, -radius * 0.001, footprintZ * 0.22);
 
+  const catcherSize = Math.max(radius * 4, 1);
+  shadowCatcher.scale.set(catcherSize, catcherSize, 1);
+  shadowCatcher.position.set(0, -radius * 0.0005, 0);
+
   if (gridHelper) {
     gridHelper.removeFromParent();
     gridHelper.geometry.dispose();
@@ -4916,6 +5562,7 @@ function updateStage(radius) {
   gridHelper.visible = state.grid;
   stageGroup.add(gridHelper);
   stageGroup.visible = true;
+  refreshShadowDecorations();
 }
 
 function updateLights(radius, height) {
@@ -4934,6 +5581,7 @@ function updateLights(radius, height) {
   rimLight.intensity = 1.45;
 
   hemiLight.intensity = 0.34;
+  updateShadowCamera();
 }
 
 function computeFit() {
@@ -5204,6 +5852,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   state.maxPixelRatio = heavy ? 1.25 : 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, state.maxPixelRatio));
   renderer.setSize(dom.canvas.clientWidth || window.innerWidth, dom.canvas.clientHeight || window.innerHeight, false);
+  resizeGraphicsComposer();
   if (heavy) state.autoRotate = false;
 
   updateStage(info.radius);
@@ -5250,6 +5899,12 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
     console.warn('Batching failed; using standard rendering.', error);
     resetBatchedModel();
   }
+  applyModelShadowFlags(object);
+  for (const batch of state.batches) {
+    batch.castShadow = shadowsActive();
+    batch.receiveShadow = shadowsActive();
+  }
+  refreshShadowDecorations();
 }
 
 function createAssetManager(files, urls, blobUrls) {
@@ -5671,7 +6326,7 @@ function downloadPreview() {
   if (!state.hasModel) return;
 
   try {
-    renderer.render(scene, camera);
+    renderFrame();
     const source = renderer.domElement;
     const width = source.width;
     const height = source.height;
@@ -5745,6 +6400,7 @@ function onResize() {
     controls.target.copy(fit.target);
     controls.update();
   }
+  resizeGraphicsComposer();
 }
 
 // ---- 85-ui-events.js ----
@@ -5943,6 +6599,7 @@ function setLibraryOpen(open) {
 }
 
 function setLangMenuOpen(open) {
+  if (open) setSettingsOpen(false);
   dom.langSwitch.classList.toggle('open', open);
   dom.langCurrent.setAttribute('aria-expanded', String(open));
   dom.langMenu.setAttribute('aria-hidden', String(!open));
@@ -5963,8 +6620,67 @@ document.querySelectorAll('.lang-option').forEach((option) => {
   });
 });
 
+function setSettingsOpen(open) {
+  dom.settingsSwitch.classList.toggle('open', open);
+  dom.btnSettings.setAttribute('aria-expanded', String(open));
+  dom.settingsMenu.setAttribute('aria-hidden', String(!open));
+}
+
+dom.btnSettings.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (dom.langSwitch.classList.contains('open')) setLangMenuOpen(false);
+  setSettingsOpen(!dom.settingsSwitch.classList.contains('open'));
+  if (dom.settingsSwitch.classList.contains('open')) refreshSettingsUi();
+});
+
+dom.settingsHdrToggle.addEventListener('click', () => {
+  void setHdrEnabled(!state.hdrEnabled);
+});
+
+dom.settingsDirectionalToggle.addEventListener('click', () => {
+  setDirectionalLightEnabled(state.directionalLightEnabled === false);
+});
+
+dom.settingsShadowsToggle.addEventListener('click', () => {
+  if (state.directionalLightEnabled === false) return;
+  setShadowsEnabled(!state.shadowsEnabled);
+});
+
+dom.settingsSsaoToggle.addEventListener('click', () => {
+  setSsaoEnabled(!state.ssaoEnabled);
+});
+
+dom.settingsHdrPreset.addEventListener('change', () => {
+  const value = dom.settingsHdrPreset.value;
+  if (value === 'custom') {
+    if (!state.hdrCustomName) {
+      dom.settingsHdrInput.value = '';
+      dom.settingsHdrInput.click();
+      refreshSettingsUi();
+      return;
+    }
+    state.hdrPreset = 'custom';
+    void setHdrEnabled(true);
+    return;
+  }
+  void setHdrPreset(value);
+});
+
+dom.settingsHdrUpload.addEventListener('click', () => {
+  dom.settingsHdrInput.value = '';
+  dom.settingsHdrInput.click();
+});
+
+dom.settingsHdrInput.addEventListener('change', () => {
+  const file = dom.settingsHdrInput.files?.[0];
+  dom.settingsHdrInput.value = '';
+  if (!file) return;
+  void setCustomHdrFile(file);
+});
+
 document.addEventListener('click', (event) => {
   if (!event.target.closest?.('#langSwitch')) setLangMenuOpen(false);
+  if (!event.target.closest?.('#settingsSwitch')) setSettingsOpen(false);
 });
 
 
@@ -6201,6 +6917,12 @@ window.addEventListener('keydown', (event) => {
     || shortcutTarget.tagName === 'SELECT'
     || shortcutTarget.isContentEditable
   );
+
+  if (event.key === 'Escape' && dom.settingsSwitch.classList.contains('open')) {
+    event.preventDefault();
+    setSettingsOpen(false);
+    return;
+  }
 
   if (state.helpOpen) {
     if (event.key === 'Escape') {
@@ -8931,6 +9653,7 @@ function refreshFacadeSheets(openPanel = false) {
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
+  refreshFacadeShadowFlags();
 }
 
 function facadeSheetIndex(row, sheet) {
@@ -11151,6 +11874,7 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
 
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
+    resizeGraphicsComposer();
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     const fit = computeFit();
@@ -11158,7 +11882,7 @@ async function captureFacadeThumbnail({ projectName = '' } = {}) {
     controls.target.copy(fit.target);
     camera.lookAt(fit.target);
     controls.update();
-    renderer.render(scene, camera);
+    renderFrame();
 
     drawThumbnailBackground(context, width, height);
     context.drawImage(renderer.domElement, 0, 0, width, height);
@@ -15444,7 +16168,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
 }
 
 let lastViewKey = '';
@@ -15459,7 +16183,7 @@ function animate(now) {
 
   if (state.walkMode) {
     updateWalk(delta);
-    renderer.render(scene, camera);
+    renderFrame();
     return;
   }
 
@@ -15538,7 +16262,7 @@ function animate(now) {
     updateBeamBadges();
   }
 
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 const app = {
@@ -15553,5 +16277,9 @@ const app = {
 };
 
 initLibrary(app);
+
+initGraphicsSettings().catch((error) => {
+  console.warn('Graphics settings failed to initialize', error);
+});
 
 requestAnimationFrame(animate);

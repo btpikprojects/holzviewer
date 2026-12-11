@@ -2512,6 +2512,7 @@ function refreshFacadeSheets(openPanel = false) {
   renderFacadeSheetPanel(openPanel);
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
+  refreshFacadeShadowFlags();
 }
 
 function facadeSheetIndex(row, sheet) {
