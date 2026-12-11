@@ -13367,10 +13367,10 @@ async function autoPlaceTorblechkappe(element = state.facadeElement) {
   }
 
   prepareFacadeTargets();
-  // Reuse the Detail 1 board detector: it already isolates vertical Blende
-  // boards and resolves the outward side from the nearest saved facade row.
+  // Reuse the Detail 1 board detector, but face roof rows toward the visible
+  // front side: Torblechkappe goes behind that face.
   const paramsList = [];
-  for (const run of facadeDetailAutoRuns()) {
+  for (const run of facadeDetailAutoRuns({ invertRoof: true })) {
     for (const board of run.boards) {
       const params = facadeTorblechParams(
         board.box,
@@ -13526,10 +13526,10 @@ async function autoPlaceTorblende(element = state.facadeElement) {
   }
 
   prepareFacadeTargets();
-  // Reuse the Detail 1 board detector: it already isolates vertical Blende
-  // boards and resolves the outward side from the nearest saved facade row.
+  // Reuse the Detail 1 board detector, but face roof rows toward the visible
+  // front side: Torblende Senkrecht wraps that side.
   const paramsList = [];
-  for (const run of facadeDetailAutoRuns()) {
+  for (const run of facadeDetailAutoRuns({ invertRoof: true })) {
     for (const board of run.boards) {
       const params = facadeTorblendeParams(board.box, run.frontNormal, target);
       if (params) paramsList.push(params);
@@ -13907,7 +13907,7 @@ function createFacadeDetailRunRow(startHit, endHit) {
  * center is wrong for some gables; the nearest saved wall/roof row already
  * knows which side of that plane is outside.
  */
-function facadeDetail1FrontHint(box, shortAxis) {
+function facadeDetail1FrontHint(box, shortAxis, { invertRoof = false } = {}) {
   const center = box.getCenter(new THREE.Vector3());
   const centerCoord = center[shortAxis];
   let best = null;
@@ -13929,7 +13929,8 @@ function facadeDetail1FrontHint(box, shortAxis) {
     const component = shortAxis === 'x' ? normal.x : normal.z;
     if (Math.abs(component) < 0.5) continue;
     const distance = Math.abs(centerCoord - origin[shortAxis]);
-    if (!best || distance < best.distance) best = { distance, normal };
+    const roof = params.kind === 'roof';
+    if (!best || distance < best.distance) best = { distance, normal, roof };
 
     // A single-pitch roof has a row only at its eave. A board up-slope from
     // that row stands on the high side, so its outside is the opposite of the
@@ -13942,15 +13943,22 @@ function facadeDetail1FrontHint(box, shortAxis) {
     const along = center.clone().sub(origin).dot(slope);
     if (along <= 0.1) continue;
     if (!upSlope || distance < upSlope.distance) {
-      upSlope = { distance, normal: normal.clone().negate() };
+      upSlope = { distance, normal: normal.clone().negate(), roof };
     }
   }
-  if (best && best.distance <= 1.5) return best.normal;
-  if (upSlope && upSlope.distance < 30) return upSlope.normal;
-  return null;
+  let chosen = null;
+  if (best && best.distance <= 1.5) chosen = best;
+  else if (upSlope && upSlope.distance < 30) chosen = upSlope;
+  if (!chosen) return null;
+  const normal = chosen.normal.clone();
+  // Roof rows describe the physical downhill side of the slope. These surface
+  // details face the visible/front side of a single-pitch wall, which is the
+  // opposite of that for both the eave and the high side.
+  if (invertRoof && chosen.roof) normal.negate();
+  return normal;
 }
 
-function facadeDetailAutoRuns() {
+function facadeDetailAutoRuns({ invertRoof = false } = {}) {
   const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
   const up = new THREE.Vector3(0, 1, 0);
   const rows = [];
@@ -13968,7 +13976,7 @@ function facadeDetailAutoRuns() {
 
     const shortAxis = size.x >= size.z ? 'z' : 'x';
     const center = box.getCenter(new THREE.Vector3());
-    const hint = facadeDetail1FrontHint(box, shortAxis);
+    const hint = facadeDetail1FrontHint(box, shortAxis, { invertRoof });
     let sign = hint
       ? Math.sign(shortAxis === 'x' ? hint.x : hint.z)
       : 0;

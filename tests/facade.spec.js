@@ -3035,7 +3035,7 @@ test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async
   expect(second).toEqual({ total: 3, covers: 3 });
 });
 
-test('Torblende and Torblechkappe auto stay outside on a single-pitch high side', async ({ page }) => {
+test('Torblende and Torblechkappe auto use the front of a single-pitch high side', async ({ page }) => {
   test.setTimeout(120000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
@@ -3119,12 +3119,12 @@ test('Torblende and Torblechkappe auto stay outside on a single-pitch high side'
   const cap = result.rows.find((row) => row.elementId === 'torblechkappe');
   expect(cover).toBeTruthy();
   expect(cap).toBeTruthy();
-  expect(cover.axisZ[2]).toBeCloseTo(1, 3);
-  expect(cover.world.min[2]).toBeCloseTo(result.board.min[2] + 0.002, 3);
-  expect(cover.world.max[2]).toBeCloseTo(result.board.max[2] + 0.002, 3);
-  expect(cap.axisZ[2]).toBeCloseTo(-1, 3);
-  expect(cap.world.min[2]).toBeCloseTo(result.board.min[2] - 0.011, 3);
-  expect(cap.world.max[2]).toBeCloseTo(result.board.min[2] + 0.001, 3);
+  expect(cover.axisZ[2]).toBeCloseTo(-1, 3);
+  expect(cover.world.min[2]).toBeCloseTo(result.board.min[2] - 0.002, 3);
+  expect(cover.world.max[2]).toBeCloseTo(result.board.max[2] - 0.002, 3);
+  expect(cap.axisZ[2]).toBeCloseTo(1, 3);
+  expect(cap.world.min[2]).toBeCloseTo(result.board.max[2] - 0.001, 3);
+  expect(cap.world.max[2]).toBeCloseTo(result.board.max[2] + 0.011, 3);
 });
 
 test('BSH3 automatically caps the garage front side', async ({ page }) => {
