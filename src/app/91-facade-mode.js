@@ -4679,7 +4679,7 @@ async function autoPlaceTorblechkappe(element = state.facadeElement) {
   // Reuse the Detail 1 board detector: it isolates vertical Blende boards and
   // resolves the side from the nearest saved facade row.
   const paramsList = [];
-  for (const run of facadeDetailAutoRuns({ preferDoorFrame: true })) {
+  for (const run of facadeDetailAutoRuns()) {
     for (const board of run.boards) {
       const params = facadeTorblechParams(
         board.box,
@@ -5161,7 +5161,7 @@ async function autoPlaceTorblende(element = state.facadeElement) {
   // Reuse the Detail 1 board detector: it isolates vertical Blende boards and
   // resolves the side from the nearest saved facade row.
   const paramsList = [];
-  for (const run of facadeDetailAutoRuns({ preferDoorFrame: true })) {
+  for (const run of facadeDetailAutoRuns()) {
     for (const board of run.boards) {
       const params = facadeTorblendeParams(board.box, run.frontNormal, target);
       if (params) paramsList.push(params);
@@ -5534,70 +5534,12 @@ function createFacadeDetailRunRow(startHit, endHit) {
   resetFacadeRoofPlacement();
 }
 
-let facadeDoorFrameCache = null;
-
-function facadeDoorFrameBoxes() {
-  const elements = state.elements || [];
-  if (facadeDoorFrameCache?.elements === elements
-    && facadeDoorFrameCache.count === elements.length) {
-    return facadeDoorFrameCache.items;
-  }
-  const items = [];
-  for (const element of elements) {
-    if (!element?.object) continue;
-    const group = String(element.group?.label || element.group?.name || element.group || '');
-    const name = String(element.displayName || element.name || '');
-    if (!/^(RT|Rahmen|Tor|Tür|Tuer|Door|Frame)\b/i.test(group)
-      && !/\brahmen\b|\btür\b|\btuer\b|\btor\b|door|frame/i.test(name)) {
-      continue;
-    }
-    const box = new THREE.Box3().setFromObject(element.object);
-    if (box.isEmpty()) continue;
-    items.push({
-      box,
-      center: box.getCenter(new THREE.Vector3()),
-      size: box.getSize(new THREE.Vector3()),
-    });
-  }
-  facadeDoorFrameCache = { elements, count: elements.length, items };
-  return items;
-}
-
-// Door frames (RT/Rahmen) sit on the outside face of the wall. For blinds and
-// Tor details that is a more reliable outward hint than a corner profile or a
-// cap row that happens to share the same Z plane.
-function facadeDoorFrameFrontHint(box, shortAxis) {
-  if (!box || box.isEmpty()) return null;
-  const frames = facadeDoorFrameBoxes();
-  if (!frames.length) return null;
-  const center = box.getCenter(new THREE.Vector3());
-  const lateralAxis = shortAxis === 'x' ? 'z' : 'x';
-  const centerLateral = center[lateralAxis];
-  let best = null;
-  for (const frame of frames) {
-    if (frame.size.y < 0.5) continue;
-    if (Math.abs(frame.center[lateralAxis] - centerLateral) > 0.8) continue;
-    if (center.y < frame.box.min.y - 0.6 || center.y > frame.box.max.y + 0.6) continue;
-    const delta = frame.center[shortAxis] - center[shortAxis];
-    if (Math.abs(delta) < 0.02 || Math.abs(delta) > 1.0) continue;
-    if (!best || Math.abs(delta) < Math.abs(best.delta)) best = { delta };
-  }
-  if (!best) return null;
-  const normal = new THREE.Vector3();
-  normal[shortAxis] = Math.sign(best.delta);
-  return normal;
-}
-
 /**
  * Returns the local outward normal for a vertical Blende. The global model
  * center is wrong for some gables; the nearest saved wall/roof row already
  * knows which side of that plane is outside.
  */
-function facadeDetail1FrontHint(box, shortAxis, preferDoorFrame = false) {
-  if (preferDoorFrame) {
-    const frame = facadeDoorFrameFrontHint(box, shortAxis);
-    if (frame) return frame;
-  }
+function facadeDetail1FrontHint(box, shortAxis) {
   const center = box.getCenter(new THREE.Vector3());
   const centerCoord = center[shortAxis];
   let best = null;
@@ -5650,7 +5592,7 @@ function facadeDetail1FrontHint(box, shortAxis, preferDoorFrame = false) {
   return null;
 }
 
-function facadeDetailAutoRuns({ preferDoorFrame = false } = {}) {
+function facadeDetailAutoRuns() {
   const modelCenter = facadeModelBounds().getCenter(new THREE.Vector3());
   const up = new THREE.Vector3(0, 1, 0);
   const rows = [];
@@ -5668,7 +5610,7 @@ function facadeDetailAutoRuns({ preferDoorFrame = false } = {}) {
 
     const shortAxis = size.x >= size.z ? 'z' : 'x';
     const center = box.getCenter(new THREE.Vector3());
-    const hint = facadeDetail1FrontHint(box, shortAxis, preferDoorFrame);
+    const hint = facadeDetail1FrontHint(box, shortAxis);
     let sign = hint
       ? Math.sign(shortAxis === 'x' ? hint.x : hint.z)
       : 0;
