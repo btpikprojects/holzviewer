@@ -6721,6 +6721,56 @@ test('manual roof placement uses two eave points and a slope point', async ({ pa
   expect(result.origin[1]).toBeCloseTo(4.51, 2);
 });
 
+test('manual roof third point can be chosen in empty space', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first();
+  await card.locator('.facade-manual-wall-btn').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRoofManualMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const startHit = { point: new THREE.Vector3(-3, 4.51, 3), normal: new THREE.Vector3(0, 1, 0) };
+    const endHit = { point: new THREE.Vector3(3, 4.51, 3), normal: new THREE.Vector3(0, 1, 0) };
+    const eaveFrame = d.facadeManualRoofEaveFrame(startHit, endHit);
+    d.state.facadeRoofManual = { startHit, endHit, eaveFrame };
+    d.state.facadeRoofManualStage = 'slope';
+    const candidates = [
+      [640, 20], [1200, 20], [20, 20], [640, 80], [100, 100], [1180, 100],
+    ];
+    let chosen = null;
+    for (const [x, y] of candidates) {
+      if (d.pickFacadeManualRoofPoint(x, y)) continue;
+      const projected = d.projectFacadeManualRoofSlopePoint(eaveFrame, x, y);
+      if (!projected || projected.point.y <= eaveFrame.eaveY + 0.1) continue;
+      chosen = { x, y, point: projected.point.toArray() };
+      break;
+    }
+    if (chosen) d.handleFacadeManualRoofClick(chosen.x, chosen.y);
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    return {
+      chosen: Boolean(chosen),
+      chosenPoint: chosen?.point || null,
+      rows: d.state.facadeRows.length,
+      manualRoof: row?.params?.manualRoof === true,
+      axisY: row?.params?.axisY || null,
+    };
+  });
+
+  expect(result.chosen).toBe(true);
+  expect(result.rows).toBe(1);
+  expect(result.manualRoof).toBe(true);
+  expect(result.axisY[1]).toBeGreaterThan(0);
+});
+
 test('manual roof handles change width, length, and normal offset', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');

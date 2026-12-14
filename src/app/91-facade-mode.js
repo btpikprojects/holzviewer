@@ -3425,6 +3425,26 @@ function facadeManualRoofEaveFrame(startHit, endHit) {
   return { axisX, width, eaveY, startPoint, endPoint };
 }
 
+function projectFacadeManualRoofSlopePoint(eaveFrame, clientX, clientY) {
+  if (!eaveFrame) return null;
+  const mid = eaveFrame.startPoint.clone()
+    .addScaledVector(eaveFrame.axisX, eaveFrame.width / 2);
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+    eaveFrame.axisX.clone().normalize(),
+    mid,
+  );
+  const ray = facadePointerRay(clientX, clientY);
+  if (!ray) return null;
+  const point = ray.intersectPlane(plane, new THREE.Vector3());
+  if (!point) return null;
+  return {
+    point,
+    normal: new THREE.Vector3(0, 1, 0),
+    element: null,
+    kind: 'plane',
+  };
+}
+
 function facadeManualRoofFrame(eaveFrame, slopeHit) {
   if (!eaveFrame || !slopeHit?.point) return null;
   const mid = eaveFrame.startPoint.clone()
@@ -3871,8 +3891,11 @@ function updateFacadeManualRoofPointer(clientX, clientY, hit) {
     return;
   }
   if (state.facadeRoofManualStage === 'slope') {
-    if (!hit?.point) return;
-    const frame = facadeManualRoofFrame(manual.eaveFrame, hit);
+    const slopeHit = hit?.point
+      ? hit
+      : projectFacadeManualRoofSlopePoint(manual.eaveFrame, clientX, clientY);
+    if (!slopeHit) return;
+    const frame = facadeManualRoofFrame(manual.eaveFrame, slopeHit);
     if (!frame) return;
     manual.previewFrame = frame;
     updateFacadeManualRoofPreview(manual.eaveFrame, frame);
@@ -3881,7 +3904,14 @@ function updateFacadeManualRoofPointer(clientX, clientY, hit) {
 
 function handleFacadeManualRoofClick(clientX, clientY) {
   const stage = state.facadeRoofManualStage;
-  const hit = pickFacadeManualRoofPoint(clientX, clientY);
+  let hit = pickFacadeManualRoofPoint(clientX, clientY);
+  if (!hit && stage === 'slope' && state.facadeRoofManual?.eaveFrame) {
+    hit = projectFacadeManualRoofSlopePoint(
+      state.facadeRoofManual.eaveFrame,
+      clientX,
+      clientY,
+    );
+  }
   if (!hit) {
     toast(t('facadeNoHit'), 'info', 2200);
     return;
