@@ -11416,7 +11416,9 @@ function replaceFacadeWallRow(rowIndex, params) {
   disposeFacadeRowGroup(row.group);
   state.facadeRows[rowIndex] = { group, params: nextParams };
   refreshFacadeSheets(false);
-  updateFacadeWallHandle(rowIndex);
+  if (!state.facadeCutMode && state.facadeWallHandleRow === rowIndex) {
+    updateFacadeWallHandle(rowIndex);
+  }
   return group;
 }
 

@@ -6302,6 +6302,7 @@ test('manual wall cut action is visible and keeps cutting', async ({ page }) => 
       clearButton: Boolean(globalThis.document.querySelector('.facade-cut-clear')),
       stage: d.state.facadeCutStage,
       cutMode: d.state.facadeCutMode,
+      handlesVisible: d.facadeWallHandleGroup.visible,
     };
   });
   expect(afterCuts.cutCount).toBe(2);
@@ -6309,6 +6310,7 @@ test('manual wall cut action is visible and keeps cutting', async ({ page }) => 
   expect(afterCuts.clearButton).toBe(true);
   expect(afterCuts.stage).toBe('plane');
   expect(afterCuts.cutMode).toBe(true);
+  expect(afterCuts.handlesVisible).toBe(false);
 
   const cleared = await page.evaluate(() => {
     globalThis.document.querySelector('.facade-cut-clear')?.click();
