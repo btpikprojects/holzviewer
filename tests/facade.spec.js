@@ -6380,6 +6380,26 @@ test('manual wall cut preview shows the plane and the sheet line', async ({ page
     d.selectFacadeSheet(d.state.facadeSheets[0]);
     d.startFacadeWallCut(0);
 
+    let picked = null;
+    let pickedScreen = null;
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    outer:
+    for (let gy = 0.15; gy <= 0.85; gy += 0.1) {
+      for (let gx = 0.15; gx <= 0.85; gx += 0.1) {
+        const x = rect.left + rect.width * gx;
+        const y = rect.top + rect.height * gy;
+        const hit = d.pickFacadeCutPlaneAt(x, y);
+        if (hit) {
+          picked = hit;
+          pickedScreen = { x, y };
+          break outer;
+        }
+      }
+    }
+    if (pickedScreen) d.updateFacadeWallCutCursor(pickedScreen.x, pickedScreen.y);
+    const hoverPreview = d.scene.getObjectByName('Facade cut preview');
+    const hoverVisible = hoverPreview?.visible === true;
+
     const shown = d.showFacadeWallCutPreview(
       new d.THREE.Vector3(0, 3, 0),
       new d.THREE.Vector3(0, 1, 0),
@@ -6393,9 +6413,19 @@ test('manual wall cut preview shows the plane and the sheet line', async ({ page
     d.clearFacadeWallCutPreview();
     const hidden = preview?.visible === false;
 
-    return { shown, visible, lineCount, planeScale, hidden };
+    return {
+      picked: Boolean(picked),
+      hoverVisible,
+      shown,
+      visible,
+      lineCount,
+      planeScale,
+      hidden,
+    };
   });
 
+  expect(result.picked).toBe(true);
+  expect(result.hoverVisible).toBe(true);
   expect(result.shown).toBe(true);
   expect(result.visible).toBe(true);
   expect(result.lineCount).toBeGreaterThan(0);

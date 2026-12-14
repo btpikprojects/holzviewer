@@ -3349,11 +3349,15 @@ function pickFacadeCutPlaneAt(clientX, clientY) {
     objects.push(object);
   }
   if (!objects.length) return null;
-  const ray = facadePointerRay(clientX, clientY);
-  if (!ray) return null;
-  ray.near = 0;
-  ray.far = 1e6;
-  const hits = ray.intersectObjects(objects, true);
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  const hits = facadeRaycaster.intersectObjects(objects, true);
   for (const hit of hits) {
     if (!hit.face?.normal) continue;
     const normal = hit.face.normal.clone()
