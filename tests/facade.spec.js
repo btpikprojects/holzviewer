@@ -6279,12 +6279,19 @@ test('manual wall cut action is visible and keeps cutting', async ({ page }) => 
   expect(setup.collapsed).toBe(true);
 
   await page.locator('.facade-row-cut').click();
-  const afterStart = await page.evaluate(() => ({
-    cutMode: globalThis.__holzDebug.state.facadeCutMode,
-    panelOpen: globalThis.document.querySelector('#facadeElementsPanel').classList.contains('open'),
-  }));
+  const afterStart = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    globalThis.document.querySelector('#btnFacadeSheets')?.click();
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    return {
+      cutMode: d.state.facadeCutMode,
+      panelOpen: globalThis.document.querySelector('#facadeElementsPanel').classList.contains('open'),
+      handlesVisible: d.facadeWallHandleGroup.visible,
+    };
+  });
   expect(afterStart.cutMode).toBe(true);
   expect(afterStart.panelOpen).toBe(false);
+  expect(afterStart.handlesVisible).toBe(false);
 
   const afterCuts = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -6317,10 +6324,12 @@ test('manual wall cut action is visible and keeps cutting', async ({ page }) => 
     return {
       cuts: globalThis.__holzDebug.state.facadeRows[0].params.cutPlanes,
       clearButton: Boolean(globalThis.document.querySelector('.facade-cut-clear')),
+      handlesVisible: globalThis.__holzDebug.facadeWallHandleGroup.visible,
     };
   });
   expect(cleared.cuts).toBeUndefined();
   expect(cleared.clearButton).toBe(false);
+  expect(cleared.handlesVisible).toBe(false);
 
   await page.evaluate(() => globalThis.__holzDebug.startFacadeWallCut(0));
   await page.keyboard.press('Escape');
@@ -6402,6 +6411,17 @@ test('manual wall cut preview shows the plane and the sheet line', async ({ page
     const hoverPreview = d.scene.getObjectByName('Facade cut preview');
     const hoverVisible = hoverPreview?.visible === true;
 
+    let hiddenPick = 'not-run';
+    if (pickedScreen) {
+      const visibilities = d.state.elements.map((element) => ({
+        object: element.object,
+        visible: element.object.visible,
+      }));
+      for (const entry of visibilities) entry.object.visible = false;
+      hiddenPick = d.pickFacadeCutPlaneAt(pickedScreen.x, pickedScreen.y);
+      for (const entry of visibilities) entry.object.visible = entry.visible;
+    }
+
     const shown = d.showFacadeWallCutPreview(
       new d.THREE.Vector3(0, 3, 0),
       new d.THREE.Vector3(0, 1, 0),
@@ -6415,24 +6435,38 @@ test('manual wall cut preview shows the plane and the sheet line', async ({ page
     d.clearFacadeWallCutPreview();
     const hidden = preview?.visible === false;
 
+    d.state.facadeRows[0].group.visible = false;
+    const hiddenRowShown = d.showFacadeWallCutPreview(
+      new d.THREE.Vector3(0, 3, 0),
+      new d.THREE.Vector3(0, 1, 0),
+    );
+    const hiddenRowVisible = preview?.visible === true;
+    d.state.facadeRows[0].group.visible = true;
+
     return {
       picked: Boolean(picked),
       hoverVisible,
+      hiddenPick,
       shown,
       visible,
       lineCount,
       planeScale,
       hidden,
+      hiddenRowShown,
+      hiddenRowVisible,
     };
   });
 
   expect(result.picked).toBe(true);
   expect(result.hoverVisible).toBe(true);
+  expect(result.hiddenPick).toBeNull();
   expect(result.shown).toBe(true);
   expect(result.visible).toBe(true);
   expect(result.lineCount).toBeGreaterThan(0);
   expect(result.planeScale).toBeGreaterThan(1);
   expect(result.hidden).toBe(true);
+  expect(result.hiddenRowShown).toBe(false);
+  expect(result.hiddenRowVisible).toBe(false);
 });
 
 test('manual wall cut planes survive snapshot restore', async ({ page }) => {

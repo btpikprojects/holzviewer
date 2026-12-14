@@ -9075,6 +9075,7 @@ function clearFacadeSheetOutline() {
 }
 
 function setFacadePanelOpen(open) {
+  if (open && state.facadeCutMode) return;
   const count = state.facadeSheets.length;
   const next = Boolean(open && count);
   const showChip = !next && count > 0;
@@ -10006,6 +10007,7 @@ function buildFacadeSheetOutline(sheet) {
 }
 
 function selectFacadeSheet(sheet) {
+  if (state.facadeCutMode) return;
   if (!sheet || !sheet.mesh?.parent) return;
 
   if (state.facadeMode) {
@@ -13264,7 +13266,7 @@ function pickFacadeCutPlaneAt(clientX, clientY) {
   const seen = new Set();
   for (const element of state.elements || []) {
     const object = element?.object;
-    if (!object || seen.has(object)) continue;
+    if (!object || seen.has(object) || !isEffectivelyVisible(object)) continue;
     seen.add(object);
     objects.push(object);
   }
@@ -13363,6 +13365,7 @@ function facadeCutPreviewPoints(row, point, normal) {
 
   for (const mesh of row.group.children) {
     if (!mesh.isMesh || !mesh.userData.facadeSheet || mesh.userData.facadeProxy) continue;
+    if (!mesh.visible || !isEffectivelyVisible(mesh)) continue;
     const position = mesh.geometry?.attributes?.position;
     if (!position) continue;
     const index = mesh.geometry.index;
@@ -13426,6 +13429,10 @@ function showFacadeWallCutPreview(point, normal) {
   const row = state.facadeRows[state.facadeCutRow];
   const frame = facadeWallRowFrame(row);
   if (!row || !frame || !point || !normal) return false;
+  if (row.params?.hidden === true || !isEffectivelyVisible(row.group)) {
+    clearFacadeWallCutPreview();
+    return false;
+  }
   ensureFacadeCutPreview();
   const unitNormal = normal.clone().normalize();
   if (unitNormal.lengthSq() < 1e-8) return false;
@@ -13608,7 +13615,12 @@ function removeFacadeWallCuts(rowIndex) {
   recordHistoryAction(t('historyFacade'), () => {
     replaceFacadeWallRow(rowIndex, finalParams);
   });
-  updateFacadeWallHandle(rowIndex);
+  if (state.facadeCutMode) {
+    clearFacadeWallCutPreview();
+    hideRulerCursor();
+  } else {
+    updateFacadeWallHandle(rowIndex);
+  }
   toast(t('facadeWallCutRemoved'), 'info', 2400);
 }
 

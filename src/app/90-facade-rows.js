@@ -1902,6 +1902,7 @@ function clearFacadeSheetOutline() {
 }
 
 function setFacadePanelOpen(open) {
+  if (open && state.facadeCutMode) return;
   const count = state.facadeSheets.length;
   const next = Boolean(open && count);
   const showChip = !next && count > 0;
