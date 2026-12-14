@@ -188,10 +188,21 @@ function normalizeRow(value, index) {
   if (value.manualHeight != null) {
     row.manualHeight = normalizePositive(value.manualHeight, `row ${index} manualHeight`);
   }
-  if (value.cutPlane != null) {
-    row.cutPlane = normalizeCutPlane(value.cutPlane, `row ${index} cutPlane`);
-  }
+  const cutPlanes = normalizeCutPlanes(value, `row ${index}`);
+  if (cutPlanes.length) row.cutPlanes = cutPlanes;
   return row;
+}
+
+function normalizeCutPlanes(value, label) {
+  if (Array.isArray(value.cutPlanes)) {
+    return value.cutPlanes.map((plane, planeIndex) => (
+      normalizeCutPlane(plane, `${label} cutPlanes[${planeIndex}]`)
+    ));
+  }
+  if (value.cutPlane != null) {
+    return [normalizeCutPlane(value.cutPlane, `${label} cutPlane`)];
+  }
+  return [];
 }
 
 function normalizeCutPlane(value, label) {

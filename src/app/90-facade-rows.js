@@ -2131,6 +2131,30 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeRowHidden(rowIndex, rowParams.hidden !== true);
     });
 
+    const cutCount = Array.isArray(rowParams.cutPlanes)
+      ? rowParams.cutPlanes.length
+      : (rowParams.cutPlane ? 1 : 0);
+    let rowCut = null;
+    if (rowParams.manualWall === true) {
+      rowCut = document.createElement('button');
+      rowCut.type = 'button';
+      rowCut.className = 'facade-row-cut';
+      rowCut.setAttribute('aria-label', `${t('facadeWallCutButton')}: ${name.textContent}`);
+      rowCut.title = t('facadeWallCutButton');
+      rowCut.append(document.createTextNode(t('facadeWallCutButton')));
+      if (cutCount) {
+        const badge = document.createElement('span');
+        badge.className = 'facade-row-cut-count';
+        badge.textContent = `×${cutCount}`;
+        rowCut.append(badge);
+      }
+      rowCut.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startFacadeWallCut(rowIndex);
+      });
+      rowCut.addEventListener('keydown', (event) => event.stopPropagation());
+    }
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'facade-group-delete';
@@ -2142,7 +2166,9 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
     remove.addEventListener('keydown', (event) => event.stopPropagation());
 
-    head.append(caret, dot, name, count, rowFocus, rowEye.button, remove);
+    head.append(caret, dot, name, count, rowFocus);
+    if (rowCut) head.append(rowCut);
+    head.append(rowEye.button, remove);
 
     const toggle = () => {
       if (state.facadeExpandedRows.has(rowIndex)) state.facadeExpandedRows.delete(rowIndex);
@@ -2213,24 +2239,35 @@ function renderFacadeSheetPanel(openPanel = false) {
     });
 
     if (rowParams.manualWall === true) {
+      const cutActions = document.createElement('div');
+      cutActions.className = 'facade-cut-actions';
       const cutButton = document.createElement('button');
       cutButton.type = 'button';
       cutButton.className = 'facade-color-btn facade-cut-btn';
       const cutLabel = document.createElement('span');
       cutLabel.className = 'facade-setting-label';
-      cutLabel.textContent = rowParams.cutPlane
-        ? t('facadeWallCutRemove')
-        : t('facadeWallCutButton');
+      cutLabel.textContent = t('facadeWallCutButton');
       const cutState = document.createElement('span');
       cutState.className = 'facade-color-name';
-      cutState.textContent = rowParams.cutPlane ? t('facadeWallCutActive') : '';
+      cutState.textContent = cutCount ? `× ${cutCount}` : '';
       cutButton.append(cutLabel, cutState);
       cutButton.addEventListener('click', (event) => {
         event.stopPropagation();
-        if (rowParams.cutPlane) removeFacadeWallCut(rowIndex);
-        else startFacadeWallCut(rowIndex);
+        startFacadeWallCut(rowIndex);
       });
-      settings.append(cutButton);
+      cutActions.append(cutButton);
+      if (cutCount) {
+        const cutClear = document.createElement('button');
+        cutClear.type = 'button';
+        cutClear.className = 'facade-cut-clear';
+        cutClear.textContent = t('facadeWallCutRemoveAll');
+        cutClear.addEventListener('click', (event) => {
+          event.stopPropagation();
+          removeFacadeWallCuts(rowIndex);
+        });
+        cutActions.append(cutClear);
+      }
+      settings.append(cutActions);
     }
 
     settings.append(colorButton);

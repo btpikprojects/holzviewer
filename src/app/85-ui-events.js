@@ -121,6 +121,7 @@ dom.canvas.addEventListener('pointermove', (event) => {
 dom.canvas.addEventListener('pointerleave', () => {
   hideRulerCursor();
   hideRulerEdgePreview();
+  if (state.facadeCutMode) clearFacadeWallCutPreview();
 });
 
 let walkIgnoreLook = false;

@@ -446,7 +446,7 @@ function buildFacadeRow(params) {
     && Number(params.manualHeight) > 0
     ? Number(params.manualHeight)
     : null;
-  const wallCutPlane = facadeWallCutPlane(params);
+  const wallCutPlanes = facadeWallCutPlanes(params);
 
   const wallProfile = buildFacadeWallTopProfile(
     origin, axisX, rowLength, cutBottomY, 2.5, axisZ,
@@ -720,7 +720,7 @@ function buildFacadeRow(params) {
         ));
       }
       if (topPlanes.length) clippingPlanes.push(...topPlanes);
-      if (wallCutPlane) clippingPlanes.push(wallCutPlane);
+      if (wallCutPlanes.length) clippingPlanes.push(...wallCutPlanes);
 
       let material = rowMaterial;
       let ownsMaterial = false;
@@ -1324,8 +1324,7 @@ function ensureFacadeWallHandles() {
   facadeWallHandles = {
     start: makeArrow(),
     end: makeArrow(),
-    outward: makeArrow(),
-    inward: makeArrow(),
+    normal: makeArrow(),
     top: makeArrow(),
     bottom: makeArrow(),
   };
@@ -1384,19 +1383,12 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   handles.end.position.y = endY;
   handles.end.quaternion.setFromUnitVectors(up, frame.axisX.clone());
 
-  const normalGap = Math.min(Math.max(frame.length * 0.15, 0.4), 1.2);
-  const outwardPoint = frame.origin.clone()
-    .addScaledVector(frame.axisX, midT - normalGap)
+  const normalPoint = frame.origin.clone()
+    .addScaledVector(frame.axisX, midT)
     .addScaledVector(frame.axisZ, 0.02);
-  outwardPoint.y = midY;
-  const inwardPoint = frame.origin.clone()
-    .addScaledVector(frame.axisX, midT + normalGap)
-    .addScaledVector(frame.axisZ, 0.02);
-  inwardPoint.y = midY;
-  handles.outward.position.copy(outwardPoint);
-  handles.outward.quaternion.setFromUnitVectors(up, frame.axisZ.clone());
-  handles.inward.position.copy(inwardPoint);
-  handles.inward.quaternion.setFromUnitVectors(up, frame.axisZ.clone().negate());
+  normalPoint.y = midY;
+  handles.normal.position.copy(normalPoint);
+  handles.normal.quaternion.setFromUnitVectors(up, frame.axisZ.clone());
 
   const topPoint = frame.origin.clone().addScaledVector(frame.axisX, midT);
   topPoint.y = midBottom + frame.height + 0.06;
@@ -1407,7 +1399,7 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   handles.bottom.position.copy(bottomPoint);
   handles.bottom.quaternion.setFromUnitVectors(up, up.clone().negate());
 
-  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
+  for (const side of ['start', 'end', 'normal', 'top', 'bottom']) {
     handles[side].userData.facadeWallHandle = { rowIndex: index, side };
   }
   if (state.facadeWallHandleRow !== index) state.facadeWallHoverSide = null;
@@ -1447,7 +1439,7 @@ function pickFacadeWallHandle(clientX, clientY) {
   }
 
   let best = null;
-  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
+  for (const side of ['start', 'end', 'normal', 'top', 'bottom']) {
     const handle = facadeWallHandles[side];
     const point = handle.position.clone().project(camera);
     const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
@@ -1468,7 +1460,7 @@ function updateFacadeWallHover(clientX, clientY) {
 function updateFacadeWallHandleAnimation(delta, time) {
   if (!facadeWallHandleGroup.visible || !facadeWallHandles) return;
   const dragSide = state.facadeWallDrag?.side || null;
-  for (const side of ['start', 'end', 'outward', 'inward', 'top', 'bottom']) {
+  for (const side of ['start', 'end', 'normal', 'top', 'bottom']) {
     const handle = facadeWallHandles[side];
     const fill = handle.userData.fillMaterial;
     if (!fill) continue;
@@ -1616,7 +1608,7 @@ function updateFacadeWallDrag(clientX, clientY, force = false) {
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.manualWall !== true) return;
 
-  const normalSide = drag.side === 'outward' || drag.side === 'inward';
+  const normalSide = drag.side === 'normal';
   const snap = pickFacadeBaseSnap(clientX, clientY);
   let target = null;
   if (snap) {
@@ -2828,6 +2820,7 @@ async function enterFacadeMode() {
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
+  clearFacadeWallCutPreview();
 
   state.facadeRoofMode = state.facadeElement?.placement === 'roof';
   state.facadeBaseMode = state.facadeElement?.placement === 'base';
@@ -2888,6 +2881,7 @@ function exitFacadeMode() {
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
+  clearFacadeWallCutPreview();
   state.facadeMode = false;
   if (Number.isInteger(state.facadeWallHandleRow)) {
     updateFacadeWallHandle(state.facadeWallHandleRow);
@@ -3270,6 +3264,7 @@ function confirmFacadeManualWall() {
     if (!group) return;
     placed = group.children.length;
     state.facadeRows.push({ group, params });
+    state.facadeExpandedRows.add(state.facadeRows.length - 1);
     refreshFacadeSheets(true);
   });
 
@@ -3325,17 +3320,23 @@ async function startFacadeManualWallMode(element) {
   updateFacadeHud();
 }
 
-function facadeWallCutPlane(params) {
-  const value = params?.cutPlane;
-  if (!value || !Array.isArray(value.normal) || !Array.isArray(value.point)) return null;
-  const normal = new THREE.Vector3().fromArray(value.normal);
-  if (normal.lengthSq() < 1e-6) return null;
-  normal.normalize();
-  const point = new THREE.Vector3().fromArray(value.point);
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
-    return null;
+function facadeWallCutPlanes(params) {
+  const values = Array.isArray(params?.cutPlanes)
+    ? params.cutPlanes
+    : (params?.cutPlane ? [params.cutPlane] : []);
+  const planes = [];
+  for (const value of values) {
+    if (!value || !Array.isArray(value.normal) || !Array.isArray(value.point)) continue;
+    const normal = new THREE.Vector3().fromArray(value.normal);
+    if (normal.lengthSq() < 1e-6) continue;
+    normal.normalize();
+    const point = new THREE.Vector3().fromArray(value.point);
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
+      continue;
+    }
+    planes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point));
   }
-  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  return planes;
 }
 
 function pickFacadeCutPlaneAt(clientX, clientY) {
@@ -3358,9 +3359,194 @@ function pickFacadeCutPlaneAt(clientX, clientY) {
     const normal = hit.face.normal.clone()
       .transformDirection(hit.object.matrixWorld)
       .normalize();
-    return { point: hit.point.clone(), normal };
+    return { point: hit.point.clone(), normal, hit };
   }
   return null;
+}
+
+let facadeCutPreviewGroup = null;
+let facadeCutPreviewPlane = null;
+let facadeCutPreviewLine = null;
+
+function ensureFacadeCutPreview() {
+  if (facadeCutPreviewGroup) return;
+  const group = new THREE.Group();
+  group.name = 'Facade cut preview';
+  group.visible = false;
+  group.renderOrder = 1004;
+
+  const planeGeometry = new THREE.PlaneGeometry(1, 1);
+  const planeMaterial = new THREE.MeshBasicMaterial({
+    color: 0x7fd4ff,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const plane = new THREE.Mesh(planeGeometry, planeMaterial);
+  plane.name = 'Facade cut preview plane';
+  plane.renderOrder = 1004;
+  plane.frustumCulled = false;
+
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(planeGeometry),
+    new THREE.LineBasicMaterial({
+      color: 0x9be7ff,
+      transparent: true,
+      opacity: 0.72,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  outline.renderOrder = 1005;
+  outline.frustumCulled = false;
+  plane.add(outline);
+  group.add(plane);
+
+  const line = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.98,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  line.name = 'Facade cut preview line';
+  line.renderOrder = 1006;
+  line.frustumCulled = false;
+  group.add(line);
+
+  scene.add(group);
+  facadeCutPreviewGroup = group;
+  facadeCutPreviewPlane = plane;
+  facadeCutPreviewLine = line;
+}
+
+function facadeCutPreviewPoints(row, point, normal) {
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  const points = [];
+  const eps = 1e-5;
+  const pa = new THREE.Vector3();
+  const pb = new THREE.Vector3();
+  const pc = new THREE.Vector3();
+  row.group.updateMatrixWorld(true);
+
+  for (const mesh of row.group.children) {
+    if (!mesh.isMesh || !mesh.userData.facadeSheet || mesh.userData.facadeProxy) continue;
+    const position = mesh.geometry?.attributes?.position;
+    if (!position) continue;
+    const index = mesh.geometry.index;
+    const triangleCount = index ? index.count : position.count;
+    const clipPlanes = Array.isArray(mesh.material?.clippingPlanes)
+      ? mesh.material.clippingPlanes
+      : [];
+
+    for (let triangle = 0; triangle + 2 < triangleCount; triangle += 3) {
+      const ia = index ? index.getX(triangle) : triangle;
+      const ib = index ? index.getX(triangle + 1) : triangle + 1;
+      const ic = index ? index.getX(triangle + 2) : triangle + 2;
+      pa.fromBufferAttribute(position, ia).applyMatrix4(mesh.matrixWorld);
+      pb.fromBufferAttribute(position, ib).applyMatrix4(mesh.matrixWorld);
+      pc.fromBufferAttribute(position, ic).applyMatrix4(mesh.matrixWorld);
+      const da = plane.distanceToPoint(pa);
+      const db = plane.distanceToPoint(pb);
+      const dc = plane.distanceToPoint(pc);
+      if ((da > eps && db > eps && dc > eps) || (da < -eps && db < -eps && dc < -eps)) {
+        continue;
+      }
+
+      const segment = [];
+      const addEdge = (a, b, daValue, dbValue) => {
+        if ((daValue > eps && dbValue < -eps) || (daValue < -eps && dbValue > eps)) {
+          const t = daValue / (daValue - dbValue);
+          segment.push(a.clone().lerp(b, t));
+        }
+      };
+      addEdge(pa, pb, da, db);
+      addEdge(pb, pc, db, dc);
+      addEdge(pc, pa, dc, da);
+      if (segment.length < 2) continue;
+
+      let start = segment[0];
+      let end = segment[1];
+      let visible = true;
+      for (const clip of clipPlanes) {
+        const ds = clip.distanceToPoint(start);
+        const de = clip.distanceToPoint(end);
+        if (ds < -eps && de < -eps) {
+          visible = false;
+          break;
+        }
+        if (ds < -eps) {
+          const t = ds / (ds - de);
+          start = start.clone().lerp(end, t);
+        } else if (de < -eps) {
+          const t = de / (de - ds);
+          end = end.clone().lerp(start, t);
+        }
+      }
+      if (!visible || start.distanceToSquared(end) < 1e-10) continue;
+      points.push(start, end);
+    }
+  }
+  return points;
+}
+
+function showFacadeWallCutPreview(point, normal) {
+  const row = state.facadeRows[state.facadeCutRow];
+  const frame = facadeWallRowFrame(row);
+  if (!row || !frame || !point || !normal) return false;
+  ensureFacadeCutPreview();
+  const unitNormal = normal.clone().normalize();
+  if (unitNormal.lengthSq() < 1e-8) return false;
+  const size = Math.max(1.5, Math.hypot(frame.length, frame.height) * 1.3);
+  facadeCutPreviewGroup.visible = true;
+  facadeCutPreviewPlane.position.copy(point);
+  facadeCutPreviewPlane.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 0, 1),
+    unitNormal,
+  );
+  facadeCutPreviewPlane.scale.set(size, size, 1);
+
+  const points = facadeCutPreviewPoints(row, point, unitNormal);
+  facadeCutPreviewLine.geometry.dispose();
+  facadeCutPreviewLine.geometry = new THREE.BufferGeometry().setFromPoints(points);
+  facadeCutPreviewLine.visible = points.length > 0;
+  facadeCutPreviewGroup.updateMatrixWorld(true);
+  return true;
+}
+
+function clearFacadeWallCutPreview() {
+  if (!facadeCutPreviewGroup) return;
+  facadeCutPreviewGroup.visible = false;
+  if (facadeCutPreviewLine) {
+    facadeCutPreviewLine.geometry.dispose();
+    facadeCutPreviewLine.geometry = new THREE.BufferGeometry();
+    facadeCutPreviewLine.visible = false;
+  }
+}
+
+function updateFacadeWallCutCursor(clientX, clientY) {
+  if (!state.facadeCutMode) return;
+  const hit = pickFacadeCutPlaneAt(clientX, clientY);
+  if (!hit) {
+    if (state.facadeCutStage === 'plane') clearFacadeWallCutPreview();
+    hideRulerCursor();
+    return;
+  }
+  highlightHitFace(hit.hit);
+  positionRulerCursor(hit.point);
+  rulerCursor.material = rulerSurfaceCursorMaterial;
+  rulerCursor.visible = true;
+  if (state.facadeCutStage === 'plane') {
+    showFacadeWallCutPreview(hit.point, hit.normal);
+  }
 }
 
 function startFacadeWallCut(rowIndex) {
@@ -3369,6 +3555,7 @@ function startFacadeWallCut(rowIndex) {
   clearFacadeManualWallPreview();
   hideFacadeManualHeightPanel();
   clearFacadeMarker();
+  clearFacadeWallCutPreview();
   state.facadeWallManualMode = false;
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
@@ -3410,6 +3597,7 @@ function handleFacadeWallCutClick(clientX, clientY) {
     };
     state.facadeCutStage = 'side';
     setFacadeMarker(hit.point);
+    showFacadeWallCutPreview(hit.point, hit.normal);
     updateFacadeHud();
     return;
   }
@@ -3431,34 +3619,62 @@ function handleFacadeWallCutClick(clientX, clientY) {
   });
 }
 
+function facadeWallCutPlaneData(plane) {
+  return {
+    normal: plane.normal.clone().normalize().toArray(),
+    point: plane.point.clone().toArray(),
+  };
+}
+
+function facadeWallCutPlaneIsDuplicate(list, candidate) {
+  const normal = new THREE.Vector3().fromArray(candidate.normal).normalize();
+  const point = new THREE.Vector3().fromArray(candidate.point);
+  return list.some((value) => {
+    if (!Array.isArray(value?.normal) || !Array.isArray(value?.point)) return false;
+    const otherNormal = new THREE.Vector3().fromArray(value.normal);
+    if (otherNormal.lengthSq() < 1e-8) return false;
+    otherNormal.normalize();
+    if (normal.dot(otherNormal) < 0.9999) return false;
+    const otherPoint = new THREE.Vector3().fromArray(value.point);
+    return Math.abs(normal.dot(otherPoint.sub(point))) < 1e-4;
+  });
+}
+
 function applyFacadeWallCut(rowIndex, plane) {
   const row = state.facadeRows[rowIndex];
   if (!row || row.params?.manualWall !== true) return;
   const before = cloneFacadeParams(row.params);
   const finalParams = cloneFacadeParams(row.params);
-  finalParams.cutPlane = {
-    normal: plane.normal.clone().normalize().toArray(),
-    point: plane.point.clone().toArray(),
-  };
+  const current = Array.isArray(finalParams.cutPlanes)
+    ? finalParams.cutPlanes
+    : (finalParams.cutPlane ? [finalParams.cutPlane] : []);
+  const next = facadeWallCutPlaneData(plane);
+  if (!facadeWallCutPlaneIsDuplicate(current, next)) current.push(next);
+  finalParams.cutPlanes = current;
+  delete finalParams.cutPlane;
   replaceFacadeWallRow(rowIndex, before);
   recordHistoryAction(t('historyFacade'), () => {
     replaceFacadeWallRow(rowIndex, finalParams);
   });
-  state.facadeCutMode = false;
+  state.facadeCutMode = true;
   state.facadeCutStage = 'plane';
-  state.facadeCutRow = null;
+  state.facadeCutRow = rowIndex;
   state.facadeCutPlane = null;
   clearFacadeMarker();
-  if (state.facadeMode) exitFacadeMode();
-  updateFacadeWallHandle(rowIndex);
-  toast(t('facadeWallCutApplied'), 'info', 2600);
+  clearFacadeWallCutPreview();
+  updateFacadeHud();
+  toast(`${t('facadeWallCutApplied')} · ${current.length}`, 'info', 2600);
 }
 
-function removeFacadeWallCut(rowIndex) {
+function removeFacadeWallCuts(rowIndex) {
   const row = state.facadeRows[rowIndex];
-  if (!row || row.params?.manualWall !== true || !row.params.cutPlane) return;
+  const hasCuts = Array.isArray(row?.params?.cutPlanes)
+    ? row.params.cutPlanes.length > 0
+    : Boolean(row?.params?.cutPlane);
+  if (!row || row.params?.manualWall !== true || !hasCuts) return;
   const before = cloneFacadeParams(row.params);
   const finalParams = cloneFacadeParams(row.params);
+  delete finalParams.cutPlanes;
   delete finalParams.cutPlane;
   replaceFacadeWallRow(rowIndex, before);
   recordHistoryAction(t('historyFacade'), () => {
@@ -3468,16 +3684,29 @@ function removeFacadeWallCut(rowIndex) {
   toast(t('facadeWallCutRemoved'), 'info', 2400);
 }
 
+function removeFacadeWallCut(rowIndex) {
+  removeFacadeWallCuts(rowIndex);
+}
+
 function cancelFacadeWallCut() {
   if (!state.facadeCutMode) return;
+  const rowIndex = state.facadeCutRow;
   state.facadeCutMode = false;
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
   clearFacadeMarker();
+  clearFacadeWallCutPreview();
+  const sheet = Number.isInteger(rowIndex)
+    ? state.facadeSheets.find((item) => item.rowIndex === rowIndex)
+    : null;
+  if (sheet) {
+    selectFacadeSheet(sheet);
+    updateFacadeHud();
+    return;
+  }
   if (state.facadeMode) exitFacadeMode();
   else updateFacadeHud();
-  updateFacadeWallHandle(state.facadeWallHandleRow);
 }
 
 function handleFacadeClick(clientX, clientY, options = {}) {
@@ -7104,6 +7333,11 @@ function createFacadeBase(best) {
 function updateFacadeCursor(clientX, clientY) {
   if (!state.facadeMode) {
     hideRulerCursor();
+    return;
+  }
+
+  if (state.facadeCutMode) {
+    updateFacadeWallCutCursor(clientX, clientY);
     return;
   }
 

@@ -220,31 +220,51 @@ test('keeps a wall row bottom profile', () => {
   assert.deepEqual(payload.rows[0].bottomProfile, bottomProfile);
 });
 
-test('keeps a manual wall height and cut plane', () => {
+test('keeps every manual wall cut plane', () => {
   const bottomProfile = [
     { t: 0, y: 1 },
     { t: 4, y: 1.4 },
   ];
-  const cutPlane = { normal: [0, 0, 1], point: [0, 0, 0] };
+  const cutPlanes = [
+    { normal: [0, 0, 1], point: [0, 0, 0] },
+    { normal: [0, 1, 0], point: [0, 3, 0] },
+  ];
   const payload = createFacadePayload({
     rows: [{
       ...wall,
       bottomProfile,
       manualWall: true,
       manualHeight: 3.2,
-      cutPlane,
+      cutPlanes,
     }],
   });
   const row = payload.rows[0];
   assert.equal(row.manualWall, true);
   assert.equal(row.manualHeight, 3.2);
   assert.deepEqual(row.bottomProfile, bottomProfile);
-  assert.deepEqual(row.cutPlane, cutPlane);
+  assert.deepEqual(row.cutPlanes, cutPlanes);
+  assert.equal(row.cutPlane, undefined);
+});
+
+test('migrates a legacy manual wall cut plane', () => {
+  const cutPlane = { normal: [0, 0, 1], point: [0, 0, 0] };
+  const payload = createFacadePayload({
+    rows: [{ ...wall, manualWall: true, cutPlane }],
+  });
+  assert.deepEqual(payload.rows[0].cutPlanes, [cutPlane]);
+  assert.equal(payload.rows[0].cutPlane, undefined);
+});
+
+test('accepts an empty manual wall cut plane list', () => {
+  const payload = createFacadePayload({
+    rows: [{ ...wall, manualWall: true, cutPlanes: [] }],
+  });
+  assert.deepEqual(payload.rows[0].cutPlanes, undefined);
 });
 
 test('rejects a cut plane with a zero normal', () => {
   const broken = clone(wall);
-  broken.cutPlane = { normal: [0, 0, 0], point: [0, 0, 0] };
+  broken.cutPlanes = [{ normal: [0, 0, 0], point: [0, 0, 0] }];
   assert.throws(
     () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
     (error) => error.code === 'FACADE_INVALID',

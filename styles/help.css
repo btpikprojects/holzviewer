@@ -669,6 +669,33 @@
 
   .facade-color-btn:hover .facade-setting-label { color: var(--text); }
 
+  .facade-cut-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .facade-cut-actions .facade-cut-btn {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .facade-cut-clear {
+    flex: none;
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+    cursor: pointer;
+  }
+
+  .facade-cut-clear:hover {
+    color: #ff9b9b;
+  }
+
   .facade-cut-btn .facade-setting-label {
     color: #bfe6ff;
   }
@@ -901,6 +928,33 @@
     color: var(--dim);
     font-family: var(--mono);
     font-size: 9px;
+  }
+
+  .facade-row-cut {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 20px;
+    padding: 2px 5px;
+    border: 1px solid rgba(127, 212, 255, .38);
+    border-radius: 3px;
+    background: rgba(127, 212, 255, .08);
+    color: #bfe6ff;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .facade-row-cut:hover {
+    background: rgba(127, 212, 255, .16);
+    color: #e3f5ff;
+  }
+
+  .facade-row-cut-count {
+    color: var(--dim);
   }
 
   .facade-sheet-list {

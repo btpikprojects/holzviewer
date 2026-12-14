@@ -6002,9 +6002,7 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
 
     const visible = d.facadeWallHandleGroup.visible;
     const handleCount = d.facadeWallHandleGroup.children.length;
-    const outwardPos = handle('outward').position.clone();
-    const inwardPos = handle('inward').position.clone();
-    const normalGap = outwardPos.distanceTo(inwardPos);
+    const startOrigin = d.state.facadeRows[0].params.origin.slice();
     const endScreen = project(handle('end').position);
     const endTarget = project(new d.THREE.Vector3(6.12, 2.5, 20.02));
     const startedEnd = d.startFacadeWallDrag(endScreen.x, endScreen.y);
@@ -6012,10 +6010,24 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
     d.finishFacadeWallDrag();
     const afterLength = d.state.facadeRows[0].params.length;
 
-    const outwardScreen = project(handle('outward').position);
-    const normalTarget = project(new d.THREE.Vector3(3, 6, 25));
-    const startedNormal = d.startFacadeWallDrag(outwardScreen.x, outwardScreen.y);
-    d.updateFacadeWallDrag(normalTarget.x, normalTarget.y, true);
+    d.camera.position.set(15, 3, 20);
+    d.controls.target.set(2, 3, 20);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const outwardScreen = project(handle('normal').position);
+    const outwardTarget = project(new d.THREE.Vector3(3, 3, 25));
+    const startedOutward = d.startFacadeWallDrag(outwardScreen.x, outwardScreen.y);
+    d.updateFacadeWallDrag(outwardTarget.x, outwardTarget.y, true);
+    d.finishFacadeWallDrag();
+    const outwardOrigin = d.state.facadeRows[0].params.origin.slice();
+
+    const inwardScreen = project(handle('normal').position);
+    const inwardTarget = project(new d.THREE.Vector3(3, 3, 15));
+    const startedInward = d.startFacadeWallDrag(inwardScreen.x, inwardScreen.y);
+    d.updateFacadeWallDrag(inwardTarget.x, inwardTarget.y, true);
     d.finishFacadeWallDrag();
     const finalParams = d.state.facadeRows[0].params;
 
@@ -6049,9 +6061,12 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
     return {
       visible,
       handleCount,
-      normalGap,
+      startOrigin,
+      outwardOrigin,
+      inwardOrigin: finalParams.origin,
       startedEnd,
-      startedNormal,
+      startedOutward,
+      startedInward,
       startedTop,
       startedBottom,
       afterLength,
@@ -6069,14 +6084,16 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
   });
 
   expect(result.visible).toBe(true);
-  expect(result.handleCount).toBe(6);
-  expect(result.normalGap).toBeGreaterThan(0.3);
+  expect(result.handleCount).toBe(5);
   expect(result.startedEnd).toBe(true);
-  expect(result.startedNormal).toBe(true);
+  expect(result.startedOutward).toBe(true);
+  expect(result.startedInward).toBe(true);
   expect(result.startedTop).toBe(true);
   expect(result.startedBottom).toBe(true);
   expect(result.afterLength).toBeGreaterThan(4.5);
   expect(result.finalLength).toBeCloseTo(result.afterLength, 2);
+  expect(result.outwardOrigin[2]).toBeGreaterThan(result.startOrigin[2] + 0.2);
+  expect(result.inwardOrigin[2]).toBeLessThan(result.outwardOrigin[2] - 0.2);
   expect(result.origin[2]).toBeGreaterThan(0.2);
   expect(result.bottomProfile[0].y).toBeCloseTo(1, 1);
   expect(result.bottomProfile[result.bottomProfile.length - 1].y).toBeCloseTo(1, 1);
@@ -6129,40 +6146,336 @@ test('manual wall row cut plane clips every sheet and can be removed', async ({ 
     d.selectFacadeSheet(d.state.facadeSheets[0]);
     const cutButton = globalThis.document.querySelector('.facade-cut-btn');
 
-    d.applyFacadeWallCut(0, {
-      normal: new d.THREE.Vector3(0, 0, 1),
-      point: new d.THREE.Vector3(0, 0, 0),
-    });
-    const afterCut = d.state.facadeRows[0];
-    const cutPlane = afterCut.params.cutPlane;
-    const sheet = afterCut.group.children
-      .find((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
-    const planes = sheet.material.clippingPlanes || [];
-    const lastPlane = planes[planes.length - 1];
+    const sheetMeshes = () => d.state.facadeRows[0].group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    const baselinePlaneCounts = sheetMeshes()
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
 
-    d.removeFacadeWallCut(0);
+    const applyPlane = (normal, point) => d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(...normal),
+      point: new d.THREE.Vector3(...point),
+    });
+    applyPlane([0, 1, 0], [0, 2, 0]);
+    applyPlane([0, 0, 1], [0, 0, 0]);
+    applyPlane([1, 0, 0], [3, 0, 0]);
+
+    const afterCut = d.state.facadeRows[0];
+    const cutPlanes = afterCut.params.cutPlanes || [];
+    const planeCounts = afterCut.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+    const cutMode = {
+      active: d.state.facadeCutMode,
+      stage: d.state.facadeCutStage,
+      row: d.state.facadeCutRow,
+    };
+
+    d.removeFacadeWallCuts(0);
     const afterRemove = d.state.facadeRows[0];
-    const removedSheet = afterRemove.group.children
-      .find((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
-    const removedPlanes = removedSheet.material.clippingPlanes || [];
+    const removedCounts = afterRemove.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+
+    const legacyBaseParams = { ...params, origin: [0, 1, 40] };
+    delete legacyBaseParams.cutPlanes;
+    const legacyBaseGroup = d.buildFacadeRow(legacyBaseParams);
+    const legacyBaseCounts = legacyBaseGroup.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+
+    const legacyParams = {
+      ...legacyBaseParams,
+      origin: [0, 1, 20],
+      cutPlane: { normal: [0, 0, 1], point: [0, 0, 0] },
+    };
+    const legacyGroup = d.buildFacadeRow(legacyParams);
+    const legacyCounts = legacyGroup.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
 
     return {
       cutButton: Boolean(cutButton),
-      cutPlane,
-      planeCount: planes.length,
-      planeNormal: lastPlane ? lastPlane.normal.toArray() : null,
-      removedCut: afterRemove.params.cutPlane || null,
-      removedPlaneCount: removedPlanes.length,
+      cutPlanes,
+      cutMode,
+      sheetCount: baselinePlaneCounts.length,
+      baselinePlaneCounts,
+      planeCounts,
+      removedCut: afterRemove.params.cutPlanes || [],
+      removedCounts,
+      legacyBaseCounts,
+      legacyCounts,
     };
   });
 
   expect(result.cutButton).toBe(true);
-  expect(result.cutPlane).toBeTruthy();
-  expect(result.cutPlane.normal[2]).toBeCloseTo(1, 3);
-  expect(result.planeCount).toBeGreaterThan(0);
-  expect(result.planeNormal[2]).toBeCloseTo(1, 3);
-  expect(result.removedCut).toBeNull();
-  expect(result.removedPlaneCount).toBeLessThan(result.planeCount);
+  expect(result.cutPlanes).toHaveLength(3);
+  expect(result.cutPlanes[0].normal[1]).toBeCloseTo(1, 3);
+  expect(result.cutPlanes[1].normal[2]).toBeCloseTo(1, 3);
+  expect(result.cutPlanes[2].normal[0]).toBeCloseTo(1, 3);
+  expect(result.cutMode.active).toBe(true);
+  expect(result.cutMode.stage).toBe('plane');
+  expect(result.cutMode.row).toBe(0);
+  expect(result.sheetCount).toBeGreaterThan(1);
+  expect(result.planeCounts).toEqual(
+    result.baselinePlaneCounts.map((count) => count + 3),
+  );
+  expect(result.removedCut).toEqual([]);
+  expect(result.removedCounts).toEqual(result.baselinePlaneCounts);
+  expect(result.legacyCounts).toEqual(
+    result.legacyBaseCounts.map((count) => count + 1),
+  );
+});
+
+test('manual wall cut action is visible and keeps cutting', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const setup = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.state.facadeExpandedRows.delete(0);
+    d.refreshFacadeSheets(true);
+    return {
+      headerButton: Boolean(globalThis.document.querySelector('.facade-row-cut')),
+      cutButton: Boolean(globalThis.document.querySelector('.facade-cut-btn')),
+      collapsed: globalThis.document.querySelector('.facade-elements-group')?.classList.contains('collapsed'),
+    };
+  });
+
+  expect(setup.headerButton).toBe(true);
+  expect(setup.cutButton).toBe(true);
+  expect(setup.collapsed).toBe(true);
+
+  await page.locator('.facade-row-cut').click();
+  const afterStart = await page.evaluate(() => ({
+    cutMode: globalThis.__holzDebug.state.facadeCutMode,
+    panelOpen: globalThis.document.querySelector('#facadeElementsPanel').classList.contains('open'),
+  }));
+  expect(afterStart.cutMode).toBe(true);
+  expect(afterStart.panelOpen).toBe(false);
+
+  const afterCuts = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(0, 1, 0),
+      point: new d.THREE.Vector3(0, 2, 0),
+    });
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(1, 0, 0),
+      point: new d.THREE.Vector3(3, 0, 0),
+    });
+    return {
+      cutCount: d.state.facadeRows[0].params.cutPlanes.length,
+      countLabel: globalThis.document.querySelector('.facade-cut-btn .facade-color-name')?.textContent || '',
+      clearButton: Boolean(globalThis.document.querySelector('.facade-cut-clear')),
+      stage: d.state.facadeCutStage,
+      cutMode: d.state.facadeCutMode,
+    };
+  });
+  expect(afterCuts.cutCount).toBe(2);
+  expect(afterCuts.countLabel).toBe('× 2');
+  expect(afterCuts.clearButton).toBe(true);
+  expect(afterCuts.stage).toBe('plane');
+  expect(afterCuts.cutMode).toBe(true);
+
+  const cleared = await page.evaluate(() => {
+    globalThis.document.querySelector('.facade-cut-clear')?.click();
+    return {
+      cuts: globalThis.__holzDebug.state.facadeRows[0].params.cutPlanes,
+      clearButton: Boolean(globalThis.document.querySelector('.facade-cut-clear')),
+    };
+  });
+  expect(cleared.cuts).toBeUndefined();
+  expect(cleared.clearButton).toBe(false);
+
+  await page.evaluate(() => globalThis.__holzDebug.startFacadeWallCut(0));
+  await page.keyboard.press('Escape');
+  const restored = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      cutMode: d.state.facadeCutMode,
+      facadeMode: d.state.facadeMode,
+      panelOpen: globalThis.document.querySelector('#facadeElementsPanel').classList.contains('open'),
+      handlesVisible: d.facadeWallHandleGroup.visible,
+      handleRow: d.state.facadeWallHandleRow,
+    };
+  });
+  expect(restored.cutMode).toBe(false);
+  expect(restored.facadeMode).toBe(true);
+  expect(restored.panelOpen).toBe(true);
+  expect(restored.handlesVisible).toBe(true);
+  expect(restored.handleRow).toBe(0);
+});
+
+test('manual wall cut preview shows the plane and the sheet line', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.startFacadeWallCut(0);
+
+    const shown = d.showFacadeWallCutPreview(
+      new d.THREE.Vector3(0, 3, 0),
+      new d.THREE.Vector3(0, 1, 0),
+    );
+    const preview = d.scene.getObjectByName('Facade cut preview');
+    const line = preview?.getObjectByName('Facade cut preview line');
+    const plane = preview?.getObjectByName('Facade cut preview plane');
+    const visible = preview?.visible;
+    const lineCount = line?.geometry?.attributes?.position?.count || 0;
+    const planeScale = plane?.scale?.x || 0;
+    d.clearFacadeWallCutPreview();
+    const hidden = preview?.visible === false;
+
+    return { shown, visible, lineCount, planeScale, hidden };
+  });
+
+  expect(result.shown).toBe(true);
+  expect(result.visible).toBe(true);
+  expect(result.lineCount).toBeGreaterThan(0);
+  expect(result.planeScale).toBeGreaterThan(1);
+  expect(result.hidden).toBe(true);
+});
+
+test('manual wall cut planes survive snapshot restore', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(0, 1, 0),
+      point: new d.THREE.Vector3(0, 2, 0),
+    });
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(1, 0, 0),
+      point: new d.THREE.Vector3(3, 0, 0),
+    });
+
+    const planeCount = () => d.state.facadeRows[0].group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+    const beforePlanes = planeCount();
+    const snapshot = d.createFacadeSnapshot();
+    const savedCuts = snapshot.rows[0].cutPlanes?.length || 0;
+    d.clearFacadeRows();
+    const restored = await d.restoreFacadeProject(snapshot);
+    const restoredRow = d.state.facadeRows[0];
+    const restoredCuts = restoredRow?.params?.cutPlanes?.length || 0;
+    const restoredPlanes = planeCount();
+
+    return {
+      savedCuts,
+      restoredCuts,
+      restoredRows: restored.rows,
+      beforePlanes,
+      restoredPlanes,
+    };
+  });
+
+  expect(result.savedCuts).toBe(2);
+  expect(result.restoredCuts).toBe(2);
+  expect(result.restoredRows).toBe(1);
+  expect(result.restoredPlanes).toEqual(result.beforePlanes);
 });
 
 test('facade card color applies only to future rows of that element', async ({ page }) => {
