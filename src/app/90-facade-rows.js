@@ -1774,6 +1774,7 @@ function updateFacadeModePanel() {
   const buttons = [
     ['move', dom.btnFacadeModeMove, 'facadeModeMove', 'facadeModeMoveTitle'],
     ['resize', dom.btnFacadeModeResize, 'facadeModeResize', 'facadeModeResizeTitle'],
+    ['rotate', dom.btnFacadeModeRotate, 'facadeModeRotate', 'facadeModeRotateTitle'],
     ['cut', dom.btnFacadeModeCut, 'facadeModeCut', 'facadeModeCutTitle'],
   ];
   for (const [mode, button, label, title] of buttons) {
@@ -2017,6 +2018,83 @@ function createFacadeCoordinateField(label, value, step, unit, onCommit) {
   return { field, input };
 }
 
+function formatFacadeRotationAngle(value) {
+  const rounded = Math.round(value * 100) / 100;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function createFacadeRotationSettings(row, rowIndex, applyEuler = null) {
+  const commitRotation = (euler) => {
+    if (typeof applyEuler === 'function') applyEuler(euler);
+    else setFacadeRowRotationEuler(rowIndex, euler);
+  };
+  const wrapper = document.createElement('div');
+  wrapper.className = 'facade-rotation-settings';
+  const heading = document.createElement('span');
+  heading.className = 'facade-coord-heading';
+  heading.textContent = t('facadeRotationTitle');
+  wrapper.append(heading);
+
+  const fields = document.createElement('div');
+  fields.className = 'facade-rotation-fields';
+  const euler = facadeRotationEulerDegrees(row);
+  const makeField = (axis, label) => {
+    const field = document.createElement('label');
+    field.className = 'facade-rotation-field';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '1';
+    input.value = formatFacadeRotationAngle(euler[axis]);
+    input.setAttribute('aria-label', `${t('facadeRotationTitle')} ${label}`);
+    const unit = document.createElement('span');
+    unit.className = 'facade-coord-unit';
+    unit.textContent = '°';
+    field.append(name, input, unit);
+    return { field, input };
+  };
+  const xField = makeField('x', 'X');
+  const yField = makeField('y', 'Y');
+  const zField = makeField('z', 'Z');
+  const applyRotation = () => {
+    const x = Number(xField.input.value);
+    const y = Number(yField.input.value);
+    const z = Number(zField.input.value);
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    commitRotation({ x, y, z });
+  };
+  for (const field of [xField, yField, zField]) {
+    field.input.addEventListener('change', applyRotation);
+    field.input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      applyRotation();
+      field.input.blur();
+    });
+  }
+  fields.append(xField.field, yField.field, zField.field);
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'facade-rotation-reset';
+  reset.textContent = t('facadeRotationReset');
+  reset.addEventListener('click', (event) => {
+    event.stopPropagation();
+    commitRotation({ x: 0, y: 0, z: 0 });
+  });
+
+  const hint = document.createElement('span');
+  hint.className = 'facade-rotation-hint';
+  hint.textContent = t('facadeRotationHint');
+  wrapper.append(fields, reset, hint);
+  return wrapper;
+}
+
 function createFacadeCoordinateSettings(row, rowIndex) {
   const details = document.createElement('details');
   details.className = 'facade-coords';
@@ -2028,7 +2106,7 @@ function createFacadeCoordinateSettings(row, rowIndex) {
   summary.textContent = t('facadeCoordsTitle');
   details.append(summary);
 
-  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const origin = facadeRowFrame(row).origin;
   const local = facadeRowLocalPosition(row) || new THREE.Vector3();
   const worldRow = document.createElement('div');
   worldRow.className = 'facade-coord-row';
@@ -2102,6 +2180,9 @@ function createFacadeCoordinateSettings(row, rowIndex) {
   sizeRow.append(lengthField.field, widthField.field);
 
   details.append(worldRow, localRow, sizeRow);
+  if (state.facadeEditMode === 'rotate' && state.facadeEditRow === rowIndex) {
+    details.append(createFacadeRotationSettings(row, rowIndex));
+  }
   return details;
 }
 
@@ -2714,7 +2795,19 @@ function renderFacadeDetailGroups(host, entries) {
       list.append(sheetRow);
     }
 
-    group.append(head, list);
+    if (state.facadeEditMode === 'rotate') {
+      const rotationSettings = document.createElement('div');
+      rotationSettings.className = 'facade-group-settings facade-detail-rotation';
+      rotationSettings.addEventListener('click', (event) => event.stopPropagation());
+      rotationSettings.append(createFacadeRotationSettings(
+        groupEntries[0].row,
+        groupEntries[0].rowIndex,
+        (euler) => setFacadeDetailGroupRotation(groupEntries, euler),
+      ));
+      group.append(head, rotationSettings, list);
+    } else {
+      group.append(head, list);
+    }
     host.append(group);
   }
 }
@@ -2764,6 +2857,16 @@ function rerenderFacadePanel() {
   requestAnimationFrame(() => { dom.facadeGroups.scrollTop = scroll; });
 }
 
+function invalidateFacadeRotationHandles() {
+  if (!Number.isInteger(state.facadeRotationRow)) return;
+  const row = state.facadeRows[state.facadeRotationRow];
+  if (row?.group) {
+    delete row.group.userData.facadeRowPivot;
+    delete row.group.userData.facadeRowBaseSize;
+  }
+  updateFacadeRotationHandles(state.facadeRotationRow);
+}
+
 function setFacadeSheetHidden(row, sheet, hidden) {
   if (!row?.params || !sheet) return;
   const hiddenSheets = new Set(Array.isArray(row.params.hiddenSheets)
@@ -2777,6 +2880,7 @@ function setFacadeSheetHidden(row, sheet, hidden) {
   };
   if (hidden && state.facadeSelected === sheet) clearFacadeSelection();
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -2786,6 +2890,7 @@ function setFacadeRowHidden(rowIndex, hidden) {
   row.params = { ...row.params, hidden: Boolean(hidden) };
   if (hidden && state.facadeSelected?.row === row) clearFacadeSelection();
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -2801,6 +2906,7 @@ function setFacadeTypeHidden(typeKey, hidden) {
     clearFacadeSelection();
   }
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -2812,74 +2918,23 @@ function facadeSheetLengthLocalAxis(params) {
 
 function facadeSheetVisibleLength(mesh, localAxis, fallback) {
   const planes = mesh?.material?.clippingPlanes;
-  const position = mesh?.geometry?.attributes?.position;
-  if (!Array.isArray(planes) || !planes.length || !position) return fallback;
+  if (!Array.isArray(planes) || !planes.length) return fallback;
 
-  mesh.updateWorldMatrix(true, false);
-  const matrix = mesh.matrixWorld;
-  const axis = localAxis.clone().transformDirection(matrix).normalize();
-  const index = mesh.geometry.index;
-  const vertexCount = position.count;
-  const points = new Array(vertexCount);
-  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
-    points[vertex] = new THREE.Vector3(
-      position.getX(vertex),
-      position.getY(vertex),
-      position.getZ(vertex),
-    ).applyMatrix4(matrix);
-  }
-
-  const triangleCount = index
-    ? Math.floor(index.count / 3)
-    : Math.floor(vertexCount / 3);
+  const points = facadeClippedMeshPoints(mesh);
+  if (!points.length) return 0;
+  const axis = localAxis.clone().transformDirection(mesh.matrixWorld).normalize();
   let min = Infinity;
   let max = -Infinity;
-  const consider = (point) => {
+  for (const point of points) {
     const value = point.dot(axis);
     if (value < min) min = value;
     if (value > max) max = value;
-  };
-
-  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
-    const offset = triangle * 3;
-    let polygon = index
-      ? [
-        points[index.getX(offset)],
-        points[index.getX(offset + 1)],
-        points[index.getX(offset + 2)],
-      ]
-      : [points[offset], points[offset + 1], points[offset + 2]];
-    for (const plane of planes) {
-      if (!polygon.length) break;
-      const clipped = [];
-      for (let vertex = 0; vertex < polygon.length; vertex += 1) {
-        const current = polygon[vertex];
-        const previous = polygon[(vertex + polygon.length - 1) % polygon.length];
-        const currentDistance = plane.distanceToPoint(current);
-        const previousDistance = plane.distanceToPoint(previous);
-        const currentInside = currentDistance >= -1e-6;
-        const previousInside = previousDistance >= -1e-6;
-        if (currentInside) {
-          if (!previousInside) {
-            const t = previousDistance / (previousDistance - currentDistance);
-            clipped.push(previous.clone().lerp(current, t));
-          }
-          clipped.push(current);
-        } else if (previousInside) {
-          const t = previousDistance / (previousDistance - currentDistance);
-          clipped.push(previous.clone().lerp(current, t));
-        }
-      }
-      polygon = clipped;
-    }
-    for (const point of polygon) consider(point);
   }
-
   if (!Number.isFinite(min) || !Number.isFinite(max)) return 0;
   return Math.max(0, max - min);
 }
 
-function refreshFacadeSheets(openPanel = false) {
+function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
   state.facadeSheets = [];
 
   state.facadeRows.forEach((row, rowIndex) => {
@@ -2906,7 +2961,18 @@ function refreshFacadeSheets(openPanel = false) {
     }
   });
 
-  if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+  if (preserveSelection) {
+    const sheet = state.facadeSheets.find((item) => (
+      item.rowIndex === preserveSelection.rowIndex && item.index === preserveSelection.index
+    ));
+    if (sheet) {
+      state.facadeSelected = sheet;
+      buildFacadeSheetOutline(sheet);
+    } else {
+      state.facadeSelected = null;
+      clearFacadeSheetOutline();
+    }
+  } else if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
     state.facadeSelected = null;
     clearFacadeSheetOutline();
   }

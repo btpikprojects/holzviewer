@@ -102,6 +102,11 @@ function normalizeRow(value, index) {
     offset: normalizeOffset(value.offset, value.kind === 'blende'),
   };
 
+  const rotation = normalizeRotation(value.rotation, `row ${index}`);
+  if (rotation) row.rotation = rotation;
+  const rotationPivot = normalizeRotationPivot(value.rotationPivot, `row ${index}`);
+  if (rotationPivot) row.rotationPivot = rotationPivot;
+
   const skip = normalizeSkip(value.skip, `row ${index} skip`);
   if (skip.length) row.skip = skip;
 
@@ -201,6 +206,31 @@ function normalizeRow(value, index) {
   const cutPlanes = normalizeCutPlanes(value, `row ${index}`);
   if (cutPlanes.length) row.cutPlanes = cutPlanes;
   return row;
+}
+
+function normalizeRotation(value, label) {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length !== 4) {
+    throw invalid(`Facade ${label} rotation must have four components.`);
+  }
+  const quaternion = value.map((entry, component) => (
+    normalizeFinite(entry, `${label} rotation[${component}]`)
+  ));
+  const length = Math.hypot(...quaternion);
+  if (!(length > 1e-8)) {
+    throw invalid(`Facade ${label} rotation must have a length.`);
+  }
+  return quaternion.map((entry) => entry / length);
+}
+
+function normalizeRotationPivot(value, label) {
+  if (value == null) return null;
+  if (!Array.isArray(value) || value.length !== 3) {
+    throw invalid(`Facade ${label} rotationPivot must have three coordinates.`);
+  }
+  return value.map((entry, component) => (
+    normalizeFinite(entry, `${label} rotationPivot[${component}]`)
+  ));
 }
 
 function normalizeCutPlanes(value, label) {

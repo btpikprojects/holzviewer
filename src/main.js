@@ -169,6 +169,11 @@ facadeElevationHandleGroup.name = 'Facade elevation handles';
 facadeElevationHandleGroup.visible = false;
 scene.add(facadeElevationHandleGroup);
 
+const facadeRotationHandleGroup = new THREE.Group();
+facadeRotationHandleGroup.name = 'Facade rotation handles';
+facadeRotationHandleGroup.visible = false;
+scene.add(facadeRotationHandleGroup);
+
 const hoverHighlightGroup = new THREE.Group();
 hoverHighlightGroup.name = 'Hover highlight';
 scene.add(hoverHighlightGroup);
@@ -6753,6 +6758,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
+  if (startFacadeRotationDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -6768,12 +6777,13 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 
 window.addEventListener('pointermove', (event) => {
   if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
-    && !state.facadeRoofDrag && !state.facadeElevationDrag) {
+    && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
     updateFacadeWallHover(event.clientX, event.clientY);
     updateFacadeRoofHover(event.clientX, event.clientY);
     updateFacadeElevationHover(event.clientX, event.clientY);
+    updateFacadeRotationHover(event.clientX, event.clientY);
   }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
@@ -6789,6 +6799,10 @@ window.addEventListener('pointermove', (event) => {
   }
   if (state.facadeElevationDrag) {
     updateFacadeElevationDrag(event.clientX, event.clientY);
+    return;
+  }
+  if (state.facadeRotationDrag) {
+    updateFacadeRotationDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBlendeDrag) {
@@ -6851,6 +6865,12 @@ window.addEventListener('pointerup', (event) => {
     canvasPress = null;
     return;
   }
+  if (state.facadeRotationDrag) {
+    updateFacadeRotationDrag(event.clientX, event.clientY, true);
+    finishFacadeRotationDrag();
+    canvasPress = null;
+    return;
+  }
   if (state.facadeBlendeDrag) {
     updateFacadeBlendeDrag(event.clientX, event.clientY, true);
     finishFacadeBlendeDrag();
@@ -6907,6 +6927,7 @@ window.addEventListener('pointercancel', (event) => {
   if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeRoofDrag) cancelFacadeRoofDrag();
   if (state.facadeElevationDrag) cancelFacadeElevationDrag();
+  if (state.facadeRotationDrag) cancelFacadeRotationDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
@@ -6918,6 +6939,7 @@ window.addEventListener('pointercancel', (event) => {
 dom.canvas.addEventListener('pointerleave', () => {
   if (!state.facadeBlendeDrag) state.facadeBlendeHoverSide = null;
   if (!state.facadeBaseDrag) state.facadeBaseHoverSide = null;
+  if (!state.facadeRotationDrag) state.facadeRotationHoverAxis = null;
 });
 
 window.addEventListener('blur', () => {
@@ -6927,8 +6949,10 @@ window.addEventListener('blur', () => {
   canvasPress = null;
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
+  if (state.facadeRotationDrag) cancelFacadeRotationDrag();
   state.facadeBlendeHoverSide = null;
   state.facadeBaseHoverSide = null;
+  state.facadeRotationHoverAxis = null;
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
     state.customOrbit.pendingPitch = 0;
@@ -7037,6 +7061,12 @@ window.addEventListener('keydown', (event) => {
   if (state.facadeElevationDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeElevationDrag();
+    return;
+  }
+
+  if (state.facadeRotationDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeRotationDrag();
     return;
   }
 
@@ -9003,6 +9033,7 @@ function updateFacadeModePanel() {
   const buttons = [
     ['move', dom.btnFacadeModeMove, 'facadeModeMove', 'facadeModeMoveTitle'],
     ['resize', dom.btnFacadeModeResize, 'facadeModeResize', 'facadeModeResizeTitle'],
+    ['rotate', dom.btnFacadeModeRotate, 'facadeModeRotate', 'facadeModeRotateTitle'],
     ['cut', dom.btnFacadeModeCut, 'facadeModeCut', 'facadeModeCutTitle'],
   ];
   for (const [mode, button, label, title] of buttons) {
@@ -9246,6 +9277,83 @@ function createFacadeCoordinateField(label, value, step, unit, onCommit) {
   return { field, input };
 }
 
+function formatFacadeRotationAngle(value) {
+  const rounded = Math.round(value * 100) / 100;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function createFacadeRotationSettings(row, rowIndex, applyEuler = null) {
+  const commitRotation = (euler) => {
+    if (typeof applyEuler === 'function') applyEuler(euler);
+    else setFacadeRowRotationEuler(rowIndex, euler);
+  };
+  const wrapper = document.createElement('div');
+  wrapper.className = 'facade-rotation-settings';
+  const heading = document.createElement('span');
+  heading.className = 'facade-coord-heading';
+  heading.textContent = t('facadeRotationTitle');
+  wrapper.append(heading);
+
+  const fields = document.createElement('div');
+  fields.className = 'facade-rotation-fields';
+  const euler = facadeRotationEulerDegrees(row);
+  const makeField = (axis, label) => {
+    const field = document.createElement('label');
+    field.className = 'facade-rotation-field';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '1';
+    input.value = formatFacadeRotationAngle(euler[axis]);
+    input.setAttribute('aria-label', `${t('facadeRotationTitle')} ${label}`);
+    const unit = document.createElement('span');
+    unit.className = 'facade-coord-unit';
+    unit.textContent = '°';
+    field.append(name, input, unit);
+    return { field, input };
+  };
+  const xField = makeField('x', 'X');
+  const yField = makeField('y', 'Y');
+  const zField = makeField('z', 'Z');
+  const applyRotation = () => {
+    const x = Number(xField.input.value);
+    const y = Number(yField.input.value);
+    const z = Number(zField.input.value);
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    commitRotation({ x, y, z });
+  };
+  for (const field of [xField, yField, zField]) {
+    field.input.addEventListener('change', applyRotation);
+    field.input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      applyRotation();
+      field.input.blur();
+    });
+  }
+  fields.append(xField.field, yField.field, zField.field);
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'facade-rotation-reset';
+  reset.textContent = t('facadeRotationReset');
+  reset.addEventListener('click', (event) => {
+    event.stopPropagation();
+    commitRotation({ x: 0, y: 0, z: 0 });
+  });
+
+  const hint = document.createElement('span');
+  hint.className = 'facade-rotation-hint';
+  hint.textContent = t('facadeRotationHint');
+  wrapper.append(fields, reset, hint);
+  return wrapper;
+}
+
 function createFacadeCoordinateSettings(row, rowIndex) {
   const details = document.createElement('details');
   details.className = 'facade-coords';
@@ -9257,7 +9365,7 @@ function createFacadeCoordinateSettings(row, rowIndex) {
   summary.textContent = t('facadeCoordsTitle');
   details.append(summary);
 
-  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const origin = facadeRowFrame(row).origin;
   const local = facadeRowLocalPosition(row) || new THREE.Vector3();
   const worldRow = document.createElement('div');
   worldRow.className = 'facade-coord-row';
@@ -9331,6 +9439,9 @@ function createFacadeCoordinateSettings(row, rowIndex) {
   sizeRow.append(lengthField.field, widthField.field);
 
   details.append(worldRow, localRow, sizeRow);
+  if (state.facadeEditMode === 'rotate' && state.facadeEditRow === rowIndex) {
+    details.append(createFacadeRotationSettings(row, rowIndex));
+  }
   return details;
 }
 
@@ -9943,7 +10054,19 @@ function renderFacadeDetailGroups(host, entries) {
       list.append(sheetRow);
     }
 
-    group.append(head, list);
+    if (state.facadeEditMode === 'rotate') {
+      const rotationSettings = document.createElement('div');
+      rotationSettings.className = 'facade-group-settings facade-detail-rotation';
+      rotationSettings.addEventListener('click', (event) => event.stopPropagation());
+      rotationSettings.append(createFacadeRotationSettings(
+        groupEntries[0].row,
+        groupEntries[0].rowIndex,
+        (euler) => setFacadeDetailGroupRotation(groupEntries, euler),
+      ));
+      group.append(head, rotationSettings, list);
+    } else {
+      group.append(head, list);
+    }
     host.append(group);
   }
 }
@@ -9993,6 +10116,16 @@ function rerenderFacadePanel() {
   requestAnimationFrame(() => { dom.facadeGroups.scrollTop = scroll; });
 }
 
+function invalidateFacadeRotationHandles() {
+  if (!Number.isInteger(state.facadeRotationRow)) return;
+  const row = state.facadeRows[state.facadeRotationRow];
+  if (row?.group) {
+    delete row.group.userData.facadeRowPivot;
+    delete row.group.userData.facadeRowBaseSize;
+  }
+  updateFacadeRotationHandles(state.facadeRotationRow);
+}
+
 function setFacadeSheetHidden(row, sheet, hidden) {
   if (!row?.params || !sheet) return;
   const hiddenSheets = new Set(Array.isArray(row.params.hiddenSheets)
@@ -10006,6 +10139,7 @@ function setFacadeSheetHidden(row, sheet, hidden) {
   };
   if (hidden && state.facadeSelected === sheet) clearFacadeSelection();
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -10015,6 +10149,7 @@ function setFacadeRowHidden(rowIndex, hidden) {
   row.params = { ...row.params, hidden: Boolean(hidden) };
   if (hidden && state.facadeSelected?.row === row) clearFacadeSelection();
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -10030,6 +10165,7 @@ function setFacadeTypeHidden(typeKey, hidden) {
     clearFacadeSelection();
   }
   applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
   rerenderFacadePanel();
 }
 
@@ -10041,74 +10177,23 @@ function facadeSheetLengthLocalAxis(params) {
 
 function facadeSheetVisibleLength(mesh, localAxis, fallback) {
   const planes = mesh?.material?.clippingPlanes;
-  const position = mesh?.geometry?.attributes?.position;
-  if (!Array.isArray(planes) || !planes.length || !position) return fallback;
+  if (!Array.isArray(planes) || !planes.length) return fallback;
 
-  mesh.updateWorldMatrix(true, false);
-  const matrix = mesh.matrixWorld;
-  const axis = localAxis.clone().transformDirection(matrix).normalize();
-  const index = mesh.geometry.index;
-  const vertexCount = position.count;
-  const points = new Array(vertexCount);
-  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
-    points[vertex] = new THREE.Vector3(
-      position.getX(vertex),
-      position.getY(vertex),
-      position.getZ(vertex),
-    ).applyMatrix4(matrix);
-  }
-
-  const triangleCount = index
-    ? Math.floor(index.count / 3)
-    : Math.floor(vertexCount / 3);
+  const points = facadeClippedMeshPoints(mesh);
+  if (!points.length) return 0;
+  const axis = localAxis.clone().transformDirection(mesh.matrixWorld).normalize();
   let min = Infinity;
   let max = -Infinity;
-  const consider = (point) => {
+  for (const point of points) {
     const value = point.dot(axis);
     if (value < min) min = value;
     if (value > max) max = value;
-  };
-
-  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
-    const offset = triangle * 3;
-    let polygon = index
-      ? [
-        points[index.getX(offset)],
-        points[index.getX(offset + 1)],
-        points[index.getX(offset + 2)],
-      ]
-      : [points[offset], points[offset + 1], points[offset + 2]];
-    for (const plane of planes) {
-      if (!polygon.length) break;
-      const clipped = [];
-      for (let vertex = 0; vertex < polygon.length; vertex += 1) {
-        const current = polygon[vertex];
-        const previous = polygon[(vertex + polygon.length - 1) % polygon.length];
-        const currentDistance = plane.distanceToPoint(current);
-        const previousDistance = plane.distanceToPoint(previous);
-        const currentInside = currentDistance >= -1e-6;
-        const previousInside = previousDistance >= -1e-6;
-        if (currentInside) {
-          if (!previousInside) {
-            const t = previousDistance / (previousDistance - currentDistance);
-            clipped.push(previous.clone().lerp(current, t));
-          }
-          clipped.push(current);
-        } else if (previousInside) {
-          const t = previousDistance / (previousDistance - currentDistance);
-          clipped.push(previous.clone().lerp(current, t));
-        }
-      }
-      polygon = clipped;
-    }
-    for (const point of polygon) consider(point);
   }
-
   if (!Number.isFinite(min) || !Number.isFinite(max)) return 0;
   return Math.max(0, max - min);
 }
 
-function refreshFacadeSheets(openPanel = false) {
+function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
   state.facadeSheets = [];
 
   state.facadeRows.forEach((row, rowIndex) => {
@@ -10135,7 +10220,18 @@ function refreshFacadeSheets(openPanel = false) {
     }
   });
 
-  if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+  if (preserveSelection) {
+    const sheet = state.facadeSheets.find((item) => (
+      item.rowIndex === preserveSelection.rowIndex && item.index === preserveSelection.index
+    ));
+    if (sheet) {
+      state.facadeSelected = sheet;
+      buildFacadeSheetOutline(sheet);
+    } else {
+      state.facadeSelected = null;
+      clearFacadeSheetOutline();
+    }
+  } else if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
     state.facadeSelected = null;
     clearFacadeSheetOutline();
   }
@@ -10552,6 +10648,7 @@ function clearFacadeSelection() {
   hideFacadeWallHandles();
   hideFacadeRoofHandles();
   hideFacadeElevationHandles();
+  hideFacadeRotationHandles();
   state.facadeEditRow = null;
   updateFacadeModePanel();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
@@ -10635,6 +10732,7 @@ function clearFacadeRows() {
   clearFacadeSheetOutline();
   updateFacadeBaseHandle();
   hideFacadeBlendeHandles();
+  hideFacadeRotationHandles();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
 }
@@ -11514,6 +11612,8 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   handles.end.position.y = last.bottomY + 0.07;
   handles.end.quaternion.setFromUnitVectors(up, axisX);
 
+  applyFacadeRowRotationToObject(row, handles.start);
+  applyFacadeRowRotationToObject(row, handles.end);
   handles.start.userData.facadeBaseHandle = { rowIndex: index, side: 'start' };
   handles.end.userData.facadeBaseHandle = { rowIndex: index, side: 'end' };
   if (state.facadeBaseHandleRow !== index) state.facadeBaseHoverSide = null;
@@ -11658,6 +11758,7 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   handles.bottom.quaternion.setFromUnitVectors(up, up.clone().negate());
 
   for (const side of ['start', 'end', 'normal', 'top', 'bottom']) {
+    applyFacadeRowRotationToObject(row, handles[side]);
     handles[side].userData.facadeWallHandle = { rowIndex: index, side };
   }
   if (state.facadeWallHandleRow !== index) state.facadeWallHoverSide = null;
@@ -11824,6 +11925,7 @@ function updateFacadeRoofHandle(rowIndex = state.facadeRoofHandleRow) {
   handles.normal.quaternion.setFromUnitVectors(up, frame.axisZ.clone());
 
   for (const side of ['start', 'end', 'eave', 'ridge', 'normal']) {
+    applyFacadeRowRotationToObject(state.facadeRows[index], handles[side]);
     handles[side].userData.facadeRoofHandle = { rowIndex: index, side };
   }
   if (state.facadeRoofHandleRow !== index) state.facadeRoofHoverSide = null;
@@ -11918,7 +12020,7 @@ function updateFacadeElevationHandle(rowIndex = state.facadeElevationRow) {
     state.facadeElevationHoverSide = null;
     return false;
   }
-  const box = new THREE.Box3().setFromObject(row.group);
+  const box = facadeRowVisibleBox(row);
   if (box.isEmpty()) {
     facadeElevationHandleGroup.visible = false;
     return false;
@@ -11993,7 +12095,8 @@ function updateFacadeElevationHandleAnimation(delta, time) {
 function updateFacadeEditHandles() {
   if (!Number.isInteger(state.facadeEditRow) || !state.facadeRows[state.facadeEditRow]) {
     hideFacadeElevationHandles();
-    if (state.facadeEditMode === 'move' || state.facadeCutMode) {
+    hideFacadeRotationHandles();
+    if (state.facadeEditMode === 'move' || state.facadeEditMode === 'rotate' || state.facadeCutMode) {
       hideFacadeBaseHandles();
       hideFacadeBlendeHandles();
       hideFacadeWallHandles();
@@ -12013,16 +12116,26 @@ function updateFacadeEditHandles() {
     facadeWallHandleGroup.visible = false;
     facadeRoofHandleGroup.visible = false;
     hideFacadeElevationHandles();
+    hideFacadeRotationHandles();
     updateFacadeModePanel();
     return;
   }
-  if (state.facadeEditMode === 'move') {
+  if (state.facadeEditMode === 'rotate') {
+    facadeBaseHandleGroup.visible = false;
+    facadeBlendeHandleGroup.visible = false;
+    facadeWallHandleGroup.visible = false;
+    facadeRoofHandleGroup.visible = false;
+    hideFacadeElevationHandles();
+    updateFacadeRotationHandles(state.facadeEditRow);
+  } else if (state.facadeEditMode === 'move') {
+    hideFacadeRotationHandles();
     facadeBaseHandleGroup.visible = false;
     facadeBlendeHandleGroup.visible = false;
     facadeWallHandleGroup.visible = false;
     facadeRoofHandleGroup.visible = false;
     updateFacadeElevationHandle(state.facadeEditRow);
   } else {
+    hideFacadeRotationHandles();
     hideFacadeElevationHandles();
     updateFacadeBaseHandle();
     updateFacadeBlendeHandle();
@@ -12033,7 +12146,7 @@ function updateFacadeEditHandles() {
 }
 
 function setFacadeEditMode(mode) {
-  if (!['move', 'resize', 'cut'].includes(mode)) return;
+  if (!['move', 'resize', 'rotate', 'cut'].includes(mode)) return;
   if (mode === 'cut') {
     const row = state.facadeRows[state.facadeEditRow];
     if (!row) return;
@@ -12042,6 +12155,7 @@ function setFacadeEditMode(mode) {
   }
   state.facadeEditMode = mode;
   updateFacadeEditHandles();
+  rerenderFacadePanel();
 }
 
 function startFacadeElevationDrag(clientX, clientY) {
@@ -12050,7 +12164,7 @@ function startFacadeElevationDrag(clientX, clientY) {
   const rowIndex = state.facadeElevationRow;
   const row = state.facadeRows[rowIndex];
   if (!row) return false;
-  const box = new THREE.Box3().setFromObject(row.group);
+  const box = facadeRowVisibleBox(row);
   if (box.isEmpty()) return false;
   const center = box.getCenter(new THREE.Vector3());
   const toCamera = camera.position.clone().sub(center);
@@ -12062,6 +12176,9 @@ function startFacadeElevationDrag(clientX, clientY) {
     ? (2 * camera.position.distanceTo(center)
       * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / rect.height
     : 0.01;
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(toCamera, center);
+  const startRay = facadePointerRay(clientX, clientY);
+  const startPoint = startRay?.intersectPlane(plane, new THREE.Vector3()) || null;
   state.facadeElevationDrag = {
     rowIndex,
     side: hit.side,
@@ -12069,6 +12186,7 @@ function startFacadeElevationDrag(clientX, clientY) {
     origin: new THREE.Vector3().fromArray(row.params.origin || []),
     center,
     planeNormal: toCamera,
+    startPoint,
     startClientY: clientY,
     worldPerPixel: Number.isFinite(worldPerPixel) ? worldPerPixel : 0.01,
     lastUpdate: 0,
@@ -12088,7 +12206,8 @@ function updateFacadeElevationDrag(clientX, clientY, force = false) {
   );
   const ray = facadePointerRay(clientX, clientY);
   const target = ray?.intersectPlane(plane, new THREE.Vector3());
-  let deltaY = target ? target.y - drag.origin.y : null;
+  const referenceY = Number.isFinite(drag.startPoint?.y) ? drag.startPoint.y : drag.origin.y;
+  let deltaY = target ? target.y - referenceY : null;
   if (deltaY === null || !Number.isFinite(deltaY)) {
     deltaY = (drag.startClientY - clientY) * drag.worldPerPixel;
   }
@@ -12141,16 +12260,7 @@ function facadeWallCount(length, width, effectiveWidth) {
 function replaceFacadeWallRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row || params?.manualWall !== true) return null;
-  const nextParams = cloneFacadeParams(params);
-  const group = buildFacadeRow(nextParams);
-  if (!group) return null;
-  disposeFacadeRowGroup(row.group);
-  state.facadeRows[rowIndex] = { group, params: nextParams };
-  refreshFacadeSheets(false);
-  if (!state.facadeCutMode && state.facadeWallHandleRow === rowIndex) {
-    updateFacadeWallHandle(rowIndex);
-  }
-  return group;
+  return replaceFacadeAnyRow(rowIndex, params);
 }
 
 function setFacadeWallGeometry(rowIndex, {
@@ -12213,16 +12323,7 @@ function setFacadeWallGeometry(rowIndex, {
 function replaceFacadeRoofRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row || params?.manualRoof !== true) return null;
-  const nextParams = cloneFacadeParams(params);
-  const group = buildFacadeRoof(nextParams);
-  if (!group) return null;
-  disposeFacadeRowGroup(row.group);
-  state.facadeRows[rowIndex] = { group, params: nextParams };
-  refreshFacadeSheets(false);
-  if (!state.facadeCutMode && state.facadeRoofHandleRow === rowIndex) {
-    updateFacadeRoofHandle(rowIndex);
-  }
-  return group;
+  return replaceFacadeAnyRow(rowIndex, params);
 }
 
 function setFacadeRoofGeometry(rowIndex, {
@@ -12297,6 +12398,8 @@ function updateFacadeRoofDrag(clientX, clientY, force = false) {
   if (!force && now - drag.lastUpdate < 40) return;
 
   const snap = pickFacadeBaseSnap(clientX, clientY);
+  const baseRay = facadeRowBaseRay(row, clientX, clientY);
+  const snapBase = snap ? facadeRowBasePoint(row, snap.point) : null;
   if (snap) {
     positionRulerCursor(snap.point);
     rulerCursor.material = snap.kind === 'vertex'
@@ -12308,11 +12411,11 @@ function updateFacadeRoofDrag(clientX, clientY, force = false) {
   }
 
   if (drag.side === 'normal') {
-    let offset = snap
-      ? (snap.point.x - drag.origin.x) * drag.axisZ.x
-        + (snap.point.y - drag.origin.y) * drag.axisZ.y
-        + (snap.point.z - drag.origin.z) * drag.axisZ.z
-      : facadeAxisPointerOffset(clientX, clientY, drag.origin, drag.axisZ);
+    let offset = snapBase
+      ? (snapBase.x - drag.origin.x) * drag.axisZ.x
+        + (snapBase.y - drag.origin.y) * drag.axisZ.y
+        + (snapBase.z - drag.origin.z) * drag.axisZ.z
+      : facadeAxisPointerOffset(clientX, clientY, drag.origin, drag.axisZ, baseRay);
     if (offset === null || !Number.isFinite(offset)) {
       offset = (drag.startClientY - clientY) * drag.worldPerPixel;
     }
@@ -12324,11 +12427,10 @@ function updateFacadeRoofDrag(clientX, clientY, force = false) {
     return;
   }
 
-  let target = snap?.point || null;
+  let target = snapBase || null;
   if (!target) {
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(drag.axisZ, drag.origin);
-    const ray = facadePointerRay(clientX, clientY);
-    target = ray?.intersectPlane(plane, new THREE.Vector3());
+    target = baseRay?.intersectPlane(plane, new THREE.Vector3());
   }
   if (!target) return;
   drag.lastUpdate = now;
@@ -12406,8 +12508,8 @@ function cancelFacadeRoofDrag(restore = true) {
   updateFacadeRoofHandle(drag.rowIndex);
 }
 
-function facadeAxisPointerOffset(clientX, clientY, point, axis) {
-  const ray = facadePointerRay(clientX, clientY);
+function facadeAxisPointerOffset(clientX, clientY, point, axis, rayOverride = null) {
+  const ray = rayOverride || facadePointerRay(clientX, clientY);
   if (!ray) return null;
   const direction = ray.direction.clone().normalize();
   const unitAxis = axis.clone().normalize();
@@ -12457,17 +12559,18 @@ function updateFacadeWallDrag(clientX, clientY, force = false) {
 
   const normalSide = drag.side === 'normal';
   const snap = pickFacadeBaseSnap(clientX, clientY);
+  const baseRay = facadeRowBaseRay(row, clientX, clientY);
+  const snapBase = snap ? facadeRowBasePoint(row, snap.point) : null;
   let target = null;
   if (snap) {
-    target = snap.point;
+    target = snapBase;
     positionRulerCursor(snap.point);
     rulerCursor.material = snap.kind === 'vertex'
       ? rulerVertexCursorMaterial
       : rulerEdgeCursorMaterial;
   } else if (!normalSide) {
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(drag.axisZ, drag.origin);
-    const ray = facadePointerRay(clientX, clientY);
-    target = ray?.intersectPlane(plane, new THREE.Vector3());
+    target = baseRay?.intersectPlane(plane, new THREE.Vector3());
     if (!target) return;
     rulerCursor.visible = false;
   }
@@ -12476,10 +12579,10 @@ function updateFacadeWallDrag(clientX, clientY, force = false) {
   if (!force && now - drag.lastUpdate < 40) return;
 
   if (normalSide) {
-    let offset = snap
-      ? (snap.point.x - drag.origin.x) * drag.axisZ.x
-        + (snap.point.z - drag.origin.z) * drag.axisZ.z
-      : facadeAxisPointerOffset(clientX, clientY, drag.origin, drag.axisZ);
+    let offset = snapBase
+      ? (snapBase.x - drag.origin.x) * drag.axisZ.x
+        + (snapBase.z - drag.origin.z) * drag.axisZ.z
+      : facadeAxisPointerOffset(clientX, clientY, drag.origin, drag.axisZ, baseRay);
     if (offset === null || !Number.isFinite(offset)) {
       offset = (drag.startClientY - clientY) * drag.worldPerPixel;
     }
@@ -12789,6 +12892,8 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   handles.bottom.position.copy(middle);
   handles.bottom.position.y = bottomY - gap;
 
+  applyFacadeRowRotationToObject(row, handles.top);
+  applyFacadeRowRotationToObject(row, handles.bottom);
   handles.top.userData.facadeBlendeHandle = { rowIndex: index, side: 'top' };
   handles.bottom.userData.facadeBlendeHandle = { rowIndex: index, side: 'bottom' };
   if (state.facadeBlendeHandleRow !== index) state.facadeBlendeHoverSide = null;
@@ -12843,14 +12948,7 @@ function pickFacadeBlendeHandle(clientX, clientY) {
 function replaceFacadeBlendeRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row || params?.kind !== 'blende') return null;
-  const nextParams = cloneFacadeParams(params);
-  const group = nextParams.cap ? buildFacadeCap(nextParams) : buildFacadeBlende(nextParams);
-  if (!group) return null;
-  disposeFacadeRowGroup(row.group);
-  state.facadeRows[rowIndex] = { group, params: nextParams };
-  refreshFacadeSheets(false);
-  if (state.facadeBlendeHandleRow === rowIndex) updateFacadeBlendeHandle(rowIndex);
-  return group;
+  return replaceFacadeAnyRow(rowIndex, params);
 }
 
 function setFacadeBlendeHeight(rowIndex, bottomY, rowHeight) {
@@ -12895,17 +12993,18 @@ function updateFacadeBlendeDrag(clientX, clientY, force = false) {
   if (!Number.isFinite(bottomY) || !Number.isFinite(rowHeight)) return;
 
   const snap = pickFacadeBlendeSnap(clientX, clientY);
+  const baseRay = facadeRowBaseRay(row, clientX, clientY);
+  const snapBase = snap ? facadeRowBasePoint(row, snap.point) : null;
   let targetY = null;
   if (snap) {
-    targetY = snap.point.y;
+    targetY = snapBase?.y ?? null;
     positionRulerCursor(snap.point);
     rulerCursor.material = snap.kind === 'vertex'
       ? rulerVertexCursorMaterial
       : rulerEdgeCursorMaterial;
   } else {
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, origin);
-    const ray = facadePointerRay(clientX, clientY);
-    const point = ray?.intersectPlane(plane, new THREE.Vector3());
+    const point = baseRay?.intersectPlane(plane, new THREE.Vector3());
     if (!point) return;
     targetY = point.y;
     rulerCursor.visible = false;
@@ -12992,14 +13091,7 @@ function nearestFacadeBaseStep(profile, t, tolerance) {
 function replaceFacadeBaseRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row || params?.kind !== 'base') return null;
-  const nextParams = cloneFacadeParams(params);
-  const group = buildFacadeBase(nextParams);
-  if (!group) return null;
-  disposeFacadeRowGroup(row.group);
-  state.facadeRows[rowIndex] = { group, params: nextParams };
-  refreshFacadeSheets(false);
-  updateFacadeBaseHandle(rowIndex);
-  return group;
+  return replaceFacadeAnyRow(rowIndex, params);
 }
 
 function setFacadeBaseLength(rowIndex, length, { profile = null, origin = null } = {}) {
@@ -13059,17 +13151,18 @@ function updateFacadeBaseDrag(clientX, clientY, force = false) {
   const axisZ = new THREE.Vector3().fromArray(drag.referenceAxisZ);
 
   const snap = pickFacadeBaseSnap(clientX, clientY);
+  const baseRay = facadeRowBaseRay(row, clientX, clientY);
   let rawT = null;
   if (snap) {
-    rawT = snap.point.clone().sub(referenceOrigin).dot(axisX);
+    const snapBase = facadeRowBasePoint(row, snap.point);
+    rawT = snapBase.clone().sub(referenceOrigin).dot(axisX);
     positionRulerCursor(snap.point);
     rulerCursor.material = snap.kind === 'vertex'
       ? rulerVertexCursorMaterial
       : rulerEdgeCursorMaterial;
   } else {
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
-    const ray = facadePointerRay(clientX, clientY);
-    const point = ray?.intersectPlane(plane, new THREE.Vector3());
+    const point = baseRay?.intersectPlane(plane, new THREE.Vector3());
     if (!point) return;
     rawT = point.clone().sub(referenceOrigin).dot(axisX);
     rulerCursor.visible = false;
@@ -13303,24 +13396,30 @@ function buildFacadeRoof(params) {
 }
 
 function buildFacadeAnyRow(params) {
-  return params.kind === 'roof'
+  const group = params.kind === 'roof'
     ? buildFacadeRoof(params)
     : params.kind === 'base'
       ? buildFacadeBase(params)
       : params.kind === 'blende'
         ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
         : buildFacadeRow(params);
+  if (!group) return null;
+  applyFacadeRowRotation(group, params);
+  return group;
 }
 
 function replaceFacadeAnyRow(rowIndex, params) {
   const row = state.facadeRows[rowIndex];
   if (!row) return null;
+  const selected = state.facadeSelected?.row === row
+    ? { rowIndex, index: state.facadeSelected.index }
+    : null;
   const nextParams = cloneFacadeParams(params);
   const group = buildFacadeAnyRow(nextParams);
   if (!group) return null;
   disposeFacadeRowGroup(row.group);
   state.facadeRows[rowIndex] = { group, params: nextParams };
-  refreshFacadeSheets(false);
+  refreshFacadeSheets(false, selected);
   updateFacadeEditHandles();
   return group;
 }
@@ -13342,14 +13441,36 @@ function shiftFacadeRowParams(params, delta) {
   if (Number.isFinite(Number(nextParams.curbBottomY))) {
     nextParams.curbBottomY = Number(nextParams.curbBottomY) + delta.y;
   }
+  if (Array.isArray(nextParams.rotationPivot) && nextParams.rotationPivot.length === 3) {
+    nextParams.rotationPivot = [
+      Number(nextParams.rotationPivot[0]) + delta.x,
+      Number(nextParams.rotationPivot[1]) + delta.y,
+      Number(nextParams.rotationPivot[2]) + delta.z,
+    ];
+  }
+  const shiftCutPlane = (plane) => {
+    if (!plane || !Array.isArray(plane.point) || plane.point.length !== 3) return plane;
+    return {
+      ...plane,
+      point: [
+        Number(plane.point[0]) + delta.x,
+        Number(plane.point[1]) + delta.y,
+        Number(plane.point[2]) + delta.z,
+      ],
+    };
+  };
+  if (Array.isArray(nextParams.cutPlanes)) {
+    nextParams.cutPlanes = nextParams.cutPlanes.map(shiftCutPlane);
+  }
+  if (nextParams.cutPlane) nextParams.cutPlane = shiftCutPlane(nextParams.cutPlane);
   return nextParams;
 }
 
 function setFacadeRowWorldPosition(rowIndex, worldPosition) {
   const row = state.facadeRows[rowIndex];
   if (!row || !worldPosition) return null;
-  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
-  const delta = worldPosition.clone().sub(origin);
+  const frame = facadeRowFrame(row);
+  const delta = worldPosition.clone().sub(frame.origin);
   return commitFacadeRowParams(rowIndex, shiftFacadeRowParams(row.params, delta));
 }
 
@@ -13360,30 +13481,15 @@ function facadeLocalReferencePoint() {
   return center;
 }
 
-function facadeRowAxes(params) {
-  const axisX = new THREE.Vector3().fromArray(params?.axisX || [1, 0, 0]);
-  const axisY = new THREE.Vector3().fromArray(params?.axisY || [0, 1, 0]);
-  const axisZ = new THREE.Vector3().fromArray(params?.axisZ || [0, 0, 1]);
-  if (axisX.lengthSq() < 1e-8) axisX.set(1, 0, 0);
-  if (axisY.lengthSq() < 1e-8) axisY.set(0, 1, 0);
-  if (axisZ.lengthSq() < 1e-8) axisZ.set(0, 0, 1);
-  return {
-    axisX: axisX.normalize(),
-    axisY: axisY.normalize(),
-    axisZ: axisZ.normalize(),
-  };
-}
-
 function facadeRowLocalPosition(row) {
   if (!row) return null;
-  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const frame = facadeRowFrame(row);
   const reference = facadeLocalReferencePoint();
-  const offset = origin.sub(reference);
-  const { axisX, axisY, axisZ } = facadeRowAxes(row.params);
+  const offset = frame.origin.clone().sub(reference);
   return new THREE.Vector3(
-    offset.dot(axisX),
-    offset.dot(axisY),
-    offset.dot(axisZ),
+    offset.dot(frame.axisX),
+    offset.dot(frame.axisY),
+    offset.dot(frame.axisZ),
   );
 }
 
@@ -13391,11 +13497,11 @@ function setFacadeRowLocalPosition(rowIndex, localPosition) {
   const row = state.facadeRows[rowIndex];
   if (!row || !localPosition) return null;
   const reference = facadeLocalReferencePoint();
-  const { axisX, axisY, axisZ } = facadeRowAxes(row.params);
+  const frame = facadeRowFrame(row);
   const world = reference.clone()
-    .addScaledVector(axisX, localPosition.x)
-    .addScaledVector(axisY, localPosition.y)
-    .addScaledVector(axisZ, localPosition.z);
+    .addScaledVector(frame.axisX, localPosition.x)
+    .addScaledVector(frame.axisY, localPosition.y)
+    .addScaledVector(frame.axisZ, localPosition.z);
   return setFacadeRowWorldPosition(rowIndex, world);
 }
 
@@ -14673,7 +14779,9 @@ function facadeWallCutPlanes(params) {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
       continue;
     }
-    planes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point));
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+    plane.userCut = true;
+    planes.push(plane);
   }
   return planes;
 }
@@ -19327,6 +19435,7 @@ function registerFacadeEvents() {
   for (const [button, mode] of [
     [dom.btnFacadeModeMove, 'move'],
     [dom.btnFacadeModeResize, 'resize'],
+    [dom.btnFacadeModeRotate, 'rotate'],
     [dom.btnFacadeModeCut, 'cut'],
   ]) {
     button?.addEventListener('click', (event) => {
@@ -19381,6 +19490,631 @@ function registerFacadeEvents() {
   }, true);
 }
 
+// ---- 92-facade-rotation.js ----
+/* ---------- facade row rotation ---------- */
+
+function facadeRowRotationQuaternion(rowOrParams) {
+  const params = rowOrParams?.params || rowOrParams || {};
+  const value = Array.isArray(params.rotation) ? params.rotation : null;
+  if (!value || value.length !== 4) return new THREE.Quaternion();
+  const quaternion = new THREE.Quaternion(
+    Number(value[0]),
+    Number(value[1]),
+    Number(value[2]),
+    Number(value[3]),
+  );
+  if (![quaternion.x, quaternion.y, quaternion.z, quaternion.w].every(Number.isFinite)) {
+    return new THREE.Quaternion();
+  }
+  if (quaternion.lengthSq() < 1e-12) return new THREE.Quaternion();
+  return quaternion.normalize();
+}
+
+function facadeClippedMeshPoints(mesh, { ignoreUserCut = false } = {}) {
+  const position = mesh?.geometry?.attributes?.position;
+  if (!position) return [];
+  let planes = Array.isArray(mesh.material?.clippingPlanes)
+    ? mesh.material.clippingPlanes
+    : [];
+  if (ignoreUserCut) planes = planes.filter((plane) => !plane.userCut);
+
+  mesh.updateWorldMatrix(true, false);
+  const matrix = mesh.matrixWorld;
+  const index = mesh.geometry.index;
+  const vertexCount = position.count;
+  const points = new Array(vertexCount);
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+    points[vertex] = new THREE.Vector3(
+      position.getX(vertex),
+      position.getY(vertex),
+      position.getZ(vertex),
+    ).applyMatrix4(matrix);
+  }
+
+  const triangleCount = index
+    ? Math.floor(index.count / 3)
+    : Math.floor(vertexCount / 3);
+  const result = [];
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const offset = triangle * 3;
+    let polygon = index
+      ? [
+        points[index.getX(offset)],
+        points[index.getX(offset + 1)],
+        points[index.getX(offset + 2)],
+      ]
+      : [points[offset], points[offset + 1], points[offset + 2]];
+
+    for (const plane of planes) {
+      if (!polygon.length) break;
+      const clipped = [];
+      for (let vertex = 0; vertex < polygon.length; vertex += 1) {
+        const current = polygon[vertex];
+        const previous = polygon[(vertex + polygon.length - 1) % polygon.length];
+        const currentDistance = plane.distanceToPoint(current);
+        const previousDistance = plane.distanceToPoint(previous);
+        const currentInside = currentDistance >= -1e-6;
+        const previousInside = previousDistance >= -1e-6;
+        if (currentInside) {
+          if (!previousInside) {
+            const t = previousDistance / (previousDistance - currentDistance);
+            clipped.push(previous.clone().lerp(current, t));
+          }
+          clipped.push(current);
+        } else if (previousInside) {
+          const t = previousDistance / (previousDistance - currentDistance);
+          clipped.push(previous.clone().lerp(current, t));
+        }
+      }
+      polygon = clipped;
+    }
+    for (const point of polygon) result.push(point);
+  }
+  return result;
+}
+
+function facadeRowVisibleBox(row) {
+  const box = new THREE.Box3();
+  const group = row?.group;
+  if (!group) return box;
+
+  const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
+    ? row.params.hiddenSheets
+    : []);
+  for (const child of group.children) {
+    const sheet = child.userData?.facadeSheet;
+    if (!sheet || child.userData.facadeProxy) continue;
+    if (hiddenSheets.has(sheet.index)) continue;
+    const points = facadeClippedMeshPoints(child, { ignoreUserCut: true });
+    for (const point of points) box.expandByPoint(point);
+  }
+  if (box.isEmpty()) box.setFromObject(group);
+  return box;
+}
+
+function facadeRowFrame(row) {
+  const params = row?.params || {};
+  const baseOrigin = new THREE.Vector3().fromArray(params.origin || []);
+  const axisX = new THREE.Vector3().fromArray(params.axisX || [1, 0, 0]);
+  const axisY = new THREE.Vector3().fromArray(params.axisY || [0, 1, 0]);
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ || [0, 0, 1]);
+  if (axisX.lengthSq() < 1e-8) axisX.set(1, 0, 0);
+  if (axisY.lengthSq() < 1e-8) axisY.set(0, 1, 0);
+  if (axisZ.lengthSq() < 1e-8) axisZ.set(0, 0, 1);
+  axisX.normalize();
+  axisY.normalize();
+  axisZ.normalize();
+
+  const quaternion = facadeRowRotationQuaternion(row);
+  const identity = new THREE.Quaternion();
+  const rotated = quaternion.angleTo(identity) > 1e-6;
+  const pivot = rotated
+    ? (facadeRowStoredPivot(row?.params)
+      || row?.group?.userData?.facadeRowPivot
+      || facadeRowVisibleBox(row).getCenter(new THREE.Vector3())).clone()
+    : baseOrigin.clone();
+
+  const origin = rotated
+    ? pivot.clone().add(baseOrigin.clone().sub(pivot).applyQuaternion(quaternion))
+    : baseOrigin.clone();
+  if (rotated) {
+    axisX.applyQuaternion(quaternion);
+    axisY.applyQuaternion(quaternion);
+    axisZ.applyQuaternion(quaternion);
+  }
+
+  return {
+    pivot,
+    quaternion,
+    origin,
+    axisX,
+    axisY,
+    axisZ,
+    centre: pivot,
+  };
+}
+
+function facadeRowTransformPoint(row, point) {
+  const frame = facadeRowFrame(row);
+  return frame.pivot.clone()
+    .add(point.clone().sub(frame.pivot).applyQuaternion(frame.quaternion));
+}
+
+function facadeRowTransformDirection(row, direction) {
+  return direction.clone().applyQuaternion(facadeRowFrame(row).quaternion);
+}
+
+function facadeRowBasePoint(row, point) {
+  const frame = facadeRowFrame(row);
+  return frame.pivot.clone().add(
+    point.clone().sub(frame.pivot).applyQuaternion(frame.quaternion.clone().invert()),
+  );
+}
+
+function facadeRowBaseRay(row, clientX, clientY) {
+  const ray = facadePointerRay(clientX, clientY);
+  if (!ray) return null;
+  const frame = facadeRowFrame(row);
+  const inverse = frame.quaternion.clone().invert();
+  return new THREE.Ray(
+    facadeRowBasePoint(row, ray.origin),
+    ray.direction.clone().applyQuaternion(inverse).normalize(),
+  );
+}
+
+function applyFacadeRowRotationToObject(row, object) {
+  if (!object) return object;
+  const frame = facadeRowFrame(row);
+  if (frame.quaternion.angleTo(new THREE.Quaternion()) < 1e-6) return object;
+  const position = object.position.clone();
+  object.position.copy(frame.pivot).add(
+    position.sub(frame.pivot).applyQuaternion(frame.quaternion),
+  );
+  object.quaternion.premultiply(frame.quaternion);
+  return object;
+}
+
+function facadeRotateCutPlaneData(plane, pivot, quaternion) {
+  if (!plane || !Array.isArray(plane.normal) || !Array.isArray(plane.point)) return plane;
+  const normal = new THREE.Vector3().fromArray(plane.normal)
+    .applyQuaternion(quaternion)
+    .normalize();
+  const point = new THREE.Vector3().fromArray(plane.point)
+    .sub(pivot)
+    .applyQuaternion(quaternion)
+    .add(pivot);
+  return { ...plane, normal: normal.toArray(), point: point.toArray() };
+}
+
+function facadeRotateParamsCuts(params, pivot, quaternion) {
+  if (Array.isArray(params.cutPlanes)) {
+    params.cutPlanes = params.cutPlanes.map((plane) => (
+      facadeRotateCutPlaneData(plane, pivot, quaternion)
+    ));
+  }
+  if (params.cutPlane) {
+    params.cutPlane = facadeRotateCutPlaneData(params.cutPlane, pivot, quaternion);
+  }
+}
+
+function facadeRowRotatePlane(plane, pivot, quaternion) {
+  const normal = plane.normal.clone().applyQuaternion(quaternion).normalize();
+  const point = plane.coplanarPoint(new THREE.Vector3())
+    .sub(pivot)
+    .applyQuaternion(quaternion)
+    .add(pivot);
+  const rotated = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+  if (plane.userCut) rotated.userCut = true;
+  return rotated;
+}
+
+function applyFacadeRowRotation(group, params) {
+  if (!group || !params) return;
+  const quaternion = facadeRowRotationQuaternion(params);
+  if (quaternion.angleTo(new THREE.Quaternion()) < 1e-6) return;
+
+  const visibleBox = facadeRowVisibleBox({ group, params });
+  const pivot = facadeRowStoredPivot(params)
+    || (visibleBox.isEmpty()
+      ? new THREE.Vector3()
+      : visibleBox.getCenter(new THREE.Vector3()));
+  if (!Number.isFinite(pivot.x) || !Number.isFinite(pivot.y) || !Number.isFinite(pivot.z)) {
+    pivot.set(0, 0, 0);
+  }
+  group.userData.facadeRowPivot = pivot.clone();
+  if (!visibleBox.isEmpty()) {
+    group.userData.facadeRowBaseSize = visibleBox.getSize(new THREE.Vector3());
+  }
+  group.quaternion.copy(quaternion);
+  group.position.copy(pivot).sub(pivot.clone().applyQuaternion(quaternion));
+
+  group.traverse((child) => {
+    const material = child.material;
+    if (!material) return;
+    const materials = Array.isArray(material) ? material : [material];
+    for (const source of materials) {
+      const planes = source.clippingPlanes;
+      if (!Array.isArray(planes) || !planes.length) continue;
+      const rotated = planes.map((plane) => (
+        plane.userCut ? plane : facadeRowRotatePlane(plane, pivot, quaternion)
+      ));
+      if (rotated.every((plane, index) => plane === planes[index])) continue;
+
+      if (!child.userData.ownsFacadeMaterial) {
+        const clone = source.clone();
+        clone.clippingPlanes = rotated;
+        clone.clipShadows = true;
+        if (Array.isArray(material)) {
+          child.material = material.slice();
+          child.material[material.indexOf(source)] = clone;
+        } else {
+          child.material = clone;
+        }
+        child.userData.ownsFacadeMaterial = true;
+      } else {
+        source.clippingPlanes = rotated;
+      }
+    }
+  });
+}
+
+const FACADE_ROTATION_AXIS_COLORS = {
+  x: new THREE.Color(0xff6b6b),
+  y: new THREE.Color(0x7dff9a),
+  z: new THREE.Color(0x6bb9ff),
+};
+const FACADE_ROTATION_AXIS_HOVER_COLORS = {
+  x: new THREE.Color(0xffb3b3),
+  y: new THREE.Color(0xb8ffd0),
+  z: new THREE.Color(0xb3dfff),
+};
+let facadeRotationHandles = null;
+
+function ensureFacadeRotationHandles() {
+  if (facadeRotationHandles) return facadeRotationHandles;
+  const points = [];
+  for (let sample = 0; sample < 96; sample += 1) {
+    const angle = (sample / 96) * Math.PI * 2;
+    points.push(new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0));
+  }
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  const makeRing = (axis) => {
+    const material = new THREE.LineBasicMaterial({
+      color: FACADE_ROTATION_AXIS_COLORS[axis].clone(),
+      transparent: true,
+      opacity: 0.78,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.LineLoop(geometry, material);
+    mesh.renderOrder = 1007;
+    mesh.frustumCulled = false;
+    mesh.userData.facadeRotationAxis = axis;
+    mesh.userData.facadeRotationMaterial = material;
+    facadeRotationHandleGroup.add(mesh);
+    return mesh;
+  };
+  facadeRotationHandles = {
+    x: makeRing('x'),
+    y: makeRing('y'),
+    z: makeRing('z'),
+  };
+  return facadeRotationHandles;
+}
+
+function facadeRowStoredPivot(params) {
+  const value = params?.rotationPivot;
+  if (!Array.isArray(value) || value.length !== 3) return null;
+  const pivot = new THREE.Vector3().fromArray(value);
+  if (![pivot.x, pivot.y, pivot.z].every(Number.isFinite)) return null;
+  return pivot;
+}
+
+function facadeRowVisiblePivot(row) {
+  const stored = facadeRowStoredPivot(row?.params);
+  if (stored) return stored;
+  const cached = row?.group?.userData?.facadeRowPivot;
+  if (cached) return cached.clone();
+  const box = facadeRowVisibleBox(row);
+  const resolved = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+  if (row?.group) row.group.userData.facadeRowPivot = resolved.clone();
+  return resolved;
+}
+
+function facadeRowRotationAxis(frame, axis) {
+  if (axis === 'x') return frame.axisX;
+  if (axis === 'y') return frame.axisY;
+  return frame.axisZ;
+}
+
+function facadeRotationRingBasis(frame, axis) {
+  if (axis === 'x') return [frame.axisY, frame.axisZ];
+  if (axis === 'y') return [frame.axisZ, frame.axisX];
+  return [frame.axisX, frame.axisY];
+}
+
+function updateFacadeRotationHandles(rowIndex = state.facadeRotationRow) {
+  const handles = ensureFacadeRotationHandles();
+  const index = Number.isInteger(rowIndex) ? rowIndex : -1;
+  const row = state.facadeRows[index];
+  if (!row || state.facadeEditMode !== 'rotate' || state.facadeCutMode) {
+    hideFacadeRotationHandles();
+    return false;
+  }
+
+  const frame = facadeRowFrame(row);
+  const centre = facadeRowVisiblePivot(row);
+  let size = row.group?.userData?.facadeRowBaseSize;
+  if (!size || !(size.x > 0) || !(size.y > 0) || !(size.z > 0)) {
+    const box = facadeRowVisibleBox(row);
+    size = box.isEmpty() ? new THREE.Vector3() : box.getSize(new THREE.Vector3());
+    if (row.group) row.group.userData.facadeRowBaseSize = size.clone();
+  }
+  const radius = THREE.MathUtils.clamp(Math.max(size.x, size.y, size.z) * 0.4, 0.4, 3.5);
+  const forward = new THREE.Vector3(0, 0, 1);
+
+  for (const axis of ['x', 'y', 'z']) {
+    const ring = handles[axis];
+    ring.position.copy(centre);
+    ring.quaternion.setFromUnitVectors(forward, facadeRowRotationAxis(frame, axis).clone().normalize());
+    ring.scale.setScalar(radius);
+    ring.userData.facadeRotationRadius = radius;
+    ring.userData.facadeRotationCentre = centre.clone();
+  }
+  state.facadeRotationRow = index;
+  facadeRotationHandleGroup.visible = true;
+  return true;
+}
+
+function hideFacadeRotationHandles() {
+  facadeRotationHandleGroup.visible = false;
+  state.facadeRotationRow = null;
+  state.facadeRotationHoverAxis = null;
+}
+
+function pickFacadeRotationRing(clientX, clientY) {
+  if (!facadeRotationHandleGroup.visible || !facadeRotationHandles) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  let best = null;
+  for (const axis of ['x', 'y', 'z']) {
+    const ring = facadeRotationHandles[axis];
+    const centre = ring.position;
+    const radius = Number(ring.userData.facadeRotationRadius) || 1;
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(ring.quaternion).normalize();
+    const toCamera = camera.position.clone().sub(centre).normalize();
+    if (Math.abs(normal.dot(toCamera)) < 0.12) continue;
+    const u = new THREE.Vector3(1, 0, 0).applyQuaternion(ring.quaternion);
+    const v = new THREE.Vector3(0, 1, 0).applyQuaternion(ring.quaternion);
+    for (let sample = 0; sample < 72; sample += 1) {
+      const angle = (sample / 72) * Math.PI * 2;
+      const point = centre.clone()
+        .addScaledVector(u, Math.cos(angle) * radius)
+        .addScaledVector(v, Math.sin(angle) * radius);
+      const view = point.project(camera);
+      const screenX = rect.left + (view.x * 0.5 + 0.5) * rect.width;
+      const screenY = rect.top + (-view.y * 0.5 + 0.5) * rect.height;
+      const distance = Math.hypot(clientX - screenX, clientY - screenY);
+      if (distance > 14) continue;
+      if (!best || distance < best.distance) best = { axis, distance };
+    }
+  }
+  return best;
+}
+
+function updateFacadeRotationHover(clientX, clientY) {
+  if (!facadeRotationHandleGroup.visible || state.facadeRotationDrag) return;
+  const hit = pickFacadeRotationRing(clientX, clientY);
+  state.facadeRotationHoverAxis = hit?.axis || null;
+}
+
+function updateFacadeRotationHandleAnimation(delta, time) {
+  if (!facadeRotationHandleGroup.visible || !facadeRotationHandles) return;
+  const dragAxis = state.facadeRotationDrag?.axis || null;
+  for (const axis of ['x', 'y', 'z']) {
+    const ring = facadeRotationHandles[axis];
+    const material = ring.userData.facadeRotationMaterial;
+    if (!material) continue;
+    const radius = Number(ring.userData.facadeRotationRadius) || 1;
+    const hovering = state.facadeRotationHoverAxis === axis;
+    const dragging = dragAxis === axis;
+    const targetScale = dragging
+      ? radius * (1.06 + Math.sin(time * 10) * 0.012)
+      : hovering
+        ? radius * 1.04
+        : radius;
+    ring.scale.setScalar(THREE.MathUtils.damp(ring.scale.x, targetScale, 14, delta));
+    material.opacity = THREE.MathUtils.damp(material.opacity, dragging || hovering ? 1 : 0.78, 14, delta);
+    const targetColor = dragging || hovering
+      ? FACADE_ROTATION_AXIS_HOVER_COLORS[axis]
+      : FACADE_ROTATION_AXIS_COLORS[axis];
+    material.color.lerp(targetColor, 1 - Math.exp(-14 * delta));
+  }
+}
+
+function facadeRotationPointerAngle(drag, point) {
+  const offset = point.clone().sub(drag.pivot);
+  return Math.atan2(offset.dot(drag.v), offset.dot(drag.u));
+}
+
+function startFacadeRotationDrag(clientX, clientY) {
+  const hit = pickFacadeRotationRing(clientX, clientY);
+  if (!hit) return false;
+  const rowIndex = state.facadeRotationRow;
+  const row = state.facadeRows[rowIndex];
+  if (!row) return false;
+
+  const frame = facadeRowFrame(row);
+  const pivot = facadeRowVisiblePivot(row);
+  const axisWorld = facadeRowRotationAxis(frame, hit.axis).clone().normalize();
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisWorld, pivot);
+  const ray = facadePointerRay(clientX, clientY);
+  const point = ray?.intersectPlane(plane, new THREE.Vector3());
+  if (!point) return false;
+  const [u, v] = facadeRotationRingBasis(frame, hit.axis);
+  const drag = {
+    rowIndex,
+    axis: hit.axis,
+    axisWorld,
+    pivot,
+    plane,
+    u: u.clone().normalize(),
+    v: v.clone().normalize(),
+    beforeParams: cloneFacadeParams(row.params),
+    totalAngle: 0,
+    lastAngle: 0,
+    lastUpdate: 0,
+  };
+  drag.lastAngle = facadeRotationPointerAngle(drag, point);
+  state.facadeRotationDrag = drag;
+  state.facadeRotationHoverAxis = hit.axis;
+  return true;
+}
+
+function updateFacadeRotationDrag(clientX, clientY, force = false) {
+  const drag = state.facadeRotationDrag;
+  if (!drag) return;
+  const now = performance.now();
+  if (!force && now - drag.lastUpdate < 40) return;
+  const ray = facadePointerRay(clientX, clientY);
+  const point = ray?.intersectPlane(drag.plane, new THREE.Vector3());
+  if (!point) return;
+
+  const angle = facadeRotationPointerAngle(drag, point);
+  let delta = angle - drag.lastAngle;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  if (Math.abs(delta) < 1e-5) return;
+  drag.lastUpdate = now;
+  drag.lastAngle = angle;
+  drag.totalAngle += delta;
+
+  const before = drag.beforeParams;
+  const oldRotation = facadeRowRotationQuaternion(before);
+  const step = new THREE.Quaternion().setFromAxisAngle(drag.axisWorld, drag.totalAngle);
+  const nextRotation = step.clone().multiply(oldRotation);
+  const nextParams = cloneFacadeParams(before);
+  facadeRotateParamsCuts(nextParams, drag.pivot, step);
+  nextParams.rotationPivot = drag.pivot.toArray();
+  nextParams.rotation = nextRotation.toArray();
+  replaceFacadeAnyRow(drag.rowIndex, nextParams);
+  updateFacadeRotationHandles(drag.rowIndex);
+}
+
+function finishFacadeRotationDrag() {
+  const drag = state.facadeRotationDrag;
+  if (!drag) return;
+  state.facadeRotationDrag = null;
+  state.facadeRotationHoverAxis = null;
+  const row = state.facadeRows[drag.rowIndex];
+  if (!row) return;
+  const finalParams = cloneFacadeParams(row.params);
+  const before = drag.beforeParams;
+  const unchanged = JSON.stringify(finalParams.rotation) === JSON.stringify(before.rotation)
+    && JSON.stringify(finalParams.cutPlanes) === JSON.stringify(before.cutPlanes);
+  if (unchanged) {
+    updateFacadeRotationHandles(drag.rowIndex);
+    return;
+  }
+  replaceFacadeAnyRow(drag.rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeAnyRow(drag.rowIndex, finalParams);
+  });
+  updateFacadeRotationHandles(drag.rowIndex);
+}
+
+function cancelFacadeRotationDrag(restore = true) {
+  const drag = state.facadeRotationDrag;
+  if (!drag) return;
+  state.facadeRotationDrag = null;
+  state.facadeRotationHoverAxis = null;
+  if (restore && drag.beforeParams) {
+    replaceFacadeAnyRow(drag.rowIndex, drag.beforeParams);
+  }
+  updateFacadeRotationHandles(drag.rowIndex);
+}
+
+function rotateFacadeRowByDelta(rowIndex, axis, angle, beforeParams = null) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return null;
+  const frame = facadeRowFrame(row);
+  const axisWorld = facadeRowRotationAxis(frame, axis).clone().normalize();
+  const before = cloneFacadeParams(beforeParams || row.params);
+  const oldRotation = facadeRowRotationQuaternion(before);
+  const step = new THREE.Quaternion().setFromAxisAngle(axisWorld, angle);
+  const pivot = facadeRowStoredPivot(before) || facadeRowVisiblePivot(row);
+  facadeRotateParamsCuts(before, pivot, step);
+  before.rotationPivot = pivot.toArray();
+  before.rotation = step.clone().multiply(oldRotation).toArray();
+  return replaceFacadeAnyRow(rowIndex, before);
+}
+
+function facadeRotationEulerDegrees(row) {
+  const quaternion = facadeRowRotationQuaternion(row);
+  const euler = new THREE.Euler().setFromQuaternion(quaternion, 'XYZ');
+  return {
+    x: THREE.MathUtils.radToDeg(euler.x),
+    y: THREE.MathUtils.radToDeg(euler.y),
+    z: THREE.MathUtils.radToDeg(euler.z),
+  };
+}
+
+function facadeEulerQuaternion(eulerDegrees) {
+  const x = Number.isFinite(Number(eulerDegrees?.x)) ? Number(eulerDegrees.x) : 0;
+  const y = Number.isFinite(Number(eulerDegrees?.y)) ? Number(eulerDegrees.y) : 0;
+  const z = Number.isFinite(Number(eulerDegrees?.z)) ? Number(eulerDegrees.z) : 0;
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(x),
+    THREE.MathUtils.degToRad(y),
+    THREE.MathUtils.degToRad(z),
+    'XYZ',
+  ));
+}
+
+function setFacadeRowRotationEuler(rowIndex, eulerDegrees) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return null;
+  const oldRotation = facadeRowRotationQuaternion(row);
+  const newRotation = facadeEulerQuaternion(eulerDegrees);
+  const delta = newRotation.clone().multiply(oldRotation.clone().invert());
+  const pivot = facadeRowStoredPivot(row.params) || facadeRowVisiblePivot(row);
+  const reset = newRotation.angleTo(new THREE.Quaternion()) < 1e-6;
+  const nextParams = cloneFacadeParams(row.params);
+  facadeRotateParamsCuts(nextParams, pivot, delta);
+  nextParams.rotation = newRotation.toArray();
+  if (reset) delete nextParams.rotationPivot;
+  else nextParams.rotationPivot = pivot.toArray();
+  return commitFacadeRowParams(rowIndex, nextParams);
+}
+
+function setFacadeDetailGroupRotation(entries, eulerDegrees) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (!list.length) return;
+  const quaternion = facadeEulerQuaternion(eulerDegrees);
+  const reset = quaternion.angleTo(new THREE.Quaternion()) < 1e-6;
+  const nextRows = list
+    .filter((entry) => entry?.row && Number.isInteger(entry.rowIndex))
+    .map((entry) => {
+      const oldRotation = facadeRowRotationQuaternion(entry.row);
+      const delta = quaternion.clone().multiply(oldRotation.clone().invert());
+      const pivot = facadeRowStoredPivot(entry.row.params) || facadeRowVisiblePivot(entry.row);
+      const nextParams = cloneFacadeParams(entry.row.params);
+      facadeRotateParamsCuts(nextParams, pivot, delta);
+      nextParams.rotation = quaternion.toArray();
+      if (reset) delete nextParams.rotationPivot;
+      else nextParams.rotationPivot = pivot.toArray();
+      return { rowIndex: entry.rowIndex, params: nextParams };
+    });
+  if (!nextRows.length) return;
+  recordHistoryAction(t('historyFacade'), () => {
+    for (const item of nextRows) {
+      replaceFacadeAnyRow(item.rowIndex, item.params);
+    }
+  });
+}
+
 // ---- 99-render-loop.js ----
 ﻿/* ---------- render loop ---------- */
 
@@ -19388,7 +20122,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
 }
 
 let lastViewKey = '';
@@ -19471,6 +20205,7 @@ function animate(now) {
   updateFacadeWallHandleAnimation(delta, time);
   updateFacadeRoofHandleAnimation(delta, time);
   updateFacadeElevationHandleAnimation(delta, time);
+  updateFacadeRotationHandleAnimation(delta, time);
 
   const viewKey = [
     camera.position.x, camera.position.y, camera.position.z,

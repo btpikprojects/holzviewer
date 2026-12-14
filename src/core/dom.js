@@ -158,6 +158,7 @@ export const dom = {
   facadeModeTitle: $('#facadeModeTitle'),
   btnFacadeModeMove: $('#btnFacadeModeMove'),
   btnFacadeModeResize: $('#btnFacadeModeResize'),
+  btnFacadeModeRotate: $('#btnFacadeModeRotate'),
   btnFacadeModeCut: $('#btnFacadeModeCut'),
   facadeElementsPanel: $('#facadeElementsPanel'),
   facadeElementsEyebrow: $('#facadeElementsEyebrow'),

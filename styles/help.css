@@ -197,8 +197,11 @@
     bottom: 12px;
     z-index: 32;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    max-width: calc(100vw - 24px);
     padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -752,6 +755,89 @@
     flex: none;
     color: var(--dim);
     font-size: 8px;
+  }
+
+  .facade-rotation-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+  }
+
+  .facade-rotation-fields {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 100%;
+  }
+
+  .facade-rotation-field {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1 1 28%;
+    min-width: 0;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .facade-rotation-field input {
+    width: 100%;
+    min-width: 0;
+    height: 22px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, .22);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 9px;
+    outline: none;
+  }
+
+  .facade-rotation-field input:focus {
+    border-color: rgba(255, 154, 47, .5);
+    box-shadow: 0 0 0 2px rgba(255, 154, 47, .08);
+  }
+
+  .facade-rotation-reset {
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+  }
+
+  .facade-rotation-reset:hover {
+    color: var(--text);
+    border-color: rgba(255, 154, 47, .4);
+    background: rgba(255, 154, 47, .09);
+  }
+
+  .facade-rotation-hint {
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .facade-detail-rotation {
+    margin: 0 4px 7px;
+  }
+
+  .facade-detail-rotation .facade-rotation-settings {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
   }
 
   .facade-setting-row {

@@ -6287,6 +6287,889 @@ test('wall cut reduces the sheet length shown in the facade panel', async ({ pag
   expect(result.labelRestored).toBe(result.labelBefore);
 });
 
+test('facade row rotation transforms the group around visible bounds', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const roof = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const rotation = [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)];
+    const plain = d.buildFacadeAnyRow({ ...roof });
+    const rotatedParams = { ...roof, rotation };
+    const rotated = d.buildFacadeAnyRow(rotatedParams);
+    const frame = d.facadeRowFrame({ group: rotated, params: rotatedParams });
+    const plainFrame = d.facadeRowFrame({ group: plain, params: roof });
+    const plainBox = new d.THREE.Box3().setFromObject(plain);
+    const wall = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [
+        { t: 0, y: 1 },
+        { t: 2, y: 1 },
+        { t: 2, y: 2 },
+        { t: 4, y: 2 },
+      ],
+      rotation: [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)],
+    };
+    const wallGroup = d.buildFacadeAnyRow(wall);
+    const wallFrame = d.facadeRowFrame({ group: wallGroup, params: wall });
+    const wallRawBox = new d.THREE.Box3().setFromObject(wallGroup);
+    return {
+      quaternion: rotated.quaternion.toArray(),
+      expectedQuaternion: rotation,
+      pivotDrift: frame.pivot.distanceTo(plainBox.getCenter(new d.THREE.Vector3())),
+      noRotationOrigin: plainFrame.origin.toArray(),
+      baseOrigin: roof.origin,
+      wallPivotY: wallFrame.pivot.y,
+      wallRawCenterY: wallRawBox.getCenter(new d.THREE.Vector3()).y,
+    };
+  });
+
+  expect(result.quaternion[2]).toBeCloseTo(result.expectedQuaternion[2], 4);
+  expect(result.quaternion[3]).toBeCloseTo(result.expectedQuaternion[3], 4);
+  expect(result.pivotDrift).toBeLessThan(0.02);
+  expect(result.noRotationOrigin).toEqual(result.baseOrigin);
+  expect(result.wallPivotY).toBeGreaterThan(1);
+  expect(result.wallPivotY).toBeLessThan(4.5);
+  expect(result.wallRawCenterY).toBeGreaterThan(10);
+});
+
+test('rotate mode shows rings and dragging rotates the row with one undo', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    const visible = d.facadeRotationHandleGroup.visible;
+    const handlesHidden = !d.facadeWallHandleGroup.visible
+      && !d.facadeRoofHandleGroup.visible
+      && !d.facadeBaseHandleGroup.visible
+      && !d.facadeBlendeHandleGroup.visible
+      && !d.facadeElevationHandleGroup.visible;
+
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const bounds = d.facadeRowVisibleBox(d.state.facadeRows[0]);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.camera.position.set(centre.x, centre.y, centre.z + 8);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeRotationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+
+    const before = d.state.facadeRows[0].params.rotation || [0, 0, 0, 1];
+    const frame = d.facadeRowFrame(d.state.facadeRows[0]);
+    const ring = d.facadeRotationHandleGroup.children
+      .find((child) => child.userData.facadeRotationAxis === 'z');
+    const radius = ring.userData.facadeRotationRadius;
+    const radiusBefore = radius;
+    const ringCentre = ring.userData.facadeRotationCentre || frame.centre;
+    const angle = Math.PI / 9;
+    const startPoint = ringCentre.clone().addScaledVector(frame.axisX, radius);
+    const movedPoint = ringCentre.clone()
+      .addScaledVector(frame.axisX, Math.cos(angle) * radius)
+      .addScaledVector(frame.axisY, Math.sin(angle) * radius);
+    const startScreen = project(startPoint);
+    const movedScreen = project(movedPoint);
+    const picked = d.pickFacadeRotationRing(startScreen.x, startScreen.y);
+    const started = d.startFacadeRotationDrag(startScreen.x, startScreen.y);
+    d.updateFacadeRotationDrag(movedScreen.x, movedScreen.y, true);
+    d.finishFacadeRotationDrag();
+    const after = d.state.facadeRows[0].params.rotation;
+    const radiusAfter = ring.userData.facadeRotationRadius;
+
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const restored = d.state.facadeRows[0].params.rotation;
+    const restoredDiff = Math.max(...after.map((value, index) => (
+      Math.abs(value - (restored?.[index] ?? 0))
+    )));
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    const ringsInResize = d.facadeRotationHandleGroup.visible;
+    d.setFacadeEditMode('move');
+    const ringsInMove = d.facadeRotationHandleGroup.visible;
+    d.setFacadeEditMode('rotate');
+    d.undoHistory();
+    const undone = d.state.facadeRows[0].params.rotation || [0, 0, 0, 1];
+
+    return {
+      visible,
+      handles: d.facadeRotationHandleGroup.children.length,
+      handlesHidden,
+      started,
+      pickedAxis: picked?.axis || null,
+      changed: JSON.stringify(after) !== JSON.stringify(before),
+      radiusBefore,
+      radiusAfter,
+      restored: restoredDiff < 1e-6,
+      ringsInResize,
+      ringsInMove,
+      undone: JSON.stringify(undone) === JSON.stringify(before),
+      modeActive: globalThis.document.querySelector('#btnFacadeModeRotate')
+        ?.getAttribute('aria-pressed') === 'true',
+    };
+  });
+
+  expect(result.visible).toBe(true);
+  expect(result.handles).toBe(3);
+  expect(result.handlesHidden).toBe(true);
+  expect(result.started).toBe(true);
+  expect(result.pickedAxis).toBe('z');
+  expect(result.changed).toBe(true);
+  expect(Math.abs(result.radiusAfter - result.radiusBefore)).toBeLessThan(0.01);
+  expect(result.restored).toBe(true);
+  expect(result.ringsInResize).toBe(false);
+  expect(result.ringsInMove).toBe(false);
+  expect(result.undone).toBe(true);
+  expect(result.modeActive).toBe(true);
+});
+
+test('rotation fields apply X/Y/Z and reset', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    const details = globalThis.document.querySelector('.facade-coords');
+    if (details) details.open = true;
+    const inputs = [...globalThis.document.querySelectorAll('.facade-rotation-field input')];
+    inputs[0].value = '30';
+    inputs[0].dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const rotation = d.state.facadeRows[0].params.rotation;
+    const values = [...globalThis.document.querySelectorAll('.facade-rotation-field input')]
+      .map((input) => input.value);
+    const reset = globalThis.document.querySelector('.facade-rotation-reset');
+    reset.click();
+    const resetRotation = d.state.facadeRows[0].params.rotation;
+    return { rotation, values, resetRotation };
+  });
+
+  expect(result.rotation[0]).toBeCloseTo(Math.sin(Math.PI / 12), 3);
+  expect(result.rotation[3]).toBeCloseTo(Math.cos(Math.PI / 12), 3);
+  expect(result.values).toEqual(['30', '0', '0']);
+  expect(result.resetRotation).toEqual([0, 0, 0, 1]);
+});
+
+test('detail group rotation and Torblechkappe cap rotation work', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const detailParams = (x) => ({
+      kind: 'blende',
+      elementId: 'detail1-blende',
+      origin: [x, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 0.1,
+      height: 0.1,
+      rowHeight: 0.1,
+      effectiveWidth: 0.1,
+      count: 1,
+      length: 2,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      strip: true,
+      cap: true,
+      detail: true,
+      detailKey: 'detail1',
+      detailLabel: 'Detail 1',
+      stretch: true,
+    });
+    for (const x of [0, 3]) {
+      const params = detailParams(x);
+      const group = d.buildFacadeAnyRow(params);
+      d.state.facadeRows.push({ group, params });
+    }
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    const detailBlock = globalThis.document.querySelector('.facade-detail-rotation');
+    const detailInputs = detailBlock
+      ? [...detailBlock.querySelectorAll('.facade-rotation-field input')]
+      : [];
+    detailInputs[0].value = '30';
+    detailInputs[0].dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const detailRotations = d.state.facadeRows.map((row) => row.params.rotation);
+    d.undoHistory();
+    const detailUndone = d.state.facadeRows.map((row) => row.params.rotation || null);
+
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const capParams = {
+      kind: 'blende',
+      elementId: 'torblechkappe',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 0.55,
+      height: 0.2,
+      rowHeight: 0.2,
+      effectiveWidth: 0.55,
+      count: 1,
+      length: 2,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      strip: true,
+      cap: true,
+      stretch: true,
+    };
+    const capGroup = d.buildFacadeAnyRow(capParams);
+    d.state.facadeRows.push({ group: capGroup, params: capParams });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    const capInputs = [...globalThis.document.querySelectorAll('.facade-rotation-field input')];
+    capInputs[0].value = '20';
+    capInputs[0].dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const capRotation = d.state.facadeRows[0].params.rotation;
+    return {
+      detailInputCount: detailInputs.length,
+      detailRotations,
+      detailUndone,
+      capInputCount: capInputs.length,
+      capRotation,
+      capRings: d.facadeRotationHandleGroup.visible,
+    };
+  });
+
+  expect(result.detailInputCount).toBe(3);
+  for (const rotation of result.detailRotations) {
+    expect(rotation[0]).toBeCloseTo(Math.sin(Math.PI / 12), 3);
+    expect(rotation[3]).toBeCloseTo(Math.cos(Math.PI / 12), 3);
+  }
+  expect(result.detailUndone).toEqual([null, null]);
+  expect(result.capInputCount).toBe(3);
+  expect(result.capRotation[0]).toBeCloseTo(Math.sin(Math.PI / 18), 3);
+  expect(result.capRotation[3]).toBeCloseTo(Math.cos(Math.PI / 18), 3);
+  expect(result.capRings).toBe(true);
+});
+
+test('rotated row coordinates and move follow the effective frame', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    d.setFacadeRowRotationEuler(0, { x: 0, y: 0, z: 90 });
+
+    const frameBefore = d.facadeRowFrame(d.state.facadeRows[0]);
+    const worldInputs = [...globalThis.document.querySelectorAll('.facade-coord-row')[0]
+      .querySelectorAll('input')];
+    const worldValues = worldInputs.map((input) => Number(input.value));
+    const worldDiff = Math.max(
+      Math.abs(worldValues[0] - frameBefore.origin.x),
+      Math.abs(worldValues[1] - frameBefore.origin.y),
+      Math.abs(worldValues[2] - frameBefore.origin.z),
+    );
+
+    const targetY = frameBefore.origin.y + 1;
+    worldInputs[1].value = String(targetY);
+    worldInputs[1].dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const frameAfterWorld = d.facadeRowFrame(d.state.facadeRows[0]);
+    const localInputs = [...globalThis.document.querySelectorAll('.facade-coord-row')[1]
+      .querySelectorAll('input')].map((input) => Number(input.value));
+    const expectedLocal = d.facadeRowLocalPosition(d.state.facadeRows[0]);
+    const localDiff = Math.max(
+      Math.abs(localInputs[0] - Math.round(expectedLocal.x * 1000)),
+      Math.abs(localInputs[1] - Math.round(expectedLocal.y * 1000)),
+      Math.abs(localInputs[2] - Math.round(expectedLocal.z * 1000)),
+    );
+
+    d.setFacadeEditMode('move');
+    const row = d.state.facadeRows[0];
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centre.x, centre.y, centre.z + 8);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeElevationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const upHandle = d.facadeElevationHandleGroup.children
+      .find((child) => child.userData.facadeElevationHandle?.side === 'up');
+    const arrowDir = new THREE.Vector3(0, 1, 0)
+      .applyQuaternion(upHandle.quaternion)
+      .toArray();
+    const startScreen = project(upHandle.position);
+    const targetScreen = project(upHandle.position.clone().add(new THREE.Vector3(0, 1, 0)));
+    const started = d.startFacadeElevationDrag(startScreen.x, startScreen.y);
+    d.updateFacadeElevationDrag(targetScreen.x, targetScreen.y, true);
+    d.finishFacadeElevationDrag();
+    const frameAfterMove = d.facadeRowFrame(d.state.facadeRows[0]);
+    const moveDelta = frameAfterMove.origin.clone().sub(frameAfterWorld.origin).toArray();
+
+    return {
+      worldDiff,
+      worldAfterDelta: frameAfterWorld.origin.clone().sub(frameBefore.origin).toArray(),
+      localDiff,
+      started,
+      arrowDir,
+      moveDelta,
+    };
+  });
+
+  expect(result.worldDiff).toBeLessThan(0.002);
+  expect(result.worldAfterDelta[1]).toBeCloseTo(1, 2);
+  expect(result.worldAfterDelta[0]).toBeCloseTo(0, 2);
+  expect(result.worldAfterDelta[2]).toBeCloseTo(0, 2);
+  expect(result.localDiff).toBeLessThanOrEqual(1);
+  expect(result.started).toBe(true);
+  expect(result.arrowDir[1]).toBeCloseTo(1, 3);
+  expect(result.moveDelta[1]).toBeCloseTo(1, 2);
+  expect(result.moveDelta[0]).toBeCloseTo(0, 2);
+  expect(result.moveDelta[2]).toBeCloseTo(0, 2);
+});
+
+test('rotated row handles stay aligned with the rotated frame', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const setupCamera = (row) => {
+      const bounds = d.facadeRowVisibleBox(row);
+      const centre = bounds.getCenter(new THREE.Vector3());
+      d.state.autoRotate = false;
+      d.controls.autoRotate = false;
+      d.controls.enabled = false;
+      d.camera.position.set(centre.x, centre.y, centre.z + 12);
+      d.controls.target.copy(centre);
+      d.camera.lookAt(centre);
+      d.controls.update();
+      d.camera.updateMatrixWorld(true);
+      d.renderer.render(d.scene, d.camera);
+      const rect = d.renderer.domElement.getBoundingClientRect();
+      return (point) => {
+        const view = point.clone().project(d.camera);
+        return {
+          x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+          y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+        };
+      };
+    };
+    const clearRows = () => {
+      d.state.facadeRows.length = 0;
+      while (d.facadeGroup.children.length) {
+        d.facadeGroup.remove(d.facadeGroup.children[0]);
+      }
+    };
+
+    clearRows();
+    const wallParams = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const wallGroup = d.buildFacadeAnyRow(wallParams);
+    d.state.facadeRows.push({ group: wallGroup, params: wallParams });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    d.setFacadeRowRotationEuler(0, { x: 0, y: 0, z: 90 });
+    d.setFacadeEditMode('resize');
+    const wallRow = d.state.facadeRows[0];
+    const wallRotationBefore = [...wallRow.params.rotation];
+    const wallProject = setupCamera(wallRow);
+    const wallFrame = d.facadeRowFrame(wallRow);
+    const wallEndHandle = d.facadeWallHandleGroup.children
+      .find((child) => child.userData.facadeWallHandle?.side === 'end');
+    const wallStart = wallProject(wallEndHandle.position);
+    const wallTarget = wallProject(
+      wallEndHandle.position.clone().addScaledVector(wallFrame.axisX, 1),
+    );
+    const wallStarted = d.startFacadeWallDrag(wallStart.x, wallStart.y);
+    d.updateFacadeWallDrag(wallTarget.x, wallTarget.y, true);
+    const wallAfterFirst = d.state.facadeRows[0].params.length;
+    d.updateFacadeWallDrag(wallTarget.x, wallTarget.y, true);
+    const wallAfterSecond = d.state.facadeRows[0].params.length;
+    d.finishFacadeWallDrag();
+    const wallAfter = d.state.facadeRows[0];
+    const wallRotation = wallAfter.params.rotation || [0, 0, 0, 1];
+    const wallQuaternionDiff = Math.max(
+      Math.abs(wallAfter.group.quaternion.x - wallRotation[0]),
+      Math.abs(wallAfter.group.quaternion.y - wallRotation[1]),
+      Math.abs(wallAfter.group.quaternion.z - wallRotation[2]),
+      Math.abs(wallAfter.group.quaternion.w - wallRotation[3]),
+    );
+    const wallResult = {
+      started: wallStarted,
+      before: wallParams.length,
+      after: wallAfter.params.length,
+      afterFirst: wallAfterFirst,
+      afterSecond: wallAfterSecond,
+      hasPivot: Array.isArray(wallAfter.params.rotationPivot),
+      rotationSame: JSON.stringify(wallAfter.params.rotation) === JSON.stringify(wallRotationBefore),
+      quaternionDiff: wallQuaternionDiff,
+    };
+
+    clearRows();
+    const roofParams = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const roofGroup = d.buildFacadeAnyRow(roofParams);
+    d.state.facadeRows.push({ group: roofGroup, params: roofParams });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('rotate');
+    d.setFacadeRowRotationEuler(0, { x: 0, y: 0, z: 30 });
+    d.setFacadeEditMode('resize');
+    const roofRow = d.state.facadeRows[0];
+    const roofRotationBefore = [...roofRow.params.rotation];
+    const roofProject = setupCamera(roofRow);
+    const roofFrame = d.facadeRowFrame(roofRow);
+    const roofEndHandle = d.facadeRoofHandleGroup.children
+      .find((child) => child.userData.facadeRoofHandle?.side === 'end');
+    const roofStart = roofProject(roofEndHandle.position);
+    const roofTarget = roofProject(
+      roofEndHandle.position.clone().addScaledVector(roofFrame.axisX, 0.5),
+    );
+    const roofStarted = d.startFacadeRoofDrag(roofStart.x, roofStart.y);
+    d.updateFacadeRoofDrag(roofTarget.x, roofTarget.y, true);
+    const roofAfterFirst = d.state.facadeRows[0].params.width;
+    d.updateFacadeRoofDrag(roofTarget.x, roofTarget.y, true);
+    const roofAfterSecond = d.state.facadeRows[0].params.width;
+    d.finishFacadeRoofDrag();
+    const roofAfter = d.state.facadeRows[0];
+    const roofRotation = roofAfter.params.rotation || [0, 0, 0, 1];
+    const roofQuaternionDiff = Math.max(
+      Math.abs(roofAfter.group.quaternion.x - roofRotation[0]),
+      Math.abs(roofAfter.group.quaternion.y - roofRotation[1]),
+      Math.abs(roofAfter.group.quaternion.z - roofRotation[2]),
+      Math.abs(roofAfter.group.quaternion.w - roofRotation[3]),
+    );
+    const roofResult = {
+      started: roofStarted,
+      before: roofParams.width,
+      after: roofAfter.params.width,
+      afterFirst: roofAfterFirst,
+      afterSecond: roofAfterSecond,
+      hasPivot: Array.isArray(roofAfter.params.rotationPivot),
+      rotationSame: JSON.stringify(roofAfter.params.rotation) === JSON.stringify(roofRotationBefore),
+      quaternionDiff: roofQuaternionDiff,
+    };
+
+    return { wallResult, roofResult };
+  });
+
+  expect(result.wallResult.started).toBe(true);
+  expect(result.wallResult.after).toBeGreaterThan(result.wallResult.before + 0.6);
+  expect(result.wallResult.after).toBeLessThan(result.wallResult.before + 1.4);
+  expect(result.wallResult.rotationSame).toBe(true);
+  expect(result.wallResult.quaternionDiff).toBeLessThan(1e-4);
+  expect(result.wallResult.hasPivot).toBe(true);
+  expect(Math.abs(result.wallResult.afterSecond - result.wallResult.afterFirst)).toBeLessThan(0.05);
+  expect(result.roofResult.started).toBe(true);
+  expect(result.roofResult.after).toBeGreaterThan(result.roofResult.before + 0.3);
+  expect(result.roofResult.after).toBeLessThan(result.roofResult.before + 0.7);
+  expect(result.roofResult.rotationSame).toBe(true);
+  expect(result.roofResult.quaternionDiff).toBeLessThan(1e-4);
+  expect(result.roofResult.hasPivot).toBe(true);
+  expect(Math.abs(result.roofResult.afterSecond - result.roofResult.afterFirst)).toBeLessThan(0.05);
+});
+
+test('cut follows rotated row and keeps the panel length', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 2, 0),
+    });
+    const beforeRow = d.state.facadeRows[0];
+    const pivot = d.facadeRowVisibleBox(beforeRow).getCenter(new THREE.Vector3());
+    const oldPlane = { ...beforeRow.params.cutPlanes[0] };
+    const lengthBefore = d.state.facadeSheets[0].length;
+
+    const angle = 30;
+    d.setFacadeRowRotationEuler(0, { x: angle, y: 0, z: 0 });
+    const afterRow = d.state.facadeRows[0];
+    const newPlane = afterRow.params.cutPlanes[0];
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      THREE.MathUtils.degToRad(angle), 0, 0, 'XYZ',
+    ));
+    const expectedNormal = new THREE.Vector3().fromArray(oldPlane.normal)
+      .applyQuaternion(q)
+      .normalize();
+    const expectedPoint = pivot.clone().add(
+      new THREE.Vector3().fromArray(oldPlane.point).sub(pivot).applyQuaternion(q),
+    );
+    const materialCutPlanes = [];
+    afterRow.group.traverse((child) => {
+      const planes = child.material?.clippingPlanes || [];
+      for (const plane of planes) {
+        if (plane.userCut) materialCutPlanes.push(plane);
+      }
+    });
+    const materialNormalDiff = materialCutPlanes.length
+      ? Math.min(...materialCutPlanes.map((plane) => (
+        plane.normal.distanceTo(expectedNormal)
+      )))
+      : Infinity;
+    const lengthAfter = d.state.facadeSheets[0].length;
+
+    d.undoHistory();
+    const undone = d.state.facadeRows[0].params;
+    return {
+      oldNormal: oldPlane.normal,
+      newNormal: newPlane.normal,
+      expectedNormal: expectedNormal.toArray(),
+      pointDiff: new THREE.Vector3().fromArray(newPlane.point).distanceTo(expectedPoint),
+      materialCutCount: materialCutPlanes.length,
+      materialNormalDiff,
+      lengthBefore,
+      lengthAfter,
+      undoneRotation: undone.rotation || null,
+      undoneNormal: undone.cutPlanes?.[0]?.normal || null,
+    };
+  });
+
+  expect(result.newNormal[0]).toBeCloseTo(result.expectedNormal[0], 3);
+  expect(result.newNormal[1]).toBeCloseTo(result.expectedNormal[1], 3);
+  expect(result.newNormal[2]).toBeCloseTo(result.expectedNormal[2], 3);
+  expect(result.pointDiff).toBeLessThan(0.002);
+  expect(result.materialCutCount).toBeGreaterThan(0);
+  expect(result.materialNormalDiff).toBeLessThan(0.002);
+  expect(result.lengthAfter).toBeCloseTo(result.lengthBefore, 2);
+  expect(result.undoneRotation).toBeNull();
+  expect(result.undoneNormal[1]).toBeCloseTo(1, 3);
+  expect(result.undoneNormal[0]).toBeCloseTo(0, 3);
+});
+
+test('moving a cut rotated row translates its cut plane', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 2, 0),
+    });
+    d.setFacadeRowRotationEuler(0, { x: 30, y: 0, z: 0 });
+    const row = d.state.facadeRows[0];
+    const beforePoint = new THREE.Vector3().fromArray(row.params.cutPlanes[0].point);
+    const beforeOrigin = d.facadeRowFrame(row).origin.clone();
+    const delta = new THREE.Vector3(0.5, 0.25, 0.1);
+    d.setFacadeRowWorldPosition(0, beforeOrigin.clone().add(delta));
+    const afterRow = d.state.facadeRows[0];
+    const afterPoint = new THREE.Vector3().fromArray(afterRow.params.cutPlanes[0].point);
+    return {
+      pointDelta: afterPoint.clone().sub(beforePoint).toArray(),
+      expectedDelta: delta.toArray(),
+      rotation: afterRow.params.rotation,
+      hasPivot: Array.isArray(afterRow.params.rotationPivot),
+    };
+  });
+
+  expect(result.pointDelta[0]).toBeCloseTo(result.expectedDelta[0], 3);
+  expect(result.pointDelta[1]).toBeCloseTo(result.expectedDelta[1], 3);
+  expect(result.pointDelta[2]).toBeCloseTo(result.expectedDelta[2], 3);
+  expect(result.rotation).toHaveLength(4);
+  expect(result.hasPivot).toBe(true);
+});
+
 test('manual wall cut action is visible and keeps cutting', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');

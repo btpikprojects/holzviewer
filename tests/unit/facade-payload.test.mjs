@@ -352,6 +352,69 @@ test('creates a BSH1 strip payload with a bottom offset', () => {
   assert.equal(row.offset, -0.02);
 });
 
+const bsh1RotatableRow = {
+  kind: 'blende',
+  elementId: 'bsh1',
+  strip: true,
+  origin: [0, 3.2, 0.125],
+  axisX: [1, 0, 0],
+  axisY: [0, 1, 0],
+  axisZ: [0, 0, 1],
+  width: 3.55,
+  height: 0.1219,
+  rowHeight: 0.1219,
+  effectiveWidth: 3.43,
+  count: 2,
+  length: 6.16,
+  bottomY: 3.2,
+  color: '#383e42',
+  offset: -0.02,
+};
+
+test('round-trips and normalizes an optional row rotation', () => {
+  const payload = createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotation: [0, 0, 0, 2] }],
+  });
+  assert.deepEqual(payload.rows[0].rotation, [0, 0, 0, 1]);
+});
+
+test('omits rotation when an old row has none', () => {
+  const payload = createFacadePayload({ rows: [{ ...bsh1RotatableRow }] });
+  assert.equal('rotation' in payload.rows[0], false);
+});
+
+test('round-trips an optional row rotation pivot', () => {
+  const payload = createFacadePayload({
+    rows: [{
+      ...bsh1RotatableRow,
+      rotation: [0, 0, 0, 1],
+      rotationPivot: [1.5, 2.5, 3.5],
+    }],
+  });
+  assert.deepEqual(payload.rows[0].rotationPivot, [1.5, 2.5, 3.5]);
+});
+
+test('rejects a malformed row rotation pivot', () => {
+  assert.throws(() => createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotationPivot: [1, 2] }],
+  }), /rotationPivot/);
+  assert.throws(() => createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotationPivot: [1, 2, Number.NaN] }],
+  }), /rotationPivot/);
+});
+
+test('rejects malformed row rotations', () => {
+  assert.throws(() => createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotation: [0, 0, 1] }],
+  }), /rotation/);
+  assert.throws(() => createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotation: [0, 0, 0, Number.NaN] }],
+  }), /rotation/);
+  assert.throws(() => createFacadePayload({
+    rows: [{ ...bsh1RotatableRow, rotation: [0, 0, 0, 0] }],
+  }), /rotation/);
+});
+
 test('creates a BSH3 cap payload', () => {
   const payload = createFacadePayload({
     rows: [{
