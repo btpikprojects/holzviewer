@@ -13447,6 +13447,7 @@ function showFacadeWallCutPreview(point, normal) {
 }
 
 function clearFacadeWallCutPreview() {
+  clearHoverHighlight();
   if (!facadeCutPreviewGroup) return;
   facadeCutPreviewGroup.visible = false;
   if (facadeCutPreviewLine) {
@@ -13461,6 +13462,7 @@ function updateFacadeWallCutCursor(clientX, clientY) {
   const hit = pickFacadeCutPlaneAt(clientX, clientY);
   if (!hit) {
     if (state.facadeCutStage === 'plane') clearFacadeWallCutPreview();
+    clearHoverHighlight();
     hideRulerCursor();
     return;
   }
@@ -13480,6 +13482,7 @@ function startFacadeWallCut(rowIndex) {
   hideFacadeManualHeightPanel();
   clearFacadeMarker();
   clearFacadeWallCutPreview();
+  hideRulerCursor();
   state.facadeWallManualMode = false;
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
@@ -13586,6 +13589,7 @@ function applyFacadeWallCut(rowIndex, plane) {
   state.facadeCutPlane = null;
   clearFacadeMarker();
   clearFacadeWallCutPreview();
+  hideRulerCursor();
   updateFacadeHud();
   toast(`${t('facadeWallCutApplied')} · ${current.length}`, 'info', 2600);
 }
@@ -13621,6 +13625,7 @@ function cancelFacadeWallCut() {
   state.facadeCutPlane = null;
   clearFacadeMarker();
   clearFacadeWallCutPreview();
+  hideRulerCursor();
   const sheet = Number.isInteger(rowIndex)
     ? state.facadeSheets.find((item) => item.rowIndex === rowIndex)
     : null;
