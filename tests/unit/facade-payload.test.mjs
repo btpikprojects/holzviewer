@@ -271,6 +271,25 @@ test('rejects a cut plane with a zero normal', () => {
   );
 });
 
+test('keeps manual roof offset and cut planes', () => {
+  const cutPlanes = [
+    { normal: [0, 1, 0], point: [0, 5, 0] },
+    { normal: [1, 0, 0], point: [3, 0, 0] },
+  ];
+  const payload = createFacadePayload({
+    rows: [{
+      ...roof,
+      manualRoof: true,
+      manualOffset: -0.04,
+      cutPlanes,
+    }],
+  });
+  const row = payload.rows[0];
+  assert.equal(row.manualRoof, true);
+  assert.equal(row.manualOffset, -0.04);
+  assert.deepEqual(row.cutPlanes, cutPlanes);
+});
+
 test('creates a blende panel payload with the board height', () => {
   const payload = createFacadePayload({
     rows: [{

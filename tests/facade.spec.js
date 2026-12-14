@@ -6544,6 +6544,441 @@ test('manual wall cut planes survive snapshot restore', async ({ page }) => {
   expect(result.restoredPlanes).toEqual(result.beforePlanes);
 });
 
+test('automatic roof ignores OSB occlusion and lower purlin sections', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug), null, { timeout: 30000 });
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const overlay = globalThis.document.getElementById('libraryOverlay');
+    if (overlay?.getAttribute('aria-hidden') === 'false') {
+      globalThis.document.getElementById('btnLibraryClose')?.click();
+    }
+
+    d.state.elements = [];
+    d.state.elementByObject = new Map();
+    d.state.batches = [];
+    d.state.unbatchedElements = [];
+    d.state.groundY = 0;
+
+    const addBox = (x, y, z, sx, sy, sz, label, name) => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(sx, sy, sz),
+        new THREE.MeshBasicMaterial(),
+      );
+      mesh.position.set(x, y, z);
+      d.scene.add(mesh);
+      mesh.updateMatrixWorld(true);
+      const element = { object: mesh, name, group: { label } };
+      d.state.elements.push(element);
+      d.state.elementByObject.set(mesh, element);
+      return element;
+    };
+
+    for (let index = 0; index < 4; index += 1) {
+      addBox(0, 5 + index * 0.4, index * 2, 8, 0.16, 0.1, 'Koppelpfetten WD2', `Main ${index}`);
+    }
+    for (let index = 0; index < 4; index += 1) {
+      addBox(0, 2 + index * 0.2, 7 + index * 2, 8, 0.16, 0.1, 'Koppelpfetten WD2', `Low ${index}`);
+    }
+    const osb = addBox(0, 4, 5, 8, 3, 0.05, 'OSB', 'Board');
+
+    d.prepareFacadeTargets();
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 4, 15);
+    d.controls.target.set(0, 4, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const target = new THREE.Vector3(0, 5.08, 0);
+    const view = target.clone().project(d.camera);
+    const screen = {
+      x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+    };
+
+    const blocked = d.pickFacadeRoofPoint(screen.x, screen.y);
+    osb.object.visible = false;
+    const purlin = d.pickFacadeRoofPoint(screen.x, screen.y);
+    osb.object.visible = true;
+
+    const widthAxis = new THREE.Vector3(1, 0, 0);
+    const beamA = new THREE.Vector3(-3, 5.5, 0);
+    const beamB = new THREE.Vector3(3, 5.5, 0);
+    const section = { y: 5.5, band: 1.8 };
+    const banded = d.facadeRoofBeamProfile(beamA, beamB, widthAxis, 12, section) || [];
+    const full = d.facadeRoofBeamProfile(beamA, beamB, widthAxis, 12, null) || [];
+
+    return {
+      targetCount: d.state.facadePurlinTargets.length,
+      blocked: blocked === null,
+      purlin: purlin?.element?.group?.label || null,
+      bandedCount: banded.length,
+      fullCount: full.length,
+      bandedMin: banded.length ? Math.min(...banded.map((point) => point.y)) : null,
+      fullMin: full.length ? Math.min(...full.map((point) => point.y)) : null,
+    };
+  });
+
+  expect(result.targetCount).toBeGreaterThanOrEqual(4);
+  expect(result.blocked).toBe(true);
+  expect(result.purlin).toBe('Koppelpfetten WD2');
+  expect(result.bandedCount).toBeGreaterThanOrEqual(3);
+  expect(result.fullCount).toBeGreaterThan(result.bandedCount);
+  expect(result.bandedMin).toBeGreaterThan(4.5);
+  expect(result.fullMin).toBeLessThan(3);
+});
+
+test('manual roof placement uses two eave points and a slope point', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/purlin-roof/gable.obj',
+    'tests/fixtures/purlin-roof/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first();
+  await card.locator('.facade-manual-wall-btn').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRoofManualMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 9, 10);
+    d.controls.target.set(0, 4.5, 1.5);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const startHit = {
+      point: new d.THREE.Vector3(-3, 4.51, 3),
+      normal: new d.THREE.Vector3(0, 1, 0),
+    };
+    const endHit = {
+      point: new d.THREE.Vector3(3, 4.51, 3),
+      normal: new d.THREE.Vector3(0, 1, 0),
+    };
+    const eaveFrame = d.facadeManualRoofEaveFrame(startHit, endHit);
+    const frame = d.facadeManualRoofFrame(eaveFrame, {
+      point: new d.THREE.Vector3(0, 4.81, 1),
+      normal: new d.THREE.Vector3(0, 1, 0),
+    });
+    d.state.facadeRoofManual = { startHit, endHit, eaveFrame, frame };
+    d.confirmFacadeManualRoof();
+
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    const params = row?.params || null;
+    const axisX = params ? new d.THREE.Vector3().fromArray(params.axisX) : null;
+    const axisY = params ? new d.THREE.Vector3().fromArray(params.axisY) : null;
+    const axisZ = params ? new d.THREE.Vector3().fromArray(params.axisZ) : null;
+    return {
+      rows: d.state.facadeRows.length,
+      manualRoof: params?.manualRoof === true,
+      headerCut: Boolean(globalThis.document.querySelector('.facade-row-cut')),
+      settingsCut: Boolean(globalThis.document.querySelector('.facade-cut-btn')),
+      kind: params?.kind,
+      width: params?.width,
+      length: params?.length,
+      origin: params?.origin,
+      orthogonal: axisX && axisY && axisZ
+        ? Math.abs(axisX.dot(axisY)) < 0.02
+          && Math.abs(axisX.dot(axisZ)) < 0.02
+          && Math.abs(axisY.dot(axisZ)) < 0.02
+        : false,
+      axisY: axisY?.toArray() || null,
+      axisZ: axisZ?.toArray() || null,
+    };
+  });
+
+  expect(result.rows).toBe(1);
+  expect(result.manualRoof).toBe(true);
+  expect(result.headerCut).toBe(true);
+  expect(result.settingsCut).toBe(true);
+  expect(result.kind).toBe('roof');
+  expect(result.width).toBeGreaterThan(5.7);
+  expect(result.width).toBeLessThan(6.3);
+  expect(result.length).toBeGreaterThan(1.5);
+  expect(result.orthogonal).toBe(true);
+  expect(result.axisY[1]).toBeGreaterThan(0.1);
+  expect(result.axisZ[1]).toBeGreaterThan(0);
+  expect(result.origin[1]).toBeCloseTo(4.51, 2);
+});
+
+test('manual roof handles change width, length, and normal offset', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, 0.98, -0.2],
+      width: 4,
+      length: 3,
+      sheetWidth: 2.16,
+      sheetHeight: 1,
+      effectiveWidth: 2.16,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 4, 12);
+    d.controls.target.set(0, 4, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeRoofHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const handle = (side) => d.facadeRoofHandleGroup.children
+      .find((child) => child.userData.facadeRoofHandle?.side === side);
+    const started = [];
+    const before = d.state.facadeRows[0].params;
+    const endScreen = project(handle('end').position);
+    const endTarget = project(new THREE.Vector3(6, 4, 0));
+    started.push(d.startFacadeRoofDrag(endScreen.x, endScreen.y));
+    d.updateFacadeRoofDrag(endTarget.x, endTarget.y, true);
+    d.finishFacadeRoofDrag();
+    const afterWidth = d.state.facadeRows[0].params;
+
+    const mid = new THREE.Vector3().fromArray(afterWidth.origin)
+      .addScaledVector(new THREE.Vector3().fromArray(afterWidth.axisX), afterWidth.width / 2);
+    const ridgeTarget = mid.clone()
+      .addScaledVector(new THREE.Vector3().fromArray(afterWidth.axisY), 4);
+    const ridgeScreen = project(handle('ridge').position);
+    const ridgeProjected = project(ridgeTarget);
+    started.push(d.startFacadeRoofDrag(ridgeScreen.x, ridgeScreen.y));
+    d.updateFacadeRoofDrag(ridgeProjected.x, ridgeProjected.y, true);
+    d.finishFacadeRoofDrag();
+    const afterLength = d.state.facadeRows[0].params;
+
+    const mid2 = new THREE.Vector3().fromArray(afterLength.origin)
+      .addScaledVector(new THREE.Vector3().fromArray(afterLength.axisX), afterLength.width / 2)
+      .addScaledVector(new THREE.Vector3().fromArray(afterLength.axisY), afterLength.length / 2);
+    const normalTarget = mid2.clone()
+      .addScaledVector(new THREE.Vector3().fromArray(afterLength.axisZ), 0.2);
+    const normalScreen = project(handle('normal').position);
+    const normalProjected = project(normalTarget);
+    started.push(d.startFacadeRoofDrag(normalScreen.x, normalScreen.y));
+    d.updateFacadeRoofDrag(normalProjected.x, normalProjected.y, true);
+    d.finishFacadeRoofDrag();
+    const afterNormal = d.state.facadeRows[0].params;
+
+    return {
+      handleCount: d.facadeRoofHandleGroup.children.length,
+      started,
+      beforeWidth: before.width,
+      afterWidth: afterWidth.width,
+      beforeLength: afterWidth.length,
+      afterLength: afterLength.length,
+      afterOffset: afterNormal.manualOffset,
+    };
+  });
+
+  expect(result.handleCount).toBe(5);
+  expect(result.started).toEqual([true, true, true]);
+  expect(result.afterWidth).toBeGreaterThan(result.beforeWidth + 1);
+  expect(result.afterLength).toBeGreaterThan(result.beforeLength + 0.5);
+  expect(result.afterOffset).toBeGreaterThan(0.05);
+});
+
+test('manual roof cuts apply, preview, remove, and restore', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, 0.98, -0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    const row = { group, params };
+    d.state.facadeRows.push(row);
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.startFacadeWallCut(0);
+    const shown = d.showFacadeWallCutPreview(
+      new THREE.Vector3(0, 4.5, 0),
+      new THREE.Vector3(0, 1, 0),
+    );
+    const preview = d.scene.getObjectByName('Facade cut preview');
+    const line = preview?.getObjectByName('Facade cut preview line');
+    const lineCount = line?.geometry?.attributes?.position?.count || 0;
+
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 4.5, 0),
+    });
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(1, 0, 0),
+      point: new THREE.Vector3(1, 0, 0),
+    });
+    const cutRow = d.state.facadeRows[0];
+    const sheetCounts = cutRow.group.children
+      .filter((child) => child.userData.facadeSheet)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+    const cutCount = cutRow.params.cutPlanes?.length || 0;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    const restored = await d.restoreFacadeProject(snapshot);
+    const restoredRow = d.state.facadeRows[0];
+    const restoredCounts = restoredRow.group.children
+      .filter((child) => child.userData.facadeSheet)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+
+    d.removeFacadeWallCuts(0);
+    const removedCount = d.state.facadeRows[0].params.cutPlanes?.length || 0;
+    return {
+      shown,
+      lineCount,
+      cutCount,
+      sheetCounts,
+      restoredRows: restored.rows,
+      restoredCuts: restoredRow.params.cutPlanes?.length || 0,
+      restoredCounts,
+      removedCount,
+    };
+  });
+
+  expect(result.shown).toBe(true);
+  expect(result.lineCount).toBeGreaterThan(0);
+  expect(result.cutCount).toBe(2);
+  expect(result.sheetCounts).toEqual([2, 2]);
+  expect(result.restoredRows).toBe(1);
+  expect(result.restoredCuts).toBe(2);
+  expect(result.restoredCounts).toEqual([2, 2]);
+  expect(result.removedCount).toBe(0);
+});
+
+test('manual roof builder applies cut planes to every roof sheet', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+      cutPlanes: [
+        { normal: [0, 1, 0], point: [0, 5, 0] },
+        { normal: [1, 0, 0], point: [1, 0, 0] },
+      ],
+    };
+    const group = d.buildFacadeRoof(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    const sheets = group.children.filter((child) => child.userData.facadeSheet);
+    return {
+      sheets: sheets.length,
+      counts: sheets.map((sheet) => (sheet.material.clippingPlanes || []).length),
+      manualRoof: d.state.facadeRows[0].params.manualRoof,
+    };
+  });
+
+  expect(result.manualRoof).toBe(true);
+  expect(result.sheets).toBe(2);
+  expect(result.counts).toEqual([2, 2]);
+});
+
 test('facade card color applies only to future rows of that element', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');

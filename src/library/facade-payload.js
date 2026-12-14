@@ -118,6 +118,12 @@ function normalizeRow(value, index) {
       throw invalid(`Facade row ${index} has no gable flag.`);
     }
     row.gable = value.gable;
+    if (value.manualRoof === true) row.manualRoof = true;
+    if (value.manualOffset != null) {
+      row.manualOffset = normalizeFinite(value.manualOffset, `row ${index} manualOffset`);
+    }
+    const roofCutPlanes = normalizeCutPlanes(value, `row ${index}`);
+    if (roofCutPlanes.length) row.cutPlanes = roofCutPlanes;
     return row;
   }
 

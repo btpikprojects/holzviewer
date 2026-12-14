@@ -695,18 +695,26 @@ function pickFacadeRoofPoint(clientX, clientY) {
   if (x < -1 || x > 1 || y < -1 || y > 1) return null;
 
   facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
-  const targets = [...new Set([
-    ...(state.facadePurlinTargets || []),
-    ...(state.facadeTargets || []),
-  ])]
-    .filter((element) => element?.object && isEffectivelyVisible(element.object))
-    .map((element) => element.object);
+  const purlinOnly = (state.facadePurlinTargets || []).length >= 4;
+  const targets = purlinOnly
+    ? elementPickTargets()
+    : [...new Set([
+      ...(state.facadePurlinTargets || []),
+      ...(state.facadeTargets || []),
+    ])]
+      .filter((element) => element?.object && isEffectivelyVisible(element.object))
+      .map((element) => element.object);
   if (!targets.length) return null;
 
   const hits = facadeRaycaster.intersectObjects(targets, true);
   for (const rawHit of hits) {
     if (!rawHit.face) continue;
     const element = facadeElementForHit(rawHit);
+    if (purlinOnly && (!element || !state.facadePurlinTargets?.includes(element))) {
+      // The first visible surface is OSB, a wall, bracing, or concrete. Do not
+      // look through it for a purlin behind.
+      return null;
+    }
     if (element && state.facadeConcreteTargets?.includes(element)) continue;
 
     const resolved = resolveBatchedHit(rawHit);
@@ -1776,6 +1784,18 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeRoofManualMode) {
+    const stage = state.facadeRoofManualStage;
+    dom.facadeHudText.textContent = stage === 'eave-first'
+      ? t('facadeRoofManualHintFirst')
+      : stage === 'eave-second'
+        ? t('facadeRoofManualHintSecond')
+        : t('facadeRoofManualHintSlope');
+    dom.facadeHudMeta.textContent = t('facadeRoofManualMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeRoofMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeRoofHintSecond')
@@ -2136,7 +2156,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       ? rowParams.cutPlanes.length
       : (rowParams.cutPlane ? 1 : 0);
     let rowCut = null;
-    if (rowParams.manualWall === true) {
+    if (rowParams.manualWall === true || rowParams.manualRoof === true) {
       rowCut = document.createElement('button');
       rowCut.type = 'button';
       rowCut.className = 'facade-row-cut';
@@ -2239,7 +2259,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
-    if (rowParams.manualWall === true) {
+    if (rowParams.manualWall === true || rowParams.manualRoof === true) {
       const cutActions = document.createElement('div');
       cutActions.className = 'facade-cut-actions';
       const cutButton = document.createElement('button');

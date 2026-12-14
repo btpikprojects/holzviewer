@@ -84,6 +84,8 @@ Wandtrapezblech and Trapezblech Dach default to RAL 9006 (`#c7d0da`) from the el
 
 The Wandtrapezblech card also has a manual row mode. Two snapped points define the sloped bottom line, a translucent line-and-wall preview follows the cursor, and the height is chosen with a live preview and a millimetre field. Manual rows show length handles at both ends, one wall-distance handle in the middle, and top/bottom height handles: the top arrow extends the sheet upward, the bottom arrow lowers the bottom edge while keeping the top fixed. The Cut action is available on the row header and in the expanded row settings; it previews the picked model plane and the line where every sheet in the row will be cut, then keeps the clicked side. Cuts accumulate: top/bottom faces trim height, left/right faces trim width (including sloped sides), Esc ends the cut session, and all cut planes are stored in the facade payload.
 
+Trapezblech Dach automatic placement now uses the first visible purlin: in models with purlins, clicking OSB, a wall, or bracing does not create a roof, and the purlin profile stays within the clicked roof section. The card also has a manual roof mode: two snapped clicks along the eave and a third click up the slope define one plane. Manual roof rows show width handles at both eave ends, length handles at the eave and ridge, and one normal-offset handle toward/away from the wood. The same repeatable Cut action, preview, count, remove-all, and save/restore apply; a gable is two manual rows.
+
 ## Graphics settings
 
 The gear button in the top bar opens a compact graphics panel:
