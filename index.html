@@ -355,6 +355,19 @@
   <button class="facade-hud-btn" id="btnFacadeSheets" type="button">Листы</button>
 </div>
 
+<div class="facade-mode-panel" id="facadeModePanel" hidden>
+  <span class="facade-mode-title" id="facadeModeTitle">Ряд</span>
+  <button class="facade-mode-btn" id="btnFacadeModeMove" type="button" data-facade-mode="move" aria-pressed="false">
+    <span class="facade-mode-dot" aria-hidden="true"></span><span class="facade-mode-label">Переместить</span>
+  </button>
+  <button class="facade-mode-btn" id="btnFacadeModeResize" type="button" data-facade-mode="resize" aria-pressed="false">
+    <span class="facade-mode-dot" aria-hidden="true"></span><span class="facade-mode-label">Длина/ширина</span>
+  </button>
+  <button class="facade-mode-btn" id="btnFacadeModeCut" type="button" data-facade-mode="cut" aria-pressed="false">
+    <span class="facade-mode-dot" aria-hidden="true"></span><span class="facade-mode-label">Подрез</span>
+  </button>
+</div>
+
 <div class="facade-height-panel" id="facadeHeightPanel" hidden>
   <span class="facade-height-label" id="facadeHeightLabel">Высота стены</span>
   <label class="facade-height-value">
@@ -718,6 +731,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=4b7ffbbc9a"></script>
+<script type="module" src="src/main.js?v=09a2b7b825"></script>
 </body>
 </html>

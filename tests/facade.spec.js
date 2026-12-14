@@ -6810,6 +6810,220 @@ test('manual roof third point may be below the eave', async ({ page }) => {
   expect(result.axisY[1]).toBeLessThan(-0.1);
 });
 
+test('Torblechkappe gets move handles, coordinates, size, and cuts', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Torblechkappe' }).first().click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTorblechMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const info = d.state.facadeGeometries?.torblechkappe;
+    if (!info) return { error: 'no torblechkappe geometry' };
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const width = info.base?.width || d.state.facadeBase?.width || 0.55;
+    const height = info.base?.height || d.state.facadeBase?.height || 0.38;
+    const params = {
+      kind: 'blende',
+      elementId: 'torblechkappe',
+      origin: [0, 2, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width,
+      height,
+      rowHeight: height,
+      effectiveWidth: width,
+      count: 1,
+      length: 2,
+      bottomY: 2,
+      offset: 0,
+      color: '#c7d0da',
+      strip: true,
+      cap: true,
+      stretch: true,
+    };
+    const group = d.buildFacadeCap(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    const panel = globalThis.document.getElementById('facadeModePanel');
+    const panelVisible = panel ? !panel.hidden : false;
+    const resizeActive = globalThis.document.getElementById('btnFacadeModeResize')
+      ?.getAttribute('aria-pressed') === 'true';
+    const cutEnabled = globalThis.document.getElementById('btnFacadeModeCut')?.disabled === false;
+    d.setFacadeEditMode('move');
+    const elevationVisible = d.facadeElevationHandleGroup.visible;
+    const beforeY = d.state.facadeRows[0].params.origin[1];
+
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 2, 8);
+    d.controls.target.set(0, 2, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeElevationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const upHandle = d.facadeElevationHandleGroup.children
+      .find((child) => child.userData.facadeElevationHandle?.side === 'up');
+    const screen = project(upHandle.position);
+    const box = new THREE.Box3().setFromObject(d.state.facadeRows[0].group);
+    const center = box.getCenter(new THREE.Vector3());
+    const target = project(center.clone().setY(center.y + 1));
+    const started = d.startFacadeElevationDrag(screen.x, screen.y);
+    d.updateFacadeElevationDrag(target.x, target.y, true);
+    d.finishFacadeElevationDrag();
+    const afterDragY = d.state.facadeRows[0].params.origin[1];
+
+    d.setFacadeEditMode('resize');
+    const worldY = globalThis.document.querySelectorAll('.facade-coord-row')[0]
+      ?.querySelectorAll('input')[1];
+    worldY.value = String(afterDragY + 1);
+    worldY.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const afterWorldY = d.state.facadeRows[0].params.origin[1];
+
+    const localY = globalThis.document.querySelectorAll('.facade-coord-row')[1]
+      ?.querySelectorAll('input')[1];
+    localY.value = String(Math.round((afterWorldY + 0.5) * 1000));
+    localY.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const afterLocalY = d.state.facadeRows[0].params.origin[1];
+
+    const lengthInput = globalThis.document.querySelectorAll('.facade-coord-row')[2]
+      ?.querySelectorAll('input')[0];
+    lengthInput.value = '4';
+    lengthInput.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    const afterLength = d.state.facadeRows[0].params.length;
+
+    d.startFacadeWallCut(0);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 3, 0),
+    });
+    const cutRow = d.state.facadeRows[0];
+    const cutPlanes = cutRow.group.children
+      .filter((child) => child.userData.facadeSheet)
+      .map((sheet) => (sheet.material.clippingPlanes || []).length);
+    d.removeFacadeWallCuts(0);
+    const removedCuts = d.state.facadeRows[0].params.cutPlanes || [];
+
+    return {
+      panelVisible,
+      editRow: d.state.facadeEditRow,
+      editMode: d.state.facadeEditMode,
+      cutMode: d.state.facadeCutMode,
+      rowCount: d.state.facadeRows.length,
+      resizeActive,
+      cutEnabled,
+      elevationVisible,
+      started,
+      beforeY,
+      afterDragY,
+      afterWorldY,
+      afterLocalY,
+      afterLength,
+      cutPlanes,
+      removedCuts,
+    };
+  });
+
+  expect(result.error).toBeUndefined();
+  expect(result.panelVisible).toBe(true);
+  expect(result.resizeActive).toBe(true);
+  expect(result.cutEnabled).toBe(true);
+  expect(result.elevationVisible).toBe(true);
+  expect(result.started).toBe(true);
+  expect(result.afterDragY).toBeGreaterThan(result.beforeY + 0.2);
+  expect(result.afterWorldY).toBeGreaterThan(result.afterDragY + 0.5);
+  expect(result.afterLocalY).toBeGreaterThan(result.afterWorldY + 0.2);
+  expect(result.afterLength).toBe(4);
+  expect(result.cutPlanes.length).toBeGreaterThan(0);
+  expect(result.cutPlanes.every((count) => count > 0)).toBe(true);
+  expect(result.removedCuts).toEqual([]);
+});
+
+test('manual roof can grow beyond 49 sheets and keeps the saved width', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, 0.98, -0.2],
+      width: 8,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.035,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeRoofGeometry(0, { width: 60, length: 8 });
+    const widened = d.state.facadeRows[0];
+    const sheets = widened.group.children.filter((child) => child.userData.facadeSheet);
+    const snapshot = d.createFacadeSnapshot();
+    const savedWidth = snapshot.rows[0].width;
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const restoredWidth = d.state.facadeRows[0].params.width;
+    return {
+      width: widened.params.width,
+      sheetCount: sheets.length,
+      savedWidth,
+      restoredWidth,
+    };
+  });
+
+  expect(result.width).toBe(60);
+  expect(result.sheetCount).toBeGreaterThan(49);
+  expect(result.savedWidth).toBe(60);
+  expect(result.restoredWidth).toBe(60);
+});
+
 test('manual roof handles change width, length, and normal offset', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');

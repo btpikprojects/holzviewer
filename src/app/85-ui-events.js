@@ -325,6 +325,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
+  if (startFacadeElevationDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -339,11 +343,13 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
-  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag && !state.facadeRoofDrag) {
+  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
+    && !state.facadeRoofDrag && !state.facadeElevationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
     updateFacadeWallHover(event.clientX, event.clientY);
     updateFacadeRoofHover(event.clientX, event.clientY);
+    updateFacadeElevationHover(event.clientX, event.clientY);
   }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
@@ -355,6 +361,10 @@ window.addEventListener('pointermove', (event) => {
   }
   if (state.facadeRoofDrag) {
     updateFacadeRoofDrag(event.clientX, event.clientY);
+    return;
+  }
+  if (state.facadeElevationDrag) {
+    updateFacadeElevationDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBlendeDrag) {
@@ -408,6 +418,12 @@ window.addEventListener('pointerup', (event) => {
   if (state.facadeRoofDrag) {
     updateFacadeRoofDrag(event.clientX, event.clientY, true);
     finishFacadeRoofDrag();
+    canvasPress = null;
+    return;
+  }
+  if (state.facadeElevationDrag) {
+    updateFacadeElevationDrag(event.clientX, event.clientY, true);
+    finishFacadeElevationDrag();
     canvasPress = null;
     return;
   }
@@ -466,6 +482,7 @@ window.addEventListener('pointercancel', (event) => {
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeRoofDrag) cancelFacadeRoofDrag();
+  if (state.facadeElevationDrag) cancelFacadeElevationDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
@@ -590,6 +607,12 @@ window.addEventListener('keydown', (event) => {
   if (state.facadeRoofDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeRoofDrag();
+    return;
+  }
+
+  if (state.facadeElevationDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeElevationDrag();
     return;
   }
 

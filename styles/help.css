@@ -191,6 +191,84 @@
     transform: translate(-50%, 0);
   }
 
+  .facade-mode-panel {
+    position: fixed;
+    left: 50%;
+    bottom: 60px;
+    z-index: 32;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid rgba(255, 154, 47, .32);
+    border-radius: 4px;
+    background: rgba(12, 16, 22, .92);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .05);
+    backdrop-filter: blur(18px);
+    transform: translateX(-50%);
+  }
+
+  .facade-mode-panel[hidden] { display: none; }
+
+  .facade-mode-title {
+    padding: 0 4px;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .facade-mode-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+  }
+
+  .facade-mode-btn:hover {
+    color: var(--text);
+    border-color: rgba(255, 154, 47, .4);
+    background: rgba(255, 154, 47, .08);
+  }
+
+  .facade-mode-btn.active {
+    color: #ffb25c;
+    border-color: rgba(255, 154, 47, .55);
+    background: rgba(255, 154, 47, .14);
+  }
+
+  .facade-mode-btn:disabled {
+    opacity: .36;
+    cursor: not-allowed;
+  }
+
+  .facade-mode-dot {
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .5;
+  }
+
+  .facade-mode-btn.active .facade-mode-dot {
+    opacity: 1;
+    box-shadow: 0 0 8px currentColor;
+  }
+
   .facade-hud-dot {
     width: 7px;
     height: 7px;
@@ -604,6 +682,73 @@
   .facade-group-settings .facade-number input { width: 58px; height: 23px; font-size: 9.5px; }
   .facade-group-settings .facade-color-btn { min-height: 23px; }
   .facade-group-settings .facade-color-name { max-width: 92px; }
+
+  .facade-coords {
+    padding: 4px 6px 5px;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, .12);
+  }
+
+  .facade-coords summary {
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .facade-coord-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 5px;
+  }
+
+  .facade-coord-heading {
+    flex-basis: 100%;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .facade-coord-field {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1 1 28%;
+    min-width: 0;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .facade-coord-field input {
+    width: 100%;
+    min-width: 0;
+    height: 22px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, .22);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 9px;
+    outline: none;
+  }
+
+  .facade-coord-field input:focus {
+    border-color: rgba(215, 255, 99, .42);
+    box-shadow: 0 0 0 2px rgba(215, 255, 99, .06);
+  }
+
+  .facade-coord-unit {
+    flex: none;
+    color: var(--dim);
+    font-size: 8px;
+  }
 
   .facade-setting-row {
     display: flex;

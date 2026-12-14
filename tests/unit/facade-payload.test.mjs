@@ -337,11 +337,13 @@ test('creates a BSH1 strip payload with a bottom offset', () => {
       bottomY: 3.2,
       color: '#383e42',
       offset: -0.02,
+      cutPlanes: [{ normal: [0, 1, 0], point: [0, 3, 0] }],
     }],
   });
   const row = payload.rows[0];
   assert.equal(row.kind, 'blende');
   assert.equal(row.elementId, 'bsh1');
+  assert.equal(row.cutPlanes?.length, 1);
   assert.equal(row.strip, true);
   assert.equal(row.width, 3.55);
   assert.equal(row.effectiveWidth, 3.43);
@@ -557,9 +559,11 @@ test('creates a base profile payload with overlap and curb profile', () => {
       color: '#383e42',
       offset: 0,
       bottomProfile,
+      cutPlanes: [{ normal: [0, 1, 0], point: [0, 1, 0] }],
     }],
   });
   assert.equal(payload.rows[0].kind, 'base');
+  assert.equal(payload.rows[0].cutPlanes?.length, 1);
   assert.equal(payload.rows[0].overlap, 0.21);
   assert.equal(payload.rows[0].width, 4.5);
   assert.equal(payload.rows[0].seatOffset, -0.034);

@@ -147,6 +147,8 @@ function normalizeRow(value, index) {
     }
     const bottomProfile = normalizeBottomProfile(value.bottomProfile, `row ${index} bottomProfile`);
     if (bottomProfile) row.bottomProfile = bottomProfile;
+    const baseCutPlanes = normalizeCutPlanes(value, `row ${index}`);
+    if (baseCutPlanes.length) row.cutPlanes = baseCutPlanes;
     return row;
   }
 
@@ -174,6 +176,8 @@ function normalizeRow(value, index) {
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }
+    const blendeCutPlanes = normalizeCutPlanes(value, `row ${index}`);
+    if (blendeCutPlanes.length) row.cutPlanes = blendeCutPlanes;
     return row;
   }
 

@@ -164,6 +164,11 @@ facadeRoofHandleGroup.name = 'Facade roof handles';
 facadeRoofHandleGroup.visible = false;
 scene.add(facadeRoofHandleGroup);
 
+const facadeElevationHandleGroup = new THREE.Group();
+facadeElevationHandleGroup.name = 'Facade elevation handles';
+facadeElevationHandleGroup.visible = false;
+scene.add(facadeElevationHandleGroup);
+
 const hoverHighlightGroup = new THREE.Group();
 hoverHighlightGroup.name = 'Hover highlight';
 scene.add(hoverHighlightGroup);
@@ -6744,6 +6749,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
+  if (startFacadeElevationDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -6758,11 +6767,13 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
-  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag && !state.facadeRoofDrag) {
+  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
+    && !state.facadeRoofDrag && !state.facadeElevationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
     updateFacadeWallHover(event.clientX, event.clientY);
     updateFacadeRoofHover(event.clientX, event.clientY);
+    updateFacadeElevationHover(event.clientX, event.clientY);
   }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY);
@@ -6774,6 +6785,10 @@ window.addEventListener('pointermove', (event) => {
   }
   if (state.facadeRoofDrag) {
     updateFacadeRoofDrag(event.clientX, event.clientY);
+    return;
+  }
+  if (state.facadeElevationDrag) {
+    updateFacadeElevationDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBlendeDrag) {
@@ -6827,6 +6842,12 @@ window.addEventListener('pointerup', (event) => {
   if (state.facadeRoofDrag) {
     updateFacadeRoofDrag(event.clientX, event.clientY, true);
     finishFacadeRoofDrag();
+    canvasPress = null;
+    return;
+  }
+  if (state.facadeElevationDrag) {
+    updateFacadeElevationDrag(event.clientX, event.clientY, true);
+    finishFacadeElevationDrag();
     canvasPress = null;
     return;
   }
@@ -6885,6 +6906,7 @@ window.addEventListener('pointercancel', (event) => {
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeRoofDrag) cancelFacadeRoofDrag();
+  if (state.facadeElevationDrag) cancelFacadeElevationDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.customOrbit) {
     state.customOrbit.pendingYaw = 0;
@@ -7009,6 +7031,12 @@ window.addEventListener('keydown', (event) => {
   if (state.facadeRoofDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeRoofDrag();
+    return;
+  }
+
+  if (state.facadeElevationDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelFacadeElevationDrag();
     return;
   }
 
@@ -8959,8 +8987,42 @@ function clearFacadeMarker() {
   state.facadeMarker = null;
 }
 
+function updateFacadeModePanel() {
+  if (!dom.facadeModePanel) return;
+  const rowIndex = state.facadeEditRow;
+  const row = Number.isInteger(rowIndex) ? state.facadeRows[rowIndex] : null;
+  const placementActive = state.facadeCutMode
+    || state.facadeWallManualMode
+    || state.facadeRoofManualMode;
+  const visible = Boolean(row) && !placementActive;
+  dom.facadeModePanel.hidden = !visible;
+  if (!visible) return;
+
+  dom.facadeModeTitle.textContent = `${t('facadeModeTitle')} ${rowIndex + 1}`;
+  const buttons = [
+    ['move', dom.btnFacadeModeMove, 'facadeModeMove', 'facadeModeMoveTitle'],
+    ['resize', dom.btnFacadeModeResize, 'facadeModeResize', 'facadeModeResizeTitle'],
+    ['cut', dom.btnFacadeModeCut, 'facadeModeCut', 'facadeModeCutTitle'],
+  ];
+  for (const [mode, button, label, title] of buttons) {
+    if (!button) continue;
+    button.querySelector('.facade-mode-label').textContent = t(label);
+    button.title = t(title);
+    button.setAttribute('aria-pressed', String(state.facadeEditMode === mode));
+    button.classList.toggle('active', state.facadeEditMode === mode);
+  }
+  if (dom.btnFacadeModeCut) {
+    const canCut = Boolean(row);
+    dom.btnFacadeModeCut.disabled = !canCut;
+    dom.btnFacadeModeCut.title = canCut
+      ? t('facadeModeCutTitle')
+      : t('facadeModeCutUnavailable');
+  }
+}
+
 function updateFacadeHud() {
   if (!dom.facadeHudText || !dom.facadeHudMeta) return;
+  updateFacadeModePanel();
 
   if (state.facadeCutMode) {
     dom.facadeHudText.textContent = state.facadeCutStage === 'side'
@@ -9156,6 +9218,119 @@ function setFacadeEyeState(control, visible, label) {
   control.button.classList.toggle('is-hidden', !visible);
   control.button.setAttribute('aria-pressed', String(visible));
   control.button.setAttribute('aria-label', `${visible ? t('historyHide') : t('historyShow')} ${label}`);
+}
+
+function createFacadeCoordinateField(label, value, step, unit, onCommit) {
+  const field = document.createElement('label');
+  field.className = 'facade-coord-field';
+  const name = document.createElement('span');
+  name.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = String(step);
+  input.value = value;
+  input.setAttribute('aria-label', `${label}, ${unit}`);
+  const suffix = document.createElement('span');
+  suffix.className = 'facade-coord-unit';
+  suffix.textContent = unit;
+  input.addEventListener('change', onCommit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCommit();
+    input.blur();
+  });
+  field.append(name, input, suffix);
+  return { field, input };
+}
+
+function createFacadeCoordinateSettings(row, rowIndex) {
+  const details = document.createElement('details');
+  details.className = 'facade-coords';
+  details.open = state.facadeCoordsOpen === true;
+  details.addEventListener('toggle', () => {
+    state.facadeCoordsOpen = details.open;
+  });
+  const summary = document.createElement('summary');
+  summary.textContent = t('facadeCoordsTitle');
+  details.append(summary);
+
+  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const local = facadeRowLocalPosition(row) || new THREE.Vector3();
+  const worldRow = document.createElement('div');
+  worldRow.className = 'facade-coord-row';
+  const worldTitle = document.createElement('span');
+  worldTitle.className = 'facade-coord-heading';
+  worldTitle.textContent = t('facadeCoordsWorld');
+  worldRow.append(worldTitle);
+  const worldX = createFacadeCoordinateField('X', origin.x.toFixed(3), '0.001', 'м', () => {});
+  const worldY = createFacadeCoordinateField('Y', origin.y.toFixed(3), '0.001', 'м', () => {});
+  const worldZ = createFacadeCoordinateField('Z', origin.z.toFixed(3), '0.001', 'м', () => {});
+  const applyWorld = () => {
+    const x = Number(worldX.input.value);
+    const y = Number(worldY.input.value);
+    const z = Number(worldZ.input.value);
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowWorldPosition(rowIndex, new THREE.Vector3(x, y, z));
+  };
+  for (const field of [worldX, worldY, worldZ]) {
+    field.input.onchange = applyWorld;
+  }
+  worldRow.append(worldX.field, worldY.field, worldZ.field);
+
+  const localRow = document.createElement('div');
+  localRow.className = 'facade-coord-row';
+  const localTitle = document.createElement('span');
+  localTitle.className = 'facade-coord-heading';
+  localTitle.textContent = t('facadeCoordsLocal');
+  localRow.append(localTitle);
+  const localX = createFacadeCoordinateField('X', String(Math.round(local.x * 1000)), '1', 'мм', () => {});
+  const localY = createFacadeCoordinateField('Y', String(Math.round(local.y * 1000)), '1', 'мм', () => {});
+  const localZ = createFacadeCoordinateField('Z', String(Math.round(local.z * 1000)), '1', 'мм', () => {});
+  const applyLocal = () => {
+    const x = Number(localX.input.value) / 1000;
+    const y = Number(localY.input.value) / 1000;
+    const z = Number(localZ.input.value) / 1000;
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowLocalPosition(rowIndex, new THREE.Vector3(x, y, z));
+  };
+  for (const field of [localX, localY, localZ]) {
+    field.input.onchange = applyLocal;
+  }
+  localRow.append(localX.field, localY.field, localZ.field);
+
+  const sizeRow = document.createElement('div');
+  sizeRow.className = 'facade-coord-row';
+  const sizeTitle = document.createElement('span');
+  sizeTitle.className = 'facade-coord-heading';
+  sizeTitle.textContent = t('facadeSizeLength') + ' / ' + t('facadeSizeWidth');
+  sizeRow.append(sizeTitle);
+  const lengthValue = Number.isFinite(Number(row.params.length)) ? Number(row.params.length) : 0;
+  const widthValue = Number.isFinite(Number(row.params.width)) ? Number(row.params.width) : 0;
+  const lengthField = createFacadeCoordinateField(t('facadeSizeLength'), lengthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});
+  const widthField = createFacadeCoordinateField(t('facadeSizeWidth'), widthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});
+  const applySize = () => {
+    const length = Number(lengthField.input.value);
+    const width = Number(widthField.input.value);
+    if (!Number.isFinite(length) || !Number.isFinite(width) || length <= 0 || width <= 0) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowSize(rowIndex, { length, width });
+  };
+  lengthField.input.onchange = applySize;
+  widthField.input.onchange = applySize;
+  sizeRow.append(lengthField.field, widthField.field);
+
+  details.append(worldRow, localRow, sizeRow);
+  return details;
 }
 
 function renderFacadeSheetPanel(openPanel = false) {
@@ -9460,7 +9635,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
-    if (rowParams.manualWall === true || rowParams.manualRoof === true) {
+    if (rowIndex >= 0) {
       const cutActions = document.createElement('div');
       cutActions.className = 'facade-cut-actions';
       const cutButton = document.createElement('button');
@@ -9493,6 +9668,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     }
 
     settings.append(colorButton);
+    settings.append(createFacadeCoordinateSettings(row, rowIndex));
     if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
       settings.prepend(offsetRow);
     }
@@ -9886,7 +10062,9 @@ function refreshFacadeSheets(openPanel = false) {
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
   updateFacadeWallHandle();
+  updateFacadeRoofHandle();
   refreshFacadeShadowFlags();
+  updateFacadeEditHandles();
 }
 
 function facadeSheetIndex(row, sheet) {
@@ -9970,6 +10148,7 @@ function deleteFacadeSheet(sheet) {
 // The wall sheet geometry starts at its back face. Keep only a small
 // ventilation gap from the wood; the corrugation adds its own depth.
 const FACADE_WALL_STANDOFF = 0.005;
+const FACADE_MAX_ROW_SIZE = 500;
 const FACADE_CAP_BOARD_GAP = 0.001;
 const FACADE_UNDER_FORWARD_OFFSET = 0.009;
 const FACADE_DETAIL_WIDTH = 0.071;
@@ -10080,10 +10259,8 @@ function selectFacadeSheet(sheet) {
   state.facadeRoofHandleRow = sheet.row?.params?.manualRoof === true
     ? sheet.rowIndex
     : null;
-  updateFacadeBaseHandle();
-  updateFacadeBlendeHandle();
-  updateFacadeWallHandle();
-  updateFacadeRoofHandle();
+  state.facadeEditRow = Number.isInteger(sheet.rowIndex) ? sheet.rowIndex : null;
+  updateFacadeEditHandles();
   if (sheet.row?.params?.detail === true) {
     state.facadeCollapsedTypes.delete(facadeDetailKey(sheet.row));
     state.facadeExpandedRows.add(facadeDetailExpandKey(sheet.row));
@@ -10290,6 +10467,10 @@ function clearFacadeSelection() {
   hideFacadeBaseHandles();
   hideFacadeBlendeHandles();
   hideFacadeWallHandles();
+  hideFacadeRoofHandles();
+  hideFacadeElevationHandles();
+  state.facadeEditRow = null;
+  updateFacadeModePanel();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
   clearFacadeSheetOutline();
@@ -10834,6 +11015,7 @@ function buildFacadeBase(params) {
         side: THREE.DoubleSide,
       }));
   material.color.set(params.color || state.facadeColor);
+  const rowCutPlanes = facadeWallCutPlanes(params);
 
   const group = new THREE.Group();
   group.name = 'Facade base';
@@ -10886,6 +11068,13 @@ function buildFacadeBase(params) {
       mesh.position.copy(origin).addScaledVector(axisX, cursor);
       mesh.position.y = baseY;
       mesh.quaternion.setFromRotationMatrix(basis);
+      if (rowCutPlanes.length) {
+        const cutMaterial = material.clone();
+        cutMaterial.clippingPlanes = rowCutPlanes;
+        cutMaterial.clipShadows = true;
+        mesh.material = cutMaterial;
+        mesh.userData.ownsFacadeMaterial = true;
+      }
 
       const sheetData = {
         mesh: null,
@@ -10969,6 +11158,7 @@ function buildFacadeBlende(params) {
   group.userData.rowMaterial = material;
 
   const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
+  const rowCutPlanes = facadeWallCutPlanes(params);
   for (let index = 0; index < count; index += 1) {
     if (skipped.has(index)) continue;
     const leftOffset = index * effectiveWidth;
@@ -10990,6 +11180,7 @@ function buildFacadeBlende(params) {
         origin.clone().addScaledVector(axisX, rowLength),
       ));
     }
+    if (rowCutPlanes.length) clippingPlanes.push(...rowCutPlanes);
 
     let sheetMaterial = material;
     let ownsMaterial = false;
@@ -11080,6 +11271,7 @@ function buildFacadeCap(params) {
         side: THREE.DoubleSide,
       }));
   material.color.set(params.color || state.facadeColor);
+  const rowCutPlanes = facadeWallCutPlanes(params);
 
   const group = new THREE.Group();
   group.name = 'Facade cap';
@@ -11134,6 +11326,7 @@ function buildFacadeCap(params) {
         origin.clone().addScaledVector(axisX, rowLength),
       ));
     }
+    if (rowCutPlanes.length) clippingPlanes.push(...rowCutPlanes);
 
     let sheetMaterial = material;
     let ownsMaterial = false;
@@ -11194,6 +11387,11 @@ function ensureFacadeBaseHandles() {
 
 function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   const handles = ensureFacadeBaseHandles();
+  if (state.facadeEditMode !== 'resize' || state.facadeCutMode) {
+    facadeBaseHandleGroup.visible = false;
+    state.facadeBaseHoverSide = null;
+    return false;
+  }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
   if (!row || row.params?.kind !== 'base') {
@@ -11325,6 +11523,11 @@ function facadeWallRowFrame(row) {
 
 function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   const handles = ensureFacadeWallHandles();
+  if (state.facadeEditMode !== 'resize' || state.facadeCutMode) {
+    facadeWallHandleGroup.visible = false;
+    state.facadeWallHoverSide = null;
+    return false;
+  }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
   const frame = facadeWallRowFrame(row);
@@ -11501,6 +11704,11 @@ function facadeRoofRowFrame(row) {
 
 function updateFacadeRoofHandle(rowIndex = state.facadeRoofHandleRow) {
   const handles = ensureFacadeRoofHandles();
+  if (state.facadeEditMode !== 'resize' || state.facadeCutMode) {
+    facadeRoofHandleGroup.visible = false;
+    state.facadeRoofHoverSide = null;
+    return false;
+  }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const frame = facadeRoofRowFrame(state.facadeRows[index]);
   if (!frame) {
@@ -11596,6 +11804,251 @@ function updateFacadeRoofHandleAnimation(delta, time) {
       delta,
     );
   }
+}
+
+let facadeElevationHandles = null;
+
+function ensureFacadeElevationHandles() {
+  if (facadeElevationHandles) return facadeElevationHandles;
+  const makeArrow = () => {
+    const arrow = createFacadeHandleArrow();
+    const fill = arrow.userData.fillMaterial;
+    if (fill) {
+      fill.color.set(0x67ffb0);
+      fill.emissive.set(0x00552a);
+      fill.emissiveIntensity = 0.35;
+    }
+    facadeElevationHandleGroup.add(arrow);
+    return arrow;
+  };
+  facadeElevationHandles = { up: makeArrow(), down: makeArrow() };
+  return facadeElevationHandles;
+}
+
+function updateFacadeElevationHandle(rowIndex = state.facadeElevationRow) {
+  const handles = ensureFacadeElevationHandles();
+  const index = Number.isInteger(rowIndex) ? rowIndex : -1;
+  const row = state.facadeRows[index];
+  if (!row || state.facadeEditMode !== 'move' || state.facadeCutMode) {
+    facadeElevationHandleGroup.visible = false;
+    state.facadeElevationRow = null;
+    state.facadeElevationHoverSide = null;
+    return false;
+  }
+  const box = new THREE.Box3().setFromObject(row.group);
+  if (box.isEmpty()) {
+    facadeElevationHandleGroup.visible = false;
+    return false;
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const offset = Math.max(0.18, Math.min(0.7, size.y * 0.28 + 0.12));
+  const up = new THREE.Vector3(0, 1, 0);
+  handles.up.position.set(center.x, box.max.y + 0.15, center.z);
+  handles.up.quaternion.setFromUnitVectors(up, up.clone());
+  handles.down.position.set(center.x, box.min.y - 0.15, center.z);
+  handles.down.quaternion.setFromUnitVectors(up, up.clone().negate());
+  handles.up.userData.facadeElevationHandle = { rowIndex: index, side: 'up' };
+  handles.down.userData.facadeElevationHandle = { rowIndex: index, side: 'down' };
+  state.facadeElevationRow = index;
+  facadeElevationHandleGroup.visible = true;
+  return true;
+}
+
+function hideFacadeElevationHandles() {
+  facadeElevationHandleGroup.visible = false;
+  state.facadeElevationRow = null;
+  state.facadeElevationHoverSide = null;
+}
+
+function pickFacadeElevationHandle(clientX, clientY) {
+  if (!facadeElevationHandleGroup.visible || !facadeElevationHandles) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  let best = null;
+  for (const side of ['up', 'down']) {
+    const handle = facadeElevationHandles[side];
+    const point = handle.position.clone().project(camera);
+    const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const screenY = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    const distance = Math.hypot(clientX - screenX, clientY - screenY);
+    if (distance > 16) continue;
+    if (!best || distance < best.distance) best = { side, distance };
+  }
+  return best;
+}
+
+function updateFacadeElevationHover(clientX, clientY) {
+  if (!facadeElevationHandleGroup.visible || state.facadeElevationDrag) return;
+  const hit = pickFacadeElevationHandle(clientX, clientY);
+  state.facadeElevationHoverSide = hit?.side || null;
+}
+
+function updateFacadeElevationHandleAnimation(delta, time) {
+  if (!facadeElevationHandleGroup.visible || !facadeElevationHandles) return;
+  const dragSide = state.facadeElevationDrag?.side || null;
+  for (const side of ['up', 'down']) {
+    const handle = facadeElevationHandles[side];
+    const fill = handle.userData.fillMaterial;
+    if (!fill) continue;
+    const hovering = state.facadeElevationHoverSide === side;
+    const dragging = dragSide === side;
+    const targetScale = dragging
+      ? 1.28 + Math.sin(time * 10) * 0.06
+      : hovering
+        ? 1.16
+        : 1;
+    const scale = THREE.MathUtils.damp(handle.scale.x, targetScale, 14, delta);
+    handle.scale.setScalar(scale);
+    fill.color.lerp(
+      dragging ? new THREE.Color(0x9dffd0) : hovering ? new THREE.Color(0x86ffc4) : new THREE.Color(0x67ffb0),
+      1 - Math.exp(-14 * delta),
+    );
+  }
+}
+
+function updateFacadeEditHandles() {
+  if (!Number.isInteger(state.facadeEditRow) || !state.facadeRows[state.facadeEditRow]) {
+    hideFacadeElevationHandles();
+    if (state.facadeEditMode === 'move' || state.facadeCutMode) {
+      hideFacadeBaseHandles();
+      hideFacadeBlendeHandles();
+      hideFacadeWallHandles();
+      hideFacadeRoofHandles();
+    } else {
+      updateFacadeBaseHandle();
+      updateFacadeBlendeHandle();
+      updateFacadeWallHandle();
+      updateFacadeRoofHandle();
+    }
+    updateFacadeModePanel();
+    return;
+  }
+  if (state.facadeCutMode) {
+    facadeBaseHandleGroup.visible = false;
+    facadeBlendeHandleGroup.visible = false;
+    facadeWallHandleGroup.visible = false;
+    facadeRoofHandleGroup.visible = false;
+    hideFacadeElevationHandles();
+    updateFacadeModePanel();
+    return;
+  }
+  if (state.facadeEditMode === 'move') {
+    facadeBaseHandleGroup.visible = false;
+    facadeBlendeHandleGroup.visible = false;
+    facadeWallHandleGroup.visible = false;
+    facadeRoofHandleGroup.visible = false;
+    updateFacadeElevationHandle(state.facadeEditRow);
+  } else {
+    hideFacadeElevationHandles();
+    updateFacadeBaseHandle();
+    updateFacadeBlendeHandle();
+    updateFacadeWallHandle();
+    updateFacadeRoofHandle();
+  }
+  updateFacadeModePanel();
+}
+
+function setFacadeEditMode(mode) {
+  if (!['move', 'resize', 'cut'].includes(mode)) return;
+  if (mode === 'cut') {
+    const row = state.facadeRows[state.facadeEditRow];
+    if (!row) return;
+    startFacadeWallCut(state.facadeEditRow);
+    return;
+  }
+  state.facadeEditMode = mode;
+  updateFacadeEditHandles();
+}
+
+function startFacadeElevationDrag(clientX, clientY) {
+  const hit = pickFacadeElevationHandle(clientX, clientY);
+  if (!hit) return false;
+  const rowIndex = state.facadeElevationRow;
+  const row = state.facadeRows[rowIndex];
+  if (!row) return false;
+  const box = new THREE.Box3().setFromObject(row.group);
+  if (box.isEmpty()) return false;
+  const center = box.getCenter(new THREE.Vector3());
+  const toCamera = camera.position.clone().sub(center);
+  toCamera.y = 0;
+  if (toCamera.lengthSq() < 1e-6) toCamera.set(0, 0, 1);
+  toCamera.normalize();
+  const rect = dom.canvas.getBoundingClientRect();
+  const worldPerPixel = rect.height
+    ? (2 * camera.position.distanceTo(center)
+      * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / rect.height
+    : 0.01;
+  state.facadeElevationDrag = {
+    rowIndex,
+    side: hit.side,
+    beforeParams: cloneFacadeParams(row.params),
+    origin: new THREE.Vector3().fromArray(row.params.origin || []),
+    center,
+    planeNormal: toCamera,
+    startClientY: clientY,
+    worldPerPixel: Number.isFinite(worldPerPixel) ? worldPerPixel : 0.01,
+    lastUpdate: 0,
+  };
+  state.facadeElevationHoverSide = hit.side;
+  return true;
+}
+
+function updateFacadeElevationDrag(clientX, clientY, force = false) {
+  const drag = state.facadeElevationDrag;
+  if (!drag) return;
+  const now = performance.now();
+  if (!force && now - drag.lastUpdate < 40) return;
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+    drag.planeNormal,
+    drag.center,
+  );
+  const ray = facadePointerRay(clientX, clientY);
+  const target = ray?.intersectPlane(plane, new THREE.Vector3());
+  let deltaY = target ? target.y - drag.origin.y : null;
+  if (deltaY === null || !Number.isFinite(deltaY)) {
+    deltaY = (drag.startClientY - clientY) * drag.worldPerPixel;
+  }
+  if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 1e-5) return;
+  drag.lastUpdate = now;
+  replaceFacadeAnyRow(
+    drag.rowIndex,
+    shiftFacadeRowParams(drag.beforeParams, new THREE.Vector3(0, deltaY, 0)),
+  );
+  updateFacadeElevationHandle(drag.rowIndex);
+}
+
+function finishFacadeElevationDrag() {
+  const drag = state.facadeElevationDrag;
+  if (!drag) return;
+  state.facadeElevationDrag = null;
+  state.facadeElevationHoverSide = null;
+  const row = state.facadeRows[drag.rowIndex];
+  if (!row) return;
+  const finalParams = cloneFacadeParams(row.params);
+  const before = drag.beforeParams;
+  const unchanged = Math.abs(finalParams.origin[1] - before.origin[1]) < 0.002
+    && JSON.stringify(finalParams.bottomProfile) === JSON.stringify(before.bottomProfile);
+  if (unchanged) {
+    updateFacadeElevationHandle(drag.rowIndex);
+    return;
+  }
+  replaceFacadeAnyRow(drag.rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeAnyRow(drag.rowIndex, finalParams);
+  });
+  updateFacadeElevationHandle(drag.rowIndex);
+}
+
+function cancelFacadeElevationDrag(restore = true) {
+  const drag = state.facadeElevationDrag;
+  if (!drag) return;
+  state.facadeElevationDrag = null;
+  state.facadeElevationHoverSide = null;
+  if (restore && drag.beforeParams) {
+    replaceFacadeAnyRow(drag.rowIndex, drag.beforeParams);
+  }
+  updateFacadeElevationHandle(drag.rowIndex);
 }
 
 function facadeWallCount(length, width, effectiveWidth) {
@@ -11712,10 +12165,10 @@ function setFacadeRoofGeometry(rowIndex, {
     );
   }
   if (width !== null && Number.isFinite(Number(width))) {
-    params.width = THREE.MathUtils.clamp(Number(width), 0.25, 50);
+    params.width = THREE.MathUtils.clamp(Number(width), 0.25, FACADE_MAX_ROW_SIZE);
   }
   if (length !== null && Number.isFinite(Number(length))) {
-    params.length = THREE.MathUtils.clamp(Number(length), 0.25, 50);
+    params.length = THREE.MathUtils.clamp(Number(length), 0.25, FACADE_MAX_ROW_SIZE);
   }
   params.origin = nextOrigin.toArray();
   params.bottomY = nextOrigin.y;
@@ -11804,7 +12257,7 @@ function updateFacadeRoofDrag(clientX, clientY, force = false) {
       setFacadeRoofGeometry(drag.rowIndex, { width: t });
     } else {
       const endT = drag.width;
-      const startT = THREE.MathUtils.clamp(t, endT - 50, endT - 0.25);
+      const startT = THREE.MathUtils.clamp(t, endT - FACADE_MAX_ROW_SIZE, endT - 0.25);
       const nextOrigin = drag.origin.clone().addScaledVector(drag.axisX, startT);
       setFacadeRoofGeometry(drag.rowIndex, {
         origin: nextOrigin,
@@ -11822,7 +12275,7 @@ function updateFacadeRoofDrag(clientX, clientY, force = false) {
   if (drag.side === 'ridge') {
     setFacadeRoofGeometry(drag.rowIndex, { length: t });
   } else if (drag.side === 'eave') {
-    const shift = THREE.MathUtils.clamp(t, -50, drag.length - 0.25);
+    const shift = THREE.MathUtils.clamp(t, -FACADE_MAX_ROW_SIZE, drag.length - 0.25);
     const nextOrigin = drag.origin.clone().addScaledVector(drag.axisY, shift);
     setFacadeRoofGeometry(drag.rowIndex, {
       origin: nextOrigin,
@@ -12215,6 +12668,11 @@ function updateFacadeBaseHover(clientX, clientY) {
 
 function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   const handles = ensureFacadeBlendeHandles();
+  if (state.facadeEditMode !== 'resize' || state.facadeCutMode) {
+    facadeBlendeHandleGroup.visible = false;
+    state.facadeBlendeHoverSide = null;
+    return false;
+  }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
   if (!row || row.params?.kind !== 'blende' || row.params?.strip) {
@@ -12761,6 +13219,146 @@ function buildFacadeRoof(params) {
   return group;
 }
 
+function buildFacadeAnyRow(params) {
+  return params.kind === 'roof'
+    ? buildFacadeRoof(params)
+    : params.kind === 'base'
+      ? buildFacadeBase(params)
+      : params.kind === 'blende'
+        ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
+        : buildFacadeRow(params);
+}
+
+function replaceFacadeAnyRow(rowIndex, params) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return null;
+  const nextParams = cloneFacadeParams(params);
+  const group = buildFacadeAnyRow(nextParams);
+  if (!group) return null;
+  disposeFacadeRowGroup(row.group);
+  state.facadeRows[rowIndex] = { group, params: nextParams };
+  refreshFacadeSheets(false);
+  updateFacadeEditHandles();
+  return group;
+}
+
+function shiftFacadeRowParams(params, delta) {
+  const nextParams = cloneFacadeParams(params);
+  const origin = new THREE.Vector3().fromArray(nextParams.origin || []);
+  origin.add(delta);
+  nextParams.origin = origin.toArray();
+  if (Array.isArray(nextParams.bottomProfile)) {
+    nextParams.bottomProfile = nextParams.bottomProfile.map((point) => ({
+      ...point,
+      y: point.y + delta.y,
+    }));
+  }
+  if (Number.isFinite(Number(nextParams.bottomY))) {
+    nextParams.bottomY = Number(nextParams.bottomY) + delta.y;
+  }
+  if (Number.isFinite(Number(nextParams.curbBottomY))) {
+    nextParams.curbBottomY = Number(nextParams.curbBottomY) + delta.y;
+  }
+  return nextParams;
+}
+
+function setFacadeRowWorldPosition(rowIndex, worldPosition) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !worldPosition) return null;
+  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const delta = worldPosition.clone().sub(origin);
+  return commitFacadeRowParams(rowIndex, shiftFacadeRowParams(row.params, delta));
+}
+
+function facadeLocalReferencePoint() {
+  const bounds = facadeModelBounds();
+  const center = bounds.getCenter(new THREE.Vector3());
+  if (Number.isFinite(Number(state.groundY))) center.y = Number(state.groundY);
+  return center;
+}
+
+function facadeRowAxes(params) {
+  const axisX = new THREE.Vector3().fromArray(params?.axisX || [1, 0, 0]);
+  const axisY = new THREE.Vector3().fromArray(params?.axisY || [0, 1, 0]);
+  const axisZ = new THREE.Vector3().fromArray(params?.axisZ || [0, 0, 1]);
+  if (axisX.lengthSq() < 1e-8) axisX.set(1, 0, 0);
+  if (axisY.lengthSq() < 1e-8) axisY.set(0, 1, 0);
+  if (axisZ.lengthSq() < 1e-8) axisZ.set(0, 0, 1);
+  return {
+    axisX: axisX.normalize(),
+    axisY: axisY.normalize(),
+    axisZ: axisZ.normalize(),
+  };
+}
+
+function facadeRowLocalPosition(row) {
+  if (!row) return null;
+  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const reference = facadeLocalReferencePoint();
+  const offset = origin.sub(reference);
+  const { axisX, axisY, axisZ } = facadeRowAxes(row.params);
+  return new THREE.Vector3(
+    offset.dot(axisX),
+    offset.dot(axisY),
+    offset.dot(axisZ),
+  );
+}
+
+function setFacadeRowLocalPosition(rowIndex, localPosition) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !localPosition) return null;
+  const reference = facadeLocalReferencePoint();
+  const { axisX, axisY, axisZ } = facadeRowAxes(row.params);
+  const world = reference.clone()
+    .addScaledVector(axisX, localPosition.x)
+    .addScaledVector(axisY, localPosition.y)
+    .addScaledVector(axisZ, localPosition.z);
+  return setFacadeRowWorldPosition(rowIndex, world);
+}
+
+function facadeRowResizedParams(params, { length = null, width = null } = {}) {
+  const nextParams = cloneFacadeParams(params);
+  if (length !== null && Number.isFinite(Number(length))) {
+    nextParams.length = THREE.MathUtils.clamp(Number(length), 0.05, FACADE_MAX_ROW_SIZE);
+  }
+  if (width !== null && Number.isFinite(Number(width))) {
+    nextParams.width = THREE.MathUtils.clamp(Number(width), 0.05, FACADE_MAX_ROW_SIZE);
+  }
+  if (nextParams.kind !== 'roof' && nextParams.kind !== 'base'
+    && Number.isFinite(Number(nextParams.length)) && Number.isFinite(Number(nextParams.width))) {
+    const effectiveWidth = Number(nextParams.effectiveWidth) || Number(nextParams.width);
+    if (nextParams.stretch === true) {
+      nextParams.count = 1;
+    } else if (Number.isFinite(effectiveWidth) && effectiveWidth > 0) {
+      nextParams.count = Math.max(1, Math.min(200,
+        Math.ceil((nextParams.length - nextParams.width) / effectiveWidth) + 1));
+    }
+  }
+  return nextParams;
+}
+
+function commitFacadeRowParams(rowIndex, finalParams) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !finalParams) return null;
+  const before = cloneFacadeParams(row.params);
+  if (JSON.stringify(before) === JSON.stringify(finalParams)) {
+    updateFacadeEditHandles();
+    return null;
+  }
+  replaceFacadeAnyRow(rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeAnyRow(rowIndex, finalParams);
+  });
+  updateFacadeEditHandles();
+  return finalParams;
+}
+
+function setFacadeRowSize(rowIndex, { length = null, width = null } = {}) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return null;
+  return commitFacadeRowParams(rowIndex, facadeRowResizedParams(row.params, { length, width }));
+}
+
 function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   const expandedRows = new Set(state.facadeExpandedRows);
   clearFacadeRows();
@@ -12768,13 +13366,7 @@ function rebuildFacadeRows(paramsList, { openPanel = true } = {}) {
   if (!state.facadeGeometry) return;
 
   for (const params of paramsList || []) {
-    const group = params.kind === 'roof'
-      ? buildFacadeRoof(params)
-      : params.kind === 'base'
-        ? buildFacadeBase(params)
-        : params.kind === 'blende'
-          ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
-          : buildFacadeRow(params);
+    const group = buildFacadeAnyRow(params);
     if (group) state.facadeRows.push({ group, params });
   }
 
@@ -14167,20 +14759,21 @@ function facadeCutPreviewPoints(row, point, normal) {
   return points;
 }
 
-function isManualFacadeRow(row) {
-  return row?.params?.manualWall === true || row?.params?.manualRoof === true;
-}
-
 function facadeManualCutFrame(row) {
   if (row?.params?.manualWall === true) return facadeWallRowFrame(row);
   if (row?.params?.manualRoof === true) return facadeRoofRowFrame(row);
-  return null;
+  if (!row?.group) return null;
+  const box = new THREE.Box3().setFromObject(row.group);
+  if (box.isEmpty()) return null;
+  const size = box.getSize(new THREE.Vector3());
+  return {
+    length: Math.max(size.x, size.z, 0.5),
+    height: Math.max(size.y, 0.5),
+  };
 }
 
 function replaceFacadeManualCutRow(rowIndex, params) {
-  return state.facadeRows[rowIndex]?.params?.manualRoof === true
-    ? replaceFacadeRoofRow(rowIndex, params)
-    : replaceFacadeWallRow(rowIndex, params);
+  return replaceFacadeAnyRow(rowIndex, params);
 }
 
 function showFacadeWallCutPreview(point, normal) {
@@ -14242,7 +14835,7 @@ function updateFacadeWallCutCursor(clientX, clientY) {
 
 function startFacadeWallCut(rowIndex) {
   const row = state.facadeRows[rowIndex];
-  if (!isManualFacadeRow(row)) return;
+  if (!row) return;
   clearFacadeManualWallPreview();
   hideFacadeManualHeightPanel();
   clearFacadeMarker();
@@ -14271,8 +14864,7 @@ function startFacadeWallCut(rowIndex) {
   state.facadeStart = null;
   document.body.classList.add('facade-mode');
   rulerGroup.visible = true;
-  hideFacadeWallHandles();
-  hideFacadeRoofHandles();
+  updateFacadeEditHandles();
   setFacadePanelOpen(false);
   updateFacadeHud();
 }
@@ -14335,7 +14927,7 @@ function facadeWallCutPlaneIsDuplicate(list, candidate) {
 
 function applyFacadeWallCut(rowIndex, plane) {
   const row = state.facadeRows[rowIndex];
-  if (!isManualFacadeRow(row)) return;
+  if (!row) return;
   const before = cloneFacadeParams(row.params);
   const finalParams = cloneFacadeParams(row.params);
   const current = Array.isArray(finalParams.cutPlanes)
@@ -14365,7 +14957,7 @@ function removeFacadeWallCuts(rowIndex) {
   const hasCuts = Array.isArray(row?.params?.cutPlanes)
     ? row.params.cutPlanes.length > 0
     : Boolean(row?.params?.cutPlane);
-  if (!isManualFacadeRow(row) || !hasCuts) return;
+  if (!row || !hasCuts) return;
   const before = cloneFacadeParams(row.params);
   const finalParams = cloneFacadeParams(row.params);
   delete finalParams.cutPlanes;
@@ -14377,10 +14969,8 @@ function removeFacadeWallCuts(rowIndex) {
   if (state.facadeCutMode) {
     clearFacadeWallCutPreview();
     hideRulerCursor();
-  } else if (row.params?.manualRoof === true) {
-    updateFacadeRoofHandle(rowIndex);
   } else {
-    updateFacadeWallHandle(rowIndex);
+    updateFacadeEditHandles();
   }
   toast(t('facadeWallCutRemoved'), 'info', 2400);
 }
@@ -18651,6 +19241,17 @@ function registerFacadeEvents() {
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
   dom.btnFacadePanelChip.addEventListener('click', () => setFacadePanelOpen(true));
 
+  for (const [button, mode] of [
+    [dom.btnFacadeModeMove, 'move'],
+    [dom.btnFacadeModeResize, 'resize'],
+    [dom.btnFacadeModeCut, 'cut'],
+  ]) {
+    button?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setFacadeEditMode(mode);
+    });
+  }
+
   dom.btnFacadeColorClose.addEventListener('click', () => setFacadeColorOpen(false));
   dom.facadeColorOverlay.addEventListener('click', (event) => {
     if (event.target === dom.facadeColorOverlay) setFacadeColorOpen(false);
@@ -18704,7 +19305,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
 }
 
 let lastViewKey = '';
@@ -18786,6 +19387,7 @@ function animate(now) {
   updateFacadeBaseHandleAnimation(delta, time);
   updateFacadeWallHandleAnimation(delta, time);
   updateFacadeRoofHandleAnimation(delta, time);
+  updateFacadeElevationHandleAnimation(delta, time);
 
   const viewKey = [
     camera.position.x, camera.position.y, camera.position.z,

@@ -1758,8 +1758,42 @@ function clearFacadeMarker() {
   state.facadeMarker = null;
 }
 
+function updateFacadeModePanel() {
+  if (!dom.facadeModePanel) return;
+  const rowIndex = state.facadeEditRow;
+  const row = Number.isInteger(rowIndex) ? state.facadeRows[rowIndex] : null;
+  const placementActive = state.facadeCutMode
+    || state.facadeWallManualMode
+    || state.facadeRoofManualMode;
+  const visible = Boolean(row) && !placementActive;
+  dom.facadeModePanel.hidden = !visible;
+  if (!visible) return;
+
+  dom.facadeModeTitle.textContent = `${t('facadeModeTitle')} ${rowIndex + 1}`;
+  const buttons = [
+    ['move', dom.btnFacadeModeMove, 'facadeModeMove', 'facadeModeMoveTitle'],
+    ['resize', dom.btnFacadeModeResize, 'facadeModeResize', 'facadeModeResizeTitle'],
+    ['cut', dom.btnFacadeModeCut, 'facadeModeCut', 'facadeModeCutTitle'],
+  ];
+  for (const [mode, button, label, title] of buttons) {
+    if (!button) continue;
+    button.querySelector('.facade-mode-label').textContent = t(label);
+    button.title = t(title);
+    button.setAttribute('aria-pressed', String(state.facadeEditMode === mode));
+    button.classList.toggle('active', state.facadeEditMode === mode);
+  }
+  if (dom.btnFacadeModeCut) {
+    const canCut = Boolean(row);
+    dom.btnFacadeModeCut.disabled = !canCut;
+    dom.btnFacadeModeCut.title = canCut
+      ? t('facadeModeCutTitle')
+      : t('facadeModeCutUnavailable');
+  }
+}
+
 function updateFacadeHud() {
   if (!dom.facadeHudText || !dom.facadeHudMeta) return;
+  updateFacadeModePanel();
 
   if (state.facadeCutMode) {
     dom.facadeHudText.textContent = state.facadeCutStage === 'side'
@@ -1955,6 +1989,119 @@ function setFacadeEyeState(control, visible, label) {
   control.button.classList.toggle('is-hidden', !visible);
   control.button.setAttribute('aria-pressed', String(visible));
   control.button.setAttribute('aria-label', `${visible ? t('historyHide') : t('historyShow')} ${label}`);
+}
+
+function createFacadeCoordinateField(label, value, step, unit, onCommit) {
+  const field = document.createElement('label');
+  field.className = 'facade-coord-field';
+  const name = document.createElement('span');
+  name.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = String(step);
+  input.value = value;
+  input.setAttribute('aria-label', `${label}, ${unit}`);
+  const suffix = document.createElement('span');
+  suffix.className = 'facade-coord-unit';
+  suffix.textContent = unit;
+  input.addEventListener('change', onCommit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCommit();
+    input.blur();
+  });
+  field.append(name, input, suffix);
+  return { field, input };
+}
+
+function createFacadeCoordinateSettings(row, rowIndex) {
+  const details = document.createElement('details');
+  details.className = 'facade-coords';
+  details.open = state.facadeCoordsOpen === true;
+  details.addEventListener('toggle', () => {
+    state.facadeCoordsOpen = details.open;
+  });
+  const summary = document.createElement('summary');
+  summary.textContent = t('facadeCoordsTitle');
+  details.append(summary);
+
+  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const local = facadeRowLocalPosition(row) || new THREE.Vector3();
+  const worldRow = document.createElement('div');
+  worldRow.className = 'facade-coord-row';
+  const worldTitle = document.createElement('span');
+  worldTitle.className = 'facade-coord-heading';
+  worldTitle.textContent = t('facadeCoordsWorld');
+  worldRow.append(worldTitle);
+  const worldX = createFacadeCoordinateField('X', origin.x.toFixed(3), '0.001', 'м', () => {});
+  const worldY = createFacadeCoordinateField('Y', origin.y.toFixed(3), '0.001', 'м', () => {});
+  const worldZ = createFacadeCoordinateField('Z', origin.z.toFixed(3), '0.001', 'м', () => {});
+  const applyWorld = () => {
+    const x = Number(worldX.input.value);
+    const y = Number(worldY.input.value);
+    const z = Number(worldZ.input.value);
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowWorldPosition(rowIndex, new THREE.Vector3(x, y, z));
+  };
+  for (const field of [worldX, worldY, worldZ]) {
+    field.input.onchange = applyWorld;
+  }
+  worldRow.append(worldX.field, worldY.field, worldZ.field);
+
+  const localRow = document.createElement('div');
+  localRow.className = 'facade-coord-row';
+  const localTitle = document.createElement('span');
+  localTitle.className = 'facade-coord-heading';
+  localTitle.textContent = t('facadeCoordsLocal');
+  localRow.append(localTitle);
+  const localX = createFacadeCoordinateField('X', String(Math.round(local.x * 1000)), '1', 'мм', () => {});
+  const localY = createFacadeCoordinateField('Y', String(Math.round(local.y * 1000)), '1', 'мм', () => {});
+  const localZ = createFacadeCoordinateField('Z', String(Math.round(local.z * 1000)), '1', 'мм', () => {});
+  const applyLocal = () => {
+    const x = Number(localX.input.value) / 1000;
+    const y = Number(localY.input.value) / 1000;
+    const z = Number(localZ.input.value) / 1000;
+    if (![x, y, z].every(Number.isFinite)) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowLocalPosition(rowIndex, new THREE.Vector3(x, y, z));
+  };
+  for (const field of [localX, localY, localZ]) {
+    field.input.onchange = applyLocal;
+  }
+  localRow.append(localX.field, localY.field, localZ.field);
+
+  const sizeRow = document.createElement('div');
+  sizeRow.className = 'facade-coord-row';
+  const sizeTitle = document.createElement('span');
+  sizeTitle.className = 'facade-coord-heading';
+  sizeTitle.textContent = t('facadeSizeLength') + ' / ' + t('facadeSizeWidth');
+  sizeRow.append(sizeTitle);
+  const lengthValue = Number.isFinite(Number(row.params.length)) ? Number(row.params.length) : 0;
+  const widthValue = Number.isFinite(Number(row.params.width)) ? Number(row.params.width) : 0;
+  const lengthField = createFacadeCoordinateField(t('facadeSizeLength'), lengthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});
+  const widthField = createFacadeCoordinateField(t('facadeSizeWidth'), widthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});
+  const applySize = () => {
+    const length = Number(lengthField.input.value);
+    const width = Number(widthField.input.value);
+    if (!Number.isFinite(length) || !Number.isFinite(width) || length <= 0 || width <= 0) {
+      renderFacadeSheetPanel(false);
+      return;
+    }
+    setFacadeRowSize(rowIndex, { length, width });
+  };
+  lengthField.input.onchange = applySize;
+  widthField.input.onchange = applySize;
+  sizeRow.append(lengthField.field, widthField.field);
+
+  details.append(worldRow, localRow, sizeRow);
+  return details;
 }
 
 function renderFacadeSheetPanel(openPanel = false) {
@@ -2259,7 +2406,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeColorOpen(true, rowIndex);
     });
 
-    if (rowParams.manualWall === true || rowParams.manualRoof === true) {
+    if (rowIndex >= 0) {
       const cutActions = document.createElement('div');
       cutActions.className = 'facade-cut-actions';
       const cutButton = document.createElement('button');
@@ -2292,6 +2439,7 @@ function renderFacadeSheetPanel(openPanel = false) {
     }
 
     settings.append(colorButton);
+    settings.append(createFacadeCoordinateSettings(row, rowIndex));
     if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
       settings.prepend(offsetRow);
     }
@@ -2685,7 +2833,9 @@ function refreshFacadeSheets(openPanel = false) {
   updateFacadeBaseHandle();
   updateFacadeBlendeHandle();
   updateFacadeWallHandle();
+  updateFacadeRoofHandle();
   refreshFacadeShadowFlags();
+  updateFacadeEditHandles();
 }
 
 function facadeSheetIndex(row, sheet) {
