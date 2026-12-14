@@ -1762,7 +1762,8 @@ function updateFacadeModePanel() {
   if (!dom.facadeModePanel) return;
   const rowIndex = state.facadeEditRow;
   const row = Number.isInteger(rowIndex) ? state.facadeRows[rowIndex] : null;
-  const placementActive = state.facadeCutMode
+  const placementActive = state.facadeMode
+    || state.facadeCutMode
     || state.facadeWallManualMode
     || state.facadeRoofManualMode;
   const visible = Boolean(row) && !placementActive;
