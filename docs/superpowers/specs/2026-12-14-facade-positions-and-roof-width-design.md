@@ -39,6 +39,11 @@ world and local numeric coordinates for the selected facade row.
 - Cuts become available on every facade row (wall, roof, base, Blende, cap,
   detail, corner), not only manual rows. `cutPlanes` is accepted on every
   payload row branch; saved rows without it are unchanged.
+- The facade panel shows the clipped sheet length rather than the pre-cut
+  dimension. The visible extent is computed from the sheet geometry after all
+  clipping planes, along the sheet's own length axis (local Y for walls and
+  roofs, local X for base/Blende/cap). Removing cuts rebuilds the row and
+  restores the original length.
 - Numeric edits and handles must preserve the saved project unless the user
   applies an edit.
 
@@ -94,6 +99,8 @@ world and local numeric coordinates for the selected facade row.
   width is unchanged.
 - Torblechkappe row selected -> universal elevation handles visible; dragging
   either changes `origin.y` and all cap sheets move.
+- A wall top cut reduces the `L = ...` value in the facade panel; a roof slope
+  cut reduces the roof sheet length; removing cuts restores the original `L`.
 - A wall row elevation drag shifts `origin.y` and `bottomProfile.y` together.
 - Coordinates: world fields move a roof/base row to exact X/Y/Z; local fields
   move along `axisX`/`axisY`/`axisZ` by millimetres; history undo restores.

@@ -6226,6 +6226,67 @@ test('manual wall row cut plane clips every sheet and can be removed', async ({ 
   );
 });
 
+test('wall cut reduces the sheet length shown in the facade panel', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    const labelBefore = globalThis.document.querySelector('.facade-sheet-length')?.textContent || '';
+    const lengthBefore = d.state.facadeSheets[0].length;
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(0, 1, 0),
+      point: new d.THREE.Vector3(0, 2, 0),
+    });
+    const labelAfter = globalThis.document.querySelector('.facade-sheet-length')?.textContent || '';
+    const lengthAfter = d.state.facadeSheets[0].length;
+    d.removeFacadeWallCuts(0);
+    const labelRestored = globalThis.document.querySelector('.facade-sheet-length')?.textContent || '';
+    const lengthRestored = d.state.facadeSheets[0].length;
+    return { labelBefore, labelAfter, labelRestored, lengthBefore, lengthAfter, lengthRestored };
+  });
+
+  const parse = (text) => Number(((text.match(/([\d,]+)/) || [])[1] || '').replace(',', '.'));
+  expect(result.lengthAfter).toBeCloseTo(2, 2);
+  expect(result.lengthRestored).toBeCloseTo(result.lengthBefore, 3);
+  expect(parse(result.labelAfter)).toBeCloseTo(2, 2);
+  expect(parse(result.labelBefore)).toBeCloseTo(3, 2);
+  expect(result.labelRestored).toBe(result.labelBefore);
+});
+
 test('manual wall cut action is visible and keeps cutting', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');
@@ -7156,7 +7217,7 @@ test('manual roof cuts apply, preview, remove, and restore', async ({ page }) =>
       origin: [0, 4, 0],
       axisX: [1, 0, 0],
       axisY: [0, 0.2, 0.98],
-      axisZ: [0, 0.98, -0.2],
+      axisZ: [0, -0.98, 0.2],
       width: 2.16,
       length: 5,
       sheetWidth: 1.08,
@@ -7174,6 +7235,7 @@ test('manual roof cuts apply, preview, remove, and restore', async ({ page }) =>
     d.state.facadeRows.push(row);
     d.refreshFacadeSheets(false);
     d.selectFacadeSheet(d.state.facadeSheets[0]);
+    const baselineLengths = d.state.facadeSheets.map((sheet) => sheet.length);
     d.startFacadeWallCut(0);
     const shown = d.showFacadeWallCutPreview(
       new THREE.Vector3(0, 4.5, 0),
@@ -7192,6 +7254,7 @@ test('manual roof cuts apply, preview, remove, and restore', async ({ page }) =>
       point: new THREE.Vector3(1, 0, 0),
     });
     const cutRow = d.state.facadeRows[0];
+    const cutLengths = d.state.facadeSheets.map((sheet) => sheet.length);
     const sheetCounts = cutRow.group.children
       .filter((child) => child.userData.facadeSheet)
       .map((sheet) => (sheet.material.clippingPlanes || []).length);
@@ -7200,32 +7263,42 @@ test('manual roof cuts apply, preview, remove, and restore', async ({ page }) =>
     d.clearFacadeRows();
     const restored = await d.restoreFacadeProject(snapshot);
     const restoredRow = d.state.facadeRows[0];
+    const restoredLengths = d.state.facadeSheets.map((sheet) => sheet.length);
     const restoredCounts = restoredRow.group.children
       .filter((child) => child.userData.facadeSheet)
       .map((sheet) => (sheet.material.clippingPlanes || []).length);
 
     d.removeFacadeWallCuts(0);
     const removedCount = d.state.facadeRows[0].params.cutPlanes?.length || 0;
+    const removedLengths = d.state.facadeSheets.map((sheet) => sheet.length);
     return {
       shown,
       lineCount,
       cutCount,
+      baselineLengths,
+      cutLengths,
       sheetCounts,
       restoredRows: restored.rows,
       restoredCuts: restoredRow.params.cutPlanes?.length || 0,
+      restoredLengths,
       restoredCounts,
       removedCount,
+      removedLengths,
     };
   });
 
   expect(result.shown).toBe(true);
   expect(result.lineCount).toBeGreaterThan(0);
   expect(result.cutCount).toBe(2);
+  for (const length of result.baselineLengths) expect(length).toBeCloseTo(5, 2);
+  for (const length of result.cutLengths) expect(length).toBeCloseTo(2.5, 2);
   expect(result.sheetCounts).toEqual([2, 2]);
   expect(result.restoredRows).toBe(1);
   expect(result.restoredCuts).toBe(2);
+  for (const length of result.restoredLengths) expect(length).toBeCloseTo(2.5, 2);
   expect(result.restoredCounts).toEqual([2, 2]);
   expect(result.removedCount).toBe(0);
+  for (const length of result.removedLengths) expect(length).toBeCloseTo(5, 2);
 });
 
 test('manual roof builder applies cut planes to every roof sheet', async ({ page }) => {

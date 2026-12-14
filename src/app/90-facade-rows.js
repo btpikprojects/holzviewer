@@ -2804,6 +2804,81 @@ function setFacadeTypeHidden(typeKey, hidden) {
   rerenderFacadePanel();
 }
 
+function facadeSheetLengthLocalAxis(params) {
+  return params?.kind === 'base' || params?.kind === 'blende'
+    ? new THREE.Vector3(1, 0, 0)
+    : new THREE.Vector3(0, 1, 0);
+}
+
+function facadeSheetVisibleLength(mesh, localAxis, fallback) {
+  const planes = mesh?.material?.clippingPlanes;
+  const position = mesh?.geometry?.attributes?.position;
+  if (!Array.isArray(planes) || !planes.length || !position) return fallback;
+
+  mesh.updateWorldMatrix(true, false);
+  const matrix = mesh.matrixWorld;
+  const axis = localAxis.clone().transformDirection(matrix).normalize();
+  const index = mesh.geometry.index;
+  const vertexCount = position.count;
+  const points = new Array(vertexCount);
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+    points[vertex] = new THREE.Vector3(
+      position.getX(vertex),
+      position.getY(vertex),
+      position.getZ(vertex),
+    ).applyMatrix4(matrix);
+  }
+
+  const triangleCount = index
+    ? Math.floor(index.count / 3)
+    : Math.floor(vertexCount / 3);
+  let min = Infinity;
+  let max = -Infinity;
+  const consider = (point) => {
+    const value = point.dot(axis);
+    if (value < min) min = value;
+    if (value > max) max = value;
+  };
+
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const offset = triangle * 3;
+    let polygon = index
+      ? [
+        points[index.getX(offset)],
+        points[index.getX(offset + 1)],
+        points[index.getX(offset + 2)],
+      ]
+      : [points[offset], points[offset + 1], points[offset + 2]];
+    for (const plane of planes) {
+      if (!polygon.length) break;
+      const clipped = [];
+      for (let vertex = 0; vertex < polygon.length; vertex += 1) {
+        const current = polygon[vertex];
+        const previous = polygon[(vertex + polygon.length - 1) % polygon.length];
+        const currentDistance = plane.distanceToPoint(current);
+        const previousDistance = plane.distanceToPoint(previous);
+        const currentInside = currentDistance >= -1e-6;
+        const previousInside = previousDistance >= -1e-6;
+        if (currentInside) {
+          if (!previousInside) {
+            const t = previousDistance / (previousDistance - currentDistance);
+            clipped.push(previous.clone().lerp(current, t));
+          }
+          clipped.push(current);
+        } else if (previousInside) {
+          const t = previousDistance / (previousDistance - currentDistance);
+          clipped.push(previous.clone().lerp(current, t));
+        }
+      }
+      polygon = clipped;
+    }
+    for (const point of polygon) consider(point);
+  }
+
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return 0;
+  return Math.max(0, max - min);
+}
+
 function refreshFacadeSheets(openPanel = false) {
   state.facadeSheets = [];
 
@@ -2811,10 +2886,17 @@ function refreshFacadeSheets(openPanel = false) {
     const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
       ? row.params.hiddenSheets
       : []);
+    const cutPlanes = Array.isArray(row.params?.cutPlanes)
+      ? row.params.cutPlanes
+      : (row.params?.cutPlane ? [row.params.cutPlane] : []);
+    const lengthAxis = cutPlanes.length ? facadeSheetLengthLocalAxis(row.params) : null;
     let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;
       if (!sheet || mesh.userData.facadeProxy) continue;
+      if (lengthAxis) {
+        sheet.length = facadeSheetVisibleLength(mesh, lengthAxis, sheet.length);
+      }
       sheet.row = row;
       sheet.rowIndex = rowIndex;
       sheet.hidden = hiddenSheets.has(sheet.index);
