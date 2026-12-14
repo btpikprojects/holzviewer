@@ -13418,13 +13418,17 @@ function facadeManualRoofFrame(eaveFrame, slopeHit) {
     .addScaledVector(eaveFrame.axisX, eaveFrame.width / 2);
   const slopeVector = slopeHit.point.clone().sub(mid);
   slopeVector.addScaledVector(eaveFrame.axisX, -slopeVector.dot(eaveFrame.axisX));
-  if (slopeVector.lengthSq() < 0.09 || slopeVector.y <= 0.05) return null;
+  if (slopeVector.lengthSq() < 0.09) return null;
   const length = slopeVector.length();
   const axisY = slopeVector.clone().normalize();
   let axisX = eaveFrame.axisX.clone();
   let axisZ = new THREE.Vector3().crossVectors(axisX, axisY).normalize();
   let origin = eaveFrame.startPoint.clone();
-  if (axisZ.y < 0) {
+  const outward = slopeHit.normal?.clone?.();
+  const flip = outward && outward.lengthSq() > 1e-6
+    ? axisZ.dot(outward) < 0
+    : axisZ.y < 0;
+  if (flip) {
     axisX.negate();
     axisZ.negate();
     origin = eaveFrame.endPoint.clone();

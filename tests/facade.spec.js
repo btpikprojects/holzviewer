@@ -6771,6 +6771,45 @@ test('manual roof third point can be chosen in empty space', async ({ page }) =>
   expect(result.axisY[1]).toBeGreaterThan(0);
 });
 
+test('manual roof third point may be below the eave', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const card = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first();
+  await card.locator('.facade-manual-wall-btn').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRoofManualMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const startHit = { point: new THREE.Vector3(-3, 4.51, 3), normal: new THREE.Vector3(0, 1, 0) };
+    const endHit = { point: new THREE.Vector3(3, 4.51, 3), normal: new THREE.Vector3(0, 1, 0) };
+    const eaveFrame = d.facadeManualRoofEaveFrame(startHit, endHit);
+    const frame = d.facadeManualRoofFrame(eaveFrame, {
+      point: new THREE.Vector3(0, 3.5, 1),
+      normal: new THREE.Vector3(0, 1, 0),
+    });
+    d.state.facadeRoofManual = { startHit, endHit, eaveFrame, frame };
+    d.confirmFacadeManualRoof();
+    const row = d.state.facadeRows[d.state.facadeRows.length - 1];
+    return {
+      frame: Boolean(frame),
+      rows: d.state.facadeRows.length,
+      axisY: row?.params?.axisY || null,
+    };
+  });
+
+  expect(result.frame).toBe(true);
+  expect(result.rows).toBe(1);
+  expect(result.axisY[1]).toBeLessThan(-0.1);
+});
+
 test('manual roof handles change width, length, and normal offset', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');
