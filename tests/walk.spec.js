@@ -19,6 +19,19 @@ async function loadGableFixture(page) {
 async function enterWalkMode(page) {
   await page.keyboard.press('f');
   await expect(page.locator('body')).toHaveClass(/walk-mode/);
+  await page.waitForFunction(
+    () => globalThis.__holzDebug.state.walkCharacterLoaded === true,
+    null,
+    { timeout: 20000 },
+  );
+}
+
+async function stepWalk(page, seconds) {
+  const steps = Math.round(seconds * 60);
+  await page.evaluate((count) => {
+    const d = globalThis.__holzDebug;
+    for (let i = 0; i < count; i += 1) d.updateWalk(1 / 60);
+  }, steps);
 }
 
 test('walk mode collides with visible model objects and keeps the player on the floor', async ({ page }) => {
@@ -47,7 +60,7 @@ test('walk mode collides with visible model objects and keeps the player on the 
 
   // Walk straight at the wall for long enough to cross it if there is no collision.
   await page.keyboard.down('w');
-  await page.waitForTimeout(1400);
+  await stepWalk(page, 1.4);
   await page.keyboard.up('w');
 
   const result = await page.evaluate(() => {
@@ -57,46 +70,99 @@ test('walk mode collides with visible model objects and keeps the player on the 
       z: d.state.walkPlayerZ,
       y: d.state.walkFeetY,
       grounded: d.state.walkGrounded,
-      colliders: (d.state.walkColliders || []).map((collider) => ({
-        kind: collider.kind,
-        minX: collider.minX,
-        maxX: collider.maxX,
-        minY: collider.minY,
-        maxY: collider.maxY,
-        minZ: collider.minZ,
-        maxZ: collider.maxZ,
-      })),
+      info: d.state.walkCollisionInfo,
     };
   });
 
-  const wallLeft = wallX - 0.01;
-  const wallRight = wallX + 0.01;
-  expect(result.colliders.some((collider) => (
-    collider.kind === 'model'
-    && collider.minX >= wallLeft && collider.maxX <= wallRight
-    && collider.maxY >= 4.9
-  ))).toBe(true);
+  expect(result.info.totalTriangles).toBeGreaterThan(0);
+  expect(result.info.modelTriangles).toBeGreaterThan(0);
 
-  // Player radius stops the body in front of the wall instead of passing through it.
-  expect(result.x).toBeGreaterThan(wallX + 0.2);
-  expect(result.x).toBeLessThan(wallX + 1.2);
+  // Player radius stops the body right at the wall surface instead of passing through or
+  // stopping at a much larger invisible bound.
+  expect(result.x).toBeGreaterThan(wallX + 0.15);
+  expect(result.x).toBeLessThan(wallX + 0.45);
   expect(result.z).toBeCloseTo(0, 1);
   expect(result.grounded).toBe(true);
 });
 
-test('hidden model elements and hidden facade sheets are ignored by walk collision', async ({ page }) => {
+test('mesh collision allows walking through openings inside a single mesh', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
+  const overlay = page.locator('#libraryOverlay');
+  if (await overlay.evaluate((element) => !element.hidden)) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/walk-arch/doorframe.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.waitForTimeout(300);
+  await enterWalkMode(page);
+
+  const boundingBox = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const box = new d.THREE.Box3().setFromObject(d.state.elements[0].object);
+    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z };
+  });
+  expect(boundingBox.maxZ - boundingBox.minZ).toBeGreaterThan(3);
+  expect(boundingBox.maxX - boundingBox.minX).toBeLessThan(0.5);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.walkPlayerX = 3;
+    d.state.walkPlayerZ = 0;
+    d.state.walkFeetY = d.state.groundY;
+    d.state.walkVelocityY = 0;
+    d.state.walkGrounded = true;
+    d.state.walkYaw = Math.PI / 2;
+    d.state.walkPitch = 0;
+  });
+  await page.keyboard.down('w');
+  await stepWalk(page, 1.7);
+  await page.keyboard.up('w');
+  const throughOpening = await page.evaluate(() => ({
+    x: globalThis.__holzDebug.state.walkPlayerX,
+    z: globalThis.__holzDebug.state.walkPlayerZ,
+  }));
+  // The doorway is empty space in the middle of the mesh; an AABB would block it.
+  expect(throughOpening.x).toBeLessThan(-0.3);
+  expect(throughOpening.z).toBeCloseTo(0, 1);
+
+  // The solid side post of the same mesh still blocks the player.
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.walkPlayerX = 3;
+    d.state.walkPlayerZ = 1.2;
+    d.state.walkFeetY = d.state.groundY;
+    d.state.walkVelocityY = 0;
+    d.state.walkGrounded = true;
+    d.state.walkYaw = Math.PI / 2;
+  });
+  await page.keyboard.down('w');
+  await stepWalk(page, 1.5);
+  await page.keyboard.up('w');
+  const intoPost = await page.evaluate(() => globalThis.__holzDebug.state.walkPlayerX);
+  expect(intoPost).toBeGreaterThan(0.2);
+  expect(intoPost).toBeLessThan(1.4);
+});
+
+test('hidden model elements are ignored by walk collision', async ({ page }) => {
   test.setTimeout(60000);
   await loadGableFixture(page);
-  const wallX = await page.evaluate(() => {
+  const hidden = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
     const wall = d.state.elements.find((element) => {
       const box = new d.THREE.Box3().setFromObject(element.object);
       return box.max.y > 4 && box.max.x - box.min.x < 0.02;
     });
     const box = new d.THREE.Box3().setFromObject(wall.object);
+    d.buildWalkColliders();
+    const before = d.state.walkCollisionInfo.modelTriangles;
     wall.object.visible = false;
-    return box.max.x;
+    d.buildWalkColliders();
+    const after = d.state.walkCollisionInfo.modelTriangles;
+    return { wallX: box.max.x, before, after };
   });
+  expect(hidden.after).toBeLessThan(hidden.before);
   await enterWalkMode(page);
 
   await page.evaluate((targetWallX) => {
@@ -108,25 +174,14 @@ test('hidden model elements and hidden facade sheets are ignored by walk collisi
     d.state.walkGrounded = true;
     d.state.walkYaw = Math.PI / 2;
     d.state.walkPitch = 0;
-  }, wallX);
+  }, hidden.wallX);
 
   await page.keyboard.down('w');
-  await page.waitForTimeout(1300);
+  await stepWalk(page, 1.3);
   await page.keyboard.up('w');
 
-  const result = await page.evaluate(() => {
-    const d = globalThis.__holzDebug;
-    return {
-      x: d.state.walkPlayerX,
-      hasWallCollider: (d.state.walkColliders || []).some((collider) => (
-        collider.kind === 'model'
-        && collider.maxY >= 4.9
-        && Math.abs(collider.maxX - collider.minX) < 0.02
-      )),
-    };
-  });
-  expect(result.hasWallCollider).toBe(false);
-  expect(result.x).toBeLessThan(wallX - 0.3);
+  const x = await page.evaluate(() => globalThis.__holzDebug.state.walkPlayerX);
+  expect(x).toBeLessThan(hidden.wallX - 0.3);
 });
 
 test('walk collision includes visible facade sheets and skips hidden sheets', async ({ page }) => {
@@ -151,8 +206,7 @@ test('walk collision includes visible facade sheets and skips hidden sheets', as
 
   const result = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
-    const facadeColliders = d.state.walkColliders.filter((collider) => collider.kind === 'facade');
-    const heights = facadeColliders.map((collider) => collider.maxY - collider.minY);
+    const beforeInfo = { ...d.state.walkCollisionInfo };
     const row = d.state.facadeRows[0];
     const mesh = row.group.children.find((child) => (
       child.userData.facadeSheet
@@ -161,22 +215,15 @@ test('walk collision includes visible facade sheets and skips hidden sheets', as
     ));
     mesh.visible = false;
     d.buildWalkColliders();
-    const afterHide = d.state.walkColliders.filter((collider) => collider.kind === 'facade').length;
-    return {
-      facadeCount: facadeColliders.length,
-      minHeight: Math.min(...heights),
-      maxHeight: Math.max(...heights),
-      modelCount: d.state.walkColliders.filter((collider) => collider.kind === 'model').length,
-      afterHide,
-    };
+    const afterInfo = { ...d.state.walkCollisionInfo };
+    return { beforeInfo, afterInfo };
   });
 
-  expect(result.facadeCount).toBe(before.visibleCount);
-  expect(result.modelCount).toBeGreaterThan(0);
-  expect(result.minHeight).toBeGreaterThan(0.2);
-  // Gable sheets are built from 100 m blanks and clipped; colliders must use the clipped bounds.
-  expect(result.maxHeight).toBeLessThan(10);
-  expect(result.afterHide).toBe(result.facadeCount - 1);
+  expect(result.beforeInfo.modelTriangles).toBeGreaterThan(0);
+  expect(result.beforeInfo.facadeTriangles).toBeGreaterThan(0);
+  // Gable sheets are built from 100 m blanks and clipped; triangles must use the clipped shape.
+  expect(result.beforeInfo.maxTriangleSpan).toBeLessThan(12);
+  expect(result.afterInfo.facadeTriangles).toBeLessThan(result.beforeInfo.facadeTriangles);
 });
 
 test('Space jumps in walk mode and gravity lands the player back on the floor', async ({ page }) => {
@@ -195,44 +242,47 @@ test('Space jumps in walk mode and gravity lands the player back on the floor', 
   });
 
   await page.keyboard.press('Space');
-  await page.waitForFunction(
-    (floor) => globalThis.__holzDebug.state.walkFeetY > floor + 0.25,
-    ground,
-    { timeout: 1500 },
-  );
-
-  const airborne = await page.evaluate(() => {
+  const jump = await page.evaluate((floor) => {
     const d = globalThis.__holzDebug;
+    let maxFeet = -Infinity;
+    let maxCamera = -Infinity;
+    let airborne = false;
+    let earlyAirborne = null;
+    for (let i = 0; i < 120; i += 1) {
+      d.updateWalk(1 / 60);
+      if (!d.state.walkGrounded) airborne = true;
+      if (i === 10) {
+        earlyAirborne = {
+          feetY: d.state.walkFeetY,
+          grounded: d.state.walkGrounded,
+          cameraY: d.camera.position.y,
+        };
+      }
+      maxFeet = Math.max(maxFeet, d.state.walkFeetY);
+      maxCamera = Math.max(maxCamera, d.camera.position.y);
+    }
     return {
-      feetY: d.state.walkFeetY,
-      grounded: d.state.walkGrounded,
-      cameraY: d.camera.position.y,
+      earlyAirborne,
+      airborne,
+      maxFeet,
+      maxCamera,
+      landed: {
+        feetY: d.state.walkFeetY,
+        velocityY: d.state.walkVelocityY,
+        grounded: d.state.walkGrounded,
+      },
     };
-  });
-  expect(airborne.feetY).toBeGreaterThan(ground + 0.25);
-  expect(airborne.grounded).toBe(false);
-  expect(airborne.cameraY).toBeGreaterThan(ground + 0.5);
+  }, ground);
 
-  await page.waitForFunction(
-    (floor) => {
-      const s = globalThis.__holzDebug.state;
-      return s.walkGrounded === true && Math.abs(s.walkFeetY - floor) < 0.02;
-    },
-    ground,
-    { timeout: 2500 },
-  );
-
-  const landed = await page.evaluate(() => {
-    const d = globalThis.__holzDebug;
-    return {
-      feetY: d.state.walkFeetY,
-      velocityY: d.state.walkVelocityY,
-      grounded: d.state.walkGrounded,
-    };
-  });
-  expect(landed.feetY).toBeCloseTo(ground, 2);
-  expect(landed.grounded).toBe(true);
-  expect(landed.velocityY).toBe(0);
+  expect(jump.airborne).toBe(true);
+  expect(jump.earlyAirborne.feetY).toBeGreaterThan(ground + 0.25);
+  expect(jump.earlyAirborne.grounded).toBe(false);
+  expect(jump.earlyAirborne.cameraY).toBeGreaterThan(ground + 0.5);
+  expect(jump.maxFeet).toBeGreaterThan(ground + 0.9);
+  expect(jump.maxCamera).toBeGreaterThan(ground + 0.5);
+  expect(jump.landed.feetY).toBeCloseTo(ground, 2);
+  expect(jump.landed.grounded).toBe(true);
+  expect(jump.landed.velocityY).toBe(0);
 });
 
 test('walk mode renders an animated suited third-person character and V toggles the view', async ({ page }) => {
@@ -281,6 +331,7 @@ test('walk mode renders an animated suited third-person character and V toggles 
         d.camera.position.z - player.z,
       ),
       animation: d.state.walkAnimation,
+      clipNames: (d.state.walkCharacterClipNames || []).map((name) => name.toLowerCase()),
       buttonText: globalThis.document.querySelector('#btnWalkView').textContent,
       crosshairOpacity: Number(globalThis.getComputedStyle(globalThis.document.querySelector('#walkCrosshair')).opacity),
     };
@@ -290,6 +341,7 @@ test('walk mode renders an animated suited third-person character and V toggles 
   expect(thirdPerson.avatarVisible).toBe(true);
   expect(thirdPerson.meshes).toBeGreaterThan(0);
   expect(thirdPerson.skinned).toBeGreaterThan(0);
+  expect(thirdPerson.clipNames).toEqual(expect.arrayContaining(['idle', 'walk', 'run']));
   expect(thirdPerson.height).toBeGreaterThan(1.65);
   expect(thirdPerson.height).toBeLessThan(1.95);
   expect(Math.abs(thirdPerson.feetOffset)).toBeLessThan(0.08);

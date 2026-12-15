@@ -1,19 +1,21 @@
 /* ---------- walk mode ---------- */
 
-const WALK_PLAYER_RADIUS = 0.28;
+const WALK_PLAYER_RADIUS = 0.24;
 const WALK_PLAYER_HEIGHT = 1.8;
 const WALK_EYE_HEIGHT = 1.68;
-const WALK_SUPPORT_RADIUS = WALK_PLAYER_RADIUS * 0.8;
+const WALK_SUPPORT_RADIUS = WALK_PLAYER_RADIUS + 0.03;
+const WALK_COLLISION_SKIN = 0.002;
+const WALK_GRID_CELL_SIZE = 2;
+const WALK_GRID_MAX_CELLS = 64;
 const WALK_THIRD_PERSON_DISTANCE = 4.2;
 const WALK_THIRD_PERSON_TARGET_HEIGHT = 1.35;
 const WALK_GRAVITY = 20;
 const WALK_JUMP_SPEED = 7;
-const WALK_FLOOR_EPSILON = 0.05;
-const WALK_GROUND_CLEARANCE = 0.04;
+const WALK_FLOOR_EPSILON = 0.08;
 const WALK_STEP_UP = 0.32;
 const WALK_CHARACTER_URL = 'assets/characters/business-man.glb';
 const WALK_CHARACTER_HEIGHT = 1.8;
-// Quaternius' GLB faces +Z; the walk forward vector at yaw 0 is -Z.
+// The rigged GLB faces +Z; the walk forward vector at yaw 0 is -Z.
 const WALK_CHARACTER_FACING_OFFSET = Math.PI;
 
 function makeSidewalkTexture() {
@@ -121,93 +123,470 @@ function dampWalkAngle(current, target, lambda, delta) {
   return current + difference * (1 - Math.exp(-lambda * Math.max(delta, 0)));
 }
 
-function walkColliderOverlapsCircle(collider, x, z, radius) {
-  const closestX = Math.max(collider.minX, Math.min(x, collider.maxX));
-  const closestZ = Math.max(collider.minZ, Math.min(z, collider.maxZ));
-  const dx = x - closestX;
-  const dz = z - closestZ;
-  return dx * dx + dz * dz < radius * radius;
+let walkCollisionWorld = null;
+const WALK_SUPPORT_OFFSETS = [
+  [0, 0],
+  [1, 0],
+  [0.70710678, 0.70710678],
+  [0, 1],
+  [-0.70710678, 0.70710678],
+  [-1, 0],
+  [-0.70710678, -0.70710678],
+  [0, -1],
+  [0.70710678, -0.70710678],
+];
+
+function walkGridKey(ix, iz) {
+  return (ix & 0xffff) * 65536 + (iz & 0xffff);
 }
 
-function walkCollidesAt(x, z, feetY) {
-  const bodyMinY = feetY + WALK_FLOOR_EPSILON;
-  const bodyMaxY = feetY + WALK_PLAYER_HEIGHT;
-  for (const collider of state.walkColliders) {
-    if (collider.maxY <= bodyMinY || collider.minY >= bodyMaxY) continue;
-    if (walkColliderOverlapsCircle(collider, x, z, WALK_PLAYER_RADIUS)) return true;
-  }
-  return false;
-}
-
-function addWalkMeshCollider(mesh, kind, name, colliders) {
-  if (!mesh?.isMesh || !mesh.geometry?.attributes?.position) return;
-  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  const hasClippingPlanes = materials.some((material) => (
-    Array.isArray(material?.clippingPlanes) && material.clippingPlanes.length > 0
-  ));
-  const box = new THREE.Box3();
-  if (hasClippingPlanes) {
-    const points = facadeClippedMeshPoints(mesh);
-    for (const point of points) box.expandByPoint(point);
-  } else {
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    if (!mesh.geometry.boundingBox) return;
-    mesh.updateWorldMatrix(true, false);
-    box.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
-  }
-  if (box.isEmpty()) return;
-  // Ground slabs and floors at walking level stay walkable.
-  if (box.max.y <= state.groundY + WALK_GROUND_CLEARANCE) return;
-  colliders.push({
-    kind,
-    name,
-    minX: box.min.x,
-    maxX: box.max.x,
-    minY: box.min.y,
-    maxY: box.max.y,
-    minZ: box.min.z,
-    maxZ: box.max.z,
+function addWalkTriangle(triangles, stats, kind, ax, ay, az, bx, by, bz, cx, cy, cz) {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abz = bz - az;
+  const acx = cx - ax;
+  const acy = cy - ay;
+  const acz = cz - az;
+  const nx = aby * acz - abz * acy;
+  const ny = abz * acx - abx * acz;
+  const nz = abx * acy - aby * acx;
+  if (nx * nx + ny * ny + nz * nz < 1e-18) return;
+  const minX = Math.min(ax, bx, cx);
+  const maxX = Math.max(ax, bx, cx);
+  const minY = Math.min(ay, by, cy);
+  const maxY = Math.max(ay, by, cy);
+  const minZ = Math.min(az, bz, cz);
+  const maxZ = Math.max(az, bz, cz);
+  triangles.push({
+    ax, ay, az, bx, by, bz, cx, cy, cz,
+    minX, maxX, minY, maxY, minZ, maxZ,
   });
+  if (kind === 'model') stats.modelTriangles += 1;
+  else stats.facadeTriangles += 1;
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
+  if (span > stats.maxTriangleSpan) stats.maxTriangleSpan = span;
 }
 
-function addWalkElementColliders(element, colliders) {
+function walkClipPolygonPlane(poly, plane) {
+  const count = poly.length / 3;
+  if (!count) return poly;
+  const nx = plane.normal.x;
+  const ny = plane.normal.y;
+  const nz = plane.normal.z;
+  const constant = plane.constant;
+  const out = [];
+  let px = poly[(count - 1) * 3];
+  let py = poly[(count - 1) * 3 + 1];
+  let pz = poly[(count - 1) * 3 + 2];
+  let pd = nx * px + ny * py + nz * pz + constant;
+  let pin = pd >= -1e-6;
+  for (let i = 0; i < count; i += 1) {
+    const i3 = i * 3;
+    const cx = poly[i3];
+    const cy = poly[i3 + 1];
+    const cz = poly[i3 + 2];
+    const cd = nx * cx + ny * cy + nz * cz + constant;
+    const cin = cd >= -1e-6;
+    if (cin) {
+      if (!pin) {
+        const t = pd / (pd - cd);
+        out.push(px + (cx - px) * t, py + (cy - py) * t, pz + (cz - pz) * t);
+      }
+      out.push(cx, cy, cz);
+    } else if (pin) {
+      const t = pd / (pd - cd);
+      out.push(px + (cx - px) * t, py + (cy - py) * t, pz + (cz - pz) * t);
+    }
+    px = cx;
+    py = cy;
+    pz = cz;
+    pd = cd;
+    pin = cin;
+  }
+  return out;
+}
+
+function walkClipPolygonY(poly, limit, sign) {
+  const count = poly.length / 3;
+  if (!count) return poly;
+  const out = [];
+  let px = poly[(count - 1) * 3];
+  let py = poly[(count - 1) * 3 + 1];
+  let pz = poly[(count - 1) * 3 + 2];
+  let pd = (py - limit) * sign;
+  let pin = pd >= -1e-6;
+  for (let i = 0; i < count; i += 1) {
+    const i3 = i * 3;
+    const cx = poly[i3];
+    const cy = poly[i3 + 1];
+    const cz = poly[i3 + 2];
+    const cd = (cy - limit) * sign;
+    const cin = cd >= -1e-6;
+    if (cin) {
+      if (!pin) {
+        const t = pd / (pd - cd);
+        out.push(px + (cx - px) * t, py + (cy - py) * t, pz + (cz - pz) * t);
+      }
+      out.push(cx, cy, cz);
+    } else if (pin) {
+      const t = pd / (pd - cd);
+      out.push(px + (cx - px) * t, py + (cy - py) * t, pz + (cz - pz) * t);
+    }
+    px = cx;
+    py = cy;
+    pz = cz;
+    pd = cd;
+    pin = cin;
+  }
+  return out;
+}
+
+function addWalkPolygonTriangles(poly, triangles, stats, kind) {
+  const count = poly.length / 3;
+  if (count < 3) return;
+  const ax = poly[0];
+  const ay = poly[1];
+  const az = poly[2];
+  for (let i = 1; i < count - 1; i += 1) {
+    const b = i * 3;
+    const c = (i + 1) * 3;
+    addWalkTriangle(
+      triangles, stats, kind,
+      ax, ay, az,
+      poly[b], poly[b + 1], poly[b + 2],
+      poly[c], poly[c + 1], poly[c + 2],
+    );
+  }
+}
+
+function addWalkMeshTriangles(mesh, kind, stats, triangles) {
+  if (!mesh?.isMesh || !mesh.geometry?.attributes?.position) return;
+  const geometry = mesh.geometry;
+  const position = geometry.attributes.position;
+  const count = position.count;
+  if (!count) return;
+
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const planes = [];
+  for (const material of materials) {
+    if (!Array.isArray(material?.clippingPlanes)) continue;
+    for (const plane of material.clippingPlanes) {
+      if (plane?.normal) planes.push(plane);
+    }
+  }
+
+  mesh.updateWorldMatrix(true, false);
+  const matrix = mesh.matrixWorld.elements;
+  const world = new Float64Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const offset = i * 3;
+    world[offset] = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
+    world[offset + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
+    world[offset + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
+  }
+
+  const indices = geometry.index;
+  const triangleCount = Math.floor((indices ? indices.count : count) / 3);
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const ia = (indices ? indices.getX(triangle * 3) : triangle * 3) * 3;
+    const ib = (indices ? indices.getX(triangle * 3 + 1) : triangle * 3 + 1) * 3;
+    const ic = (indices ? indices.getX(triangle * 3 + 2) : triangle * 3 + 2) * 3;
+    if (!planes.length) {
+      addWalkTriangle(
+        triangles, stats, kind,
+        world[ia], world[ia + 1], world[ia + 2],
+        world[ib], world[ib + 1], world[ib + 2],
+        world[ic], world[ic + 1], world[ic + 2],
+      );
+      continue;
+    }
+    let poly = [
+      world[ia], world[ia + 1], world[ia + 2],
+      world[ib], world[ib + 1], world[ib + 2],
+      world[ic], world[ic + 1], world[ic + 2],
+    ];
+    for (const plane of planes) {
+      poly = walkClipPolygonPlane(poly, plane);
+      if (poly.length < 9) break;
+    }
+    if (poly.length >= 9) addWalkPolygonTriangles(poly, triangles, stats, kind);
+  }
+}
+
+function addWalkElementTriangles(element, triangles, stats) {
   const root = element?.object;
   if (!root || !root.visible || !isEffectivelyVisible(root)) return;
-  const name = element.displayName || element.name || root.name || 'Object';
   const visit = (node) => {
     if (!node.visible) return;
-    if (node.isMesh) addWalkMeshCollider(node, 'model', name, colliders);
+    if (node.isMesh) addWalkMeshTriangles(node, 'model', stats, triangles);
     for (const child of node.children) visit(child);
   };
   visit(root);
 }
 
-function addWalkFacadeColliders(colliders) {
+function addWalkFacadeTriangles(triangles, stats) {
   for (const row of state.facadeRows || []) {
     if (!isFacadeRowVisible(row)) continue;
     for (const child of row.group?.children || []) {
       const sheet = child.userData?.facadeSheet;
       if (!sheet || child.userData?.facadeProxy) continue;
       if (!isFacadeSheetVisible(sheet)) continue;
-      addWalkMeshCollider(
-        child,
-        'facade',
-        row.params?.elementId || row.params?.kind || 'facade',
-        colliders,
-      );
+      addWalkMeshTriangles(child, 'facade', stats, triangles);
     }
   }
 }
 
-function buildWalkColliders() {
-  const colliders = [];
-  for (const element of state.elements || []) {
-    addWalkElementColliders(element, colliders);
+function buildWalkCollisionGrid(triangles) {
+  const grid = new Map();
+  const large = [];
+  const cell = WALK_GRID_CELL_SIZE;
+  for (let index = 0; index < triangles.length; index += 1) {
+    const tri = triangles[index];
+    const ix0 = Math.floor(tri.minX / cell);
+    const ix1 = Math.floor(tri.maxX / cell);
+    const iz0 = Math.floor(tri.minZ / cell);
+    const iz1 = Math.floor(tri.maxZ / cell);
+    if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) > WALK_GRID_MAX_CELLS) {
+      large.push(index);
+      continue;
+    }
+    for (let ix = ix0; ix <= ix1; ix += 1) {
+      for (let iz = iz0; iz <= iz1; iz += 1) {
+        const key = walkGridKey(ix, iz);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(index);
+      }
+    }
   }
-  addWalkFacadeColliders(colliders);
-  state.walkColliders = colliders;
-  state.walkColliderCount = colliders.length;
-  return colliders;
+  return {
+    triangles,
+    grid,
+    large,
+    cell,
+    stamps: new Uint32Array(triangles.length),
+    queryId: 0,
+  };
+}
+
+function buildWalkColliders() {
+  const triangles = [];
+  const stats = {
+    modelTriangles: 0,
+    facadeTriangles: 0,
+    totalTriangles: 0,
+    maxTriangleSpan: 0,
+  };
+  for (const element of state.elements || []) {
+    addWalkElementTriangles(element, triangles, stats);
+  }
+  addWalkFacadeTriangles(triangles, stats);
+  stats.totalTriangles = triangles.length;
+  walkCollisionWorld = buildWalkCollisionGrid(triangles);
+  state.walkCollisionInfo = stats;
+  state.walkColliderCount = triangles.length;
+  return stats;
+}
+
+function walkQueryTriangles(world, minX, maxX, minZ, maxZ, visit) {
+  if (!world || !world.triangles.length) return false;
+  let queryId = world.queryId + 1;
+  if (queryId > 0xfffffffe) {
+    world.stamps.fill(0);
+    queryId = 1;
+  }
+  world.queryId = queryId;
+  const cell = world.cell;
+  const ix0 = Math.floor(minX / cell);
+  const ix1 = Math.floor(maxX / cell);
+  const iz0 = Math.floor(minZ / cell);
+  const iz1 = Math.floor(maxZ / cell);
+  const triangles = world.triangles;
+  const stamps = world.stamps;
+  for (let ix = ix0; ix <= ix1; ix += 1) {
+    for (let iz = iz0; iz <= iz1; iz += 1) {
+      const bucket = world.grid.get(walkGridKey(ix, iz));
+      if (!bucket) continue;
+      for (let index = 0; index < bucket.length; index += 1) {
+        const triangleIndex = bucket[index];
+        if (stamps[triangleIndex] === queryId) continue;
+        stamps[triangleIndex] = queryId;
+        if (visit(triangles[triangleIndex])) return true;
+      }
+    }
+  }
+  for (let index = 0; index < world.large.length; index += 1) {
+    const triangleIndex = world.large[index];
+    if (stamps[triangleIndex] === queryId) continue;
+    stamps[triangleIndex] = queryId;
+    if (visit(triangles[triangleIndex])) return true;
+  }
+  return false;
+}
+
+function walkCircleSegment2D(ax, az, bx, bz, x, z, radiusSq) {
+  const ex = bx - ax;
+  const ez = bz - az;
+  const lengthSq = ex * ex + ez * ez;
+  let closestX = ax;
+  let closestZ = az;
+  if (lengthSq > 1e-18) {
+    let t = ((x - ax) * ex + (z - az) * ez) / lengthSq;
+    if (t > 1) t = 1;
+    else if (t < 0) t = 0;
+    closestX = ax + ex * t;
+    closestZ = az + ez * t;
+  }
+  const dx = x - closestX;
+  const dz = z - closestZ;
+  return dx * dx + dz * dz < radiusSq;
+}
+
+function walkCircleTriangle2D(ax, az, bx, bz, cx, cz, x, z, radiusSq) {
+  let dx = ax - x;
+  let dz = az - z;
+  if (dx * dx + dz * dz < radiusSq) return true;
+  dx = bx - x;
+  dz = bz - z;
+  if (dx * dx + dz * dz < radiusSq) return true;
+  dx = cx - x;
+  dz = cz - z;
+  if (dx * dx + dz * dz < radiusSq) return true;
+  if (walkCircleSegment2D(ax, az, bx, bz, x, z, radiusSq)) return true;
+  if (walkCircleSegment2D(bx, bz, cx, cz, x, z, radiusSq)) return true;
+  if (walkCircleSegment2D(cx, cz, ax, az, x, z, radiusSq)) return true;
+  const area2 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  if (Math.abs(area2) < 1e-12) return false;
+  const c1 = (bx - ax) * (z - az) - (bz - az) * (x - ax);
+  const c2 = (cx - bx) * (z - bz) - (cz - bz) * (x - bx);
+  const c3 = (ax - cx) * (z - cz) - (az - cz) * (x - cx);
+  return (c1 > 0 && c2 > 0 && c3 > 0) || (c1 < 0 && c2 < 0 && c3 < 0);
+}
+
+function walkCircleConvexPolygon2D(poly, x, z, radiusSq) {
+  const count = poly.length / 3;
+  if (count < 3) return false;
+  let area2 = 0;
+  let allPos = true;
+  let allNeg = true;
+  let prevX = poly[(count - 1) * 3];
+  let prevZ = poly[(count - 1) * 3 + 2];
+  for (let i = 0; i < count; i += 1) {
+    const i3 = i * 3;
+    const cx = poly[i3];
+    const cz = poly[i3 + 2];
+    const dx = cx - x;
+    const dz = cz - z;
+    if (dx * dx + dz * dz < radiusSq) return true;
+    if (walkCircleSegment2D(prevX, prevZ, cx, cz, x, z, radiusSq)) return true;
+    const ex = cx - prevX;
+    const ez = cz - prevZ;
+    const cross = ex * (z - prevZ) - ez * (x - prevX);
+    if (cross > 1e-10) allNeg = false;
+    else if (cross < -1e-10) allPos = false;
+    area2 += prevX * cz - cx * prevZ;
+    prevX = cx;
+    prevZ = cz;
+  }
+  return (area2 > 1e-10 && allPos) || (area2 < -1e-10 && allNeg);
+}
+
+function walkCylinderTriangle(tri, x, z, y0, y1, radiusSq) {
+  if (tri.maxY <= y0 + 1e-4 || tri.minY >= y1 - 1e-4) return false;
+  if (tri.minY >= y0 && tri.maxY <= y1) {
+    return walkCircleTriangle2D(
+      tri.ax, tri.az, tri.bx, tri.bz, tri.cx, tri.cz, x, z, radiusSq,
+    );
+  }
+  let poly = [
+    tri.ax, tri.ay, tri.az,
+    tri.bx, tri.by, tri.bz,
+    tri.cx, tri.cy, tri.cz,
+  ];
+  poly = walkClipPolygonY(poly, y0, 1);
+  if (poly.length < 9) return false;
+  poly = walkClipPolygonY(poly, y1, -1);
+  if (poly.length < 9) return false;
+  return walkCircleConvexPolygon2D(poly, x, z, radiusSq);
+}
+
+function walkCylinderCollides(x, z, y0, y1, radius) {
+  const world = walkCollisionWorld;
+  if (!world || !world.triangles.length) return false;
+  const radiusSq = radius * radius;
+  return walkQueryTriangles(world, x - radius, x + radius, z - radius, z + radius, (tri) => {
+    if (tri.maxY <= y0 + 1e-4 || tri.minY >= y1 - 1e-4) return false;
+    if (tri.maxX < x - radius || tri.minX > x + radius) return false;
+    if (tri.maxZ < z - radius || tri.minZ > z + radius) return false;
+    return walkCylinderTriangle(tri, x, z, y0, y1, radiusSq);
+  });
+}
+
+function walkCollidesAt(x, z, feetY) {
+  const radius = Math.max(0.01, WALK_PLAYER_RADIUS - WALK_COLLISION_SKIN);
+  return walkCylinderCollides(
+    x,
+    z,
+    feetY + 1e-4,
+    feetY + WALK_PLAYER_HEIGHT - 1e-4,
+    radius,
+  );
+}
+
+function walkRayDownY(x, z, maxY) {
+  const world = walkCollisionWorld;
+  if (!world || !world.triangles.length) return -Infinity;
+  let best = -Infinity;
+  const test = (tri) => {
+    if (tri.minY > maxY + 1e-4) return;
+    if (tri.maxX < x - 1e-5 || tri.minX > x + 1e-5) return;
+    if (tri.maxZ < z - 1e-5 || tri.minZ > z + 1e-5) return;
+    const ax = tri.ax;
+    const az = tri.az;
+    const bx = tri.bx;
+    const bz = tri.bz;
+    const cx = tri.cx;
+    const cz = tri.cz;
+    const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(det) < 1e-12) return;
+    const px = x - ax;
+    const pz = z - az;
+    const u = (px * (cz - az) - (cx - ax) * pz) / det;
+    const v = ((bx - ax) * pz - px * (bz - az)) / det;
+    const w = 1 - u - v;
+    if (u < -1e-5 || v < -1e-5 || w < -1e-5) return;
+    const y = w * tri.ay + u * tri.by + v * tri.cy;
+    if (y > maxY + 1e-4 || y <= best) return;
+    best = y;
+  };
+  const cell = world.cell;
+  const bucket = world.grid.get(
+    walkGridKey(Math.floor(x / cell), Math.floor(z / cell)),
+  );
+  if (bucket) {
+    for (let i = 0; i < bucket.length; i += 1) test(world.triangles[bucket[i]]);
+  }
+  for (let i = 0; i < world.large.length; i += 1) test(world.triangles[world.large[i]]);
+  return best;
+}
+
+function walkSupportHeightAt(x, z, maxY) {
+  let height = state.groundY;
+  for (const [dx, dz] of WALK_SUPPORT_OFFSETS) {
+    const y = walkRayDownY(
+      x + dx * WALK_SUPPORT_RADIUS,
+      z + dz * WALK_SUPPORT_RADIUS,
+      maxY,
+    );
+    if (y > height) height = y;
+  }
+  return height;
 }
 
 function resolveWalkAxis(from, to, isFree) {
@@ -223,92 +602,31 @@ function resolveWalkAxis(from, to, isFree) {
   return free;
 }
 
-function walkSupportBelow(x, z, maxTop) {
-  let support = state.groundY;
-  for (const collider of state.walkColliders) {
-    if (collider.maxY > maxTop) continue;
-    if (collider.maxY < state.groundY - 0.01) continue;
-    if (!walkColliderOverlapsCircle(collider, x, z, WALK_SUPPORT_RADIUS)) continue;
-    if (collider.maxY > support) support = collider.maxY;
-  }
-  return support;
-}
-
-function walkLandingHeight(x, z, feetY, nextY) {
-  let landing = null;
-  for (const collider of state.walkColliders) {
-    if (collider.maxY > feetY + 0.02 || collider.maxY < nextY) continue;
-    if (!walkColliderOverlapsCircle(collider, x, z, WALK_SUPPORT_RADIUS)) continue;
-    if (landing === null || collider.maxY > landing) landing = collider.maxY;
-  }
-  return landing;
-}
-
-function walkCeilingHeight(x, z, headY) {
-  let ceiling = Infinity;
-  for (const collider of state.walkColliders) {
-    if (collider.minY < headY - 0.05) continue;
-    if (!walkColliderOverlapsCircle(collider, x, z, WALK_SUPPORT_RADIUS)) continue;
-    if (collider.minY < ceiling) ceiling = collider.minY;
-  }
-  return Number.isFinite(ceiling) ? ceiling : null;
-}
-
 function walkStepUpHeight(x, z, feetY) {
   const limit = feetY + WALK_STEP_UP;
-  const heights = [];
-  for (const collider of state.walkColliders) {
-    if (collider.maxY <= feetY + 0.02 || collider.maxY > limit) continue;
-    if (collider.minY >= feetY + WALK_PLAYER_HEIGHT) continue;
-    if (!walkColliderOverlapsCircle(collider, x, z, WALK_PLAYER_RADIUS)) continue;
-    if (!heights.includes(collider.maxY)) heights.push(collider.maxY);
-  }
-  heights.sort((a, b) => a - b);
-  for (const height of heights) {
-    if (!walkCollidesAt(x, z, height)) return height;
-  }
-  return null;
+  const surface = walkSupportHeightAt(x, z, limit);
+  if (surface <= feetY + 0.02 || surface > limit + 1e-3) return null;
+  if (walkCollidesAt(x, z, surface)) return null;
+  return surface;
 }
 
-function walkRayBoxEntry(origin, direction, maxDistance, pad) {
-  let nearest = maxDistance;
-  const origins = [origin.x, origin.y, origin.z];
-  const directions = [direction.x, direction.y, direction.z];
-  for (const collider of state.walkColliders) {
-    const mins = [collider.minX - pad, collider.minY - pad, collider.minZ - pad];
-    const maxs = [collider.maxX + pad, collider.maxY + pad, collider.maxZ + pad];
-    let near = 0;
-    let far = nearest;
-    let hit = true;
-    for (let axis = 0; axis < 3; axis += 1) {
-      const dir = directions[axis];
-      const originValue = origins[axis];
-      if (Math.abs(dir) < 1e-9) {
-        if (originValue < mins[axis] || originValue > maxs[axis]) {
-          hit = false;
-          break;
-        }
-        continue;
-      }
-      let t1 = (mins[axis] - originValue) / dir;
-      let t2 = (maxs[axis] - originValue) / dir;
-      if (t1 > t2) [t1, t2] = [t2, t1];
-      near = Math.max(near, t1);
-      far = Math.min(far, t2);
-      if (near > far) {
-        hit = false;
-        break;
-      }
-    }
-    if (hit && near > 0.001 && near < nearest) nearest = near;
-  }
-  return nearest;
+function walkCameraBlocked(x, y, z, radius) {
+  if (y < state.groundY + 0.2) return false;
+  return walkCylinderCollides(x, z, y - radius, y + radius, radius);
 }
 
 function walkCameraClearance(target, direction, maxDistance) {
-  const hit = walkRayBoxEntry(target, direction, maxDistance, 0.18);
-  if (hit >= maxDistance) return maxDistance;
-  return Math.max(0.12, hit - 0.1);
+  const steps = 12;
+  for (let i = 1; i <= steps; i += 1) {
+    const distance = (maxDistance * i) / steps;
+    const x = target.x + direction.x * distance;
+    const y = target.y + direction.y * distance;
+    const z = target.z + direction.z * distance;
+    if (walkCameraBlocked(x, y, z, 0.16)) {
+      return Math.max(0.12, (maxDistance * (i - 1)) / steps - 0.08);
+    }
+  }
+  return maxDistance;
 }
 
 function updateWalkCamera() {
@@ -369,6 +687,86 @@ function findWalkAnimationClip(clips, names) {
   return null;
 }
 
+function createWalkIdleClip(walkClip) {
+  if (!walkClip?.tracks?.length) return null;
+  const clipDuration = 4;
+  const keyCount = 17;
+  const times = new Float32Array(keyCount);
+  for (let i = 0; i < keyCount; i += 1) {
+    times[i] = (clipDuration * i) / (keyCount - 1);
+  }
+  const tracks = [];
+  const qa = new THREE.Quaternion();
+  const qb = new THREE.Quaternion();
+  const baseQ = new THREE.Quaternion();
+  const deltaQ = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const osc = (time, period, phase = 0) => Math.sin((time / period) * Math.PI * 2 + phase);
+
+  for (const track of walkClip.tracks) {
+    const isQuaternion = track.name.endsWith('.quaternion');
+    const isPosition = track.name.endsWith('.position');
+    if (!isQuaternion && !isPosition) continue;
+    const trackTimes = track.times;
+    if (!trackTimes?.length) continue;
+    const start = trackTimes[0];
+    const middle = start + (trackTimes[trackTimes.length - 1] - start) * 0.5;
+    const interpolant = track.createInterpolant();
+    const a = Array.from(interpolant.evaluate(start));
+    const b = Array.from(interpolant.evaluate(middle));
+    const bone = track.name.split('.')[0];
+    const valueSize = isQuaternion ? 4 : 3;
+    const base = isQuaternion ? null : a.map((value, index) => (value + b[index]) * 0.5);
+    if (isQuaternion) {
+      qa.fromArray(a);
+      qb.fromArray(b);
+      if (qa.dot(qb) < 0) qb.set(-qb.x, -qb.y, -qb.z, -qb.w);
+      baseQ.copy(qa).slerp(qb, 0.5).normalize();
+    }
+    const values = new Float32Array(keyCount * valueSize);
+    for (let key = 0; key < keyCount; key += 1) {
+      const time = times[key];
+      if (isQuaternion) {
+        const q = baseQ.clone();
+        let ax = 0;
+        let ay = 0;
+        let az = 0;
+        if (bone === 'Spine' || bone === 'Spine01' || bone === 'Spine02') {
+          ax = 0.006 * osc(time, 2, bone === 'Spine' ? 0 : 0.35);
+          az = 0.0025 * osc(time, 4, 0);
+        } else if (bone === 'Head' || bone === 'neck') {
+          ax = 0.008 * osc(time, 2, 0.8);
+          az = 0.006 * osc(time, 4, 0.5);
+        } else if (bone === 'LeftArm' || bone === 'RightArm') {
+          ax = 0.005 * osc(time, 2, 1.2);
+        } else if (bone === 'Hips') {
+          ay = 0.004 * osc(time, 4, 0);
+          az = 0.003 * osc(time, 4, 0.6);
+        }
+        if (ax || ay || az) {
+          euler.set(ax, ay, az, 'XYZ');
+          deltaQ.setFromEuler(euler);
+          q.multiply(deltaQ);
+        }
+        q.normalize().toArray(values, key * 4);
+      } else {
+        let y = base[1];
+        if (bone === 'Hips') {
+          const amplitude = Math.max(0.01, Math.abs(base[1]) * 0.0035);
+          y += amplitude * osc(time, 2, -Math.PI / 2);
+        }
+        values[key * 3] = base[0];
+        values[key * 3 + 1] = y;
+        values[key * 3 + 2] = base[2];
+      }
+    }
+    tracks.push(isQuaternion
+      ? new THREE.QuaternionKeyframeTrack(track.name, times, values)
+      : new THREE.VectorKeyframeTrack(track.name, times, values));
+  }
+  return tracks.length ? new THREE.AnimationClip('Idle', clipDuration, tracks) : null;
+}
+
 function setWalkAnimation(name) {
   const nextName = name === 'walk' || name === 'run' ? name : 'idle';
   state.walkAnimation = nextName;
@@ -404,14 +802,6 @@ function ensureWalkCharacter() {
     model.traverse((child) => {
       if (!child.isMesh) return;
       if (child.isSkinnedMesh) child.frustumCulled = false;
-      const materials = Array.isArray(child.material) ? child.material : [child.material];
-      for (const material of materials) {
-        if (!material?.isMeshStandardMaterial) continue;
-        // FBX2glTF exports Phong materials with metalness 0.4; fabric and skin
-        // should stay matte under the studio environment.
-        material.metalness = Math.min(material.metalness ?? 0, 0.04);
-        material.roughness = Math.max(material.roughness ?? 1, 0.72);
-      }
     });
     walkCharacterGroup.add(model);
     walkCharacterModel = model;
@@ -419,18 +809,23 @@ function ensureWalkCharacter() {
 
     const mixer = new THREE.AnimationMixer(model);
     const clips = gltf.animations || [];
+    const walkClip = findWalkAnimationClip(clips, ['Walk']);
+    const runClip = findWalkAnimationClip(clips, ['Run']);
+    const idleClip = findWalkAnimationClip(clips, ['Idle_Neutral', 'Idle'])
+      || createWalkIdleClip(walkClip);
     const createAction = (clip) => (clip ? mixer.clipAction(clip) : null);
-    walkCharacterActions.idle = createAction(
-      findWalkAnimationClip(clips, ['Idle_Neutral', 'Idle']),
-    );
-    walkCharacterActions.walk = createAction(findWalkAnimationClip(clips, ['Walk']));
-    walkCharacterActions.run = createAction(findWalkAnimationClip(clips, ['Run']));
+    walkCharacterActions.idle = createAction(idleClip);
+    walkCharacterActions.walk = createAction(walkClip);
+    walkCharacterActions.run = createAction(runClip);
     walkCharacterActions.walk = walkCharacterActions.walk || walkCharacterActions.idle;
     walkCharacterActions.run = walkCharacterActions.run
       || walkCharacterActions.walk
       || walkCharacterActions.idle;
     walkCharacterMixer = mixer;
     walkCharacterActiveAction = null;
+    state.walkCharacterClipNames = [idleClip, walkClip, runClip]
+      .filter(Boolean)
+      .map((clip) => clip.name);
     state.walkCharacterLoaded = true;
     state.walkCharacterError = false;
     setWalkAnimation(state.walkMode ? state.walkAnimation : 'idle');
@@ -438,6 +833,7 @@ function ensureWalkCharacter() {
     return model;
   }).catch((error) => {
     state.walkCharacterError = true;
+    walkCharacterLoadPromise = null;
     console.warn('Walk character failed to load', error);
     return null;
   });
@@ -551,12 +947,12 @@ function updateWalk(delta) {
   let feetY = state.walkFeetY;
   let velocityY = state.walkVelocityY;
   if (state.walkGrounded) {
-    const support = walkSupportBelow(
+    const support = walkSupportHeightAt(
       state.walkPlayerX,
       state.walkPlayerZ,
       feetY + WALK_FLOOR_EPSILON,
     );
-    if (support >= feetY - 0.08) {
+    if (support >= feetY - WALK_FLOOR_EPSILON) {
       feetY = support;
       velocityY = 0;
     } else {
@@ -567,23 +963,30 @@ function updateWalk(delta) {
 
   if (!state.walkGrounded) {
     velocityY -= WALK_GRAVITY * dt;
-    const nextY = feetY + velocityY * dt;
     if (velocityY > 0) {
-      const ceiling = walkCeilingHeight(
-        state.walkPlayerX,
-        state.walkPlayerZ,
-        feetY + WALK_PLAYER_HEIGHT,
-      );
-      if (ceiling !== null && nextY + WALK_PLAYER_HEIGHT > ceiling) {
-        feetY = ceiling - WALK_PLAYER_HEIGHT;
+      const nextY = feetY + velocityY * dt;
+      if (walkCollidesAt(state.walkPlayerX, state.walkPlayerZ, nextY)) {
+        let free = feetY;
+        let blocked = nextY;
+        for (let step = 0; step < 6; step += 1) {
+          const middle = (free + blocked) * 0.5;
+          if (walkCollidesAt(state.walkPlayerX, state.walkPlayerZ, middle)) blocked = middle;
+          else free = middle;
+        }
+        feetY = free;
         velocityY = 0;
       } else {
         feetY = nextY;
       }
     } else {
-      const landing = walkLandingHeight(state.walkPlayerX, state.walkPlayerZ, feetY, nextY);
-      if (landing !== null && nextY <= landing) {
-        feetY = landing;
+      const nextY = feetY + velocityY * dt;
+      const surface = walkSupportHeightAt(
+        state.walkPlayerX,
+        state.walkPlayerZ,
+        feetY + WALK_FLOOR_EPSILON,
+      );
+      if (nextY <= surface) {
+        feetY = surface;
         velocityY = 0;
         state.walkGrounded = true;
       } else {
@@ -723,7 +1126,8 @@ function exitWalkMode() {
   state.walkRun = false;
   state.walkVelocityY = 0;
   state.walkGrounded = true;
-  state.walkColliders = [];
+  walkCollisionWorld = null;
+  state.walkCollisionInfo = null;
   state.walkColliderCount = 0;
 
   if (document.pointerLockElement === dom.canvas) {
