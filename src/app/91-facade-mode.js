@@ -3863,7 +3863,7 @@ async function restoreFacadeProject(facade) {
   }
 
   if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
-  refreshFacadeCurbBottoms(validRows);
+  if (payload.preserveBottoms !== true) refreshFacadeCurbBottoms(validRows);
 
   state.facadeColor = payload.color;
   state.facadeOffset = payload.offset;

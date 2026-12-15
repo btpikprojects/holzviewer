@@ -6314,6 +6314,96 @@ test('restoring an old facade lifts wall and corner bottoms to the curb', async 
   expect(result.cornerTop).toBeCloseTo(3.0, 2);
 });
 
+test('restoring a saved facade keeps wall bottoms lowered to the concrete', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/curb-step/step.obj',
+    'tests/fixtures/curb-step/step.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const wallTarget = d.state.facadeWallTargets[0];
+    const wallBounds = new d.THREE.Box3().setFromObject(wallTarget.object);
+    const probeZ = wallBounds.max.z + 0.3;
+    const sampleY = wallBounds.max.y + 1;
+    const lowYs = [];
+    for (let index = 0; index <= 64; index += 1) {
+      const x = wallBounds.min.x + (wallBounds.max.x - wallBounds.min.x) * (index / 64);
+      const y = d.findFacadeConcreteY(new d.THREE.Vector3(x, sampleY, probeZ));
+      lowYs.push({ x, y });
+    }
+    const low = lowYs.filter((sample) => Math.abs(sample.y - 0.5) < 0.03);
+    if (low.length < 4) throw new Error('low curb span was not found');
+    const minX = low[0].x;
+    const maxX = low[low.length - 1].x;
+    const startX = minX + Math.min(0.3, (maxX - minX) * 0.1);
+    const length = Math.min(2.5, Math.max(0.5, maxX - startX - 0.2));
+    const lowY = low[0].y;
+    const initialBottom = lowY + 0.01;
+    const initialPayload = {
+      schema: 1,
+      color: '#c7d0da',
+      offset: 0.01,
+      rows: [{
+        elementId: 'wandtrapezblech',
+        origin: [startX, initialBottom, probeZ],
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisZ: [0, 0, -1],
+        width: 1.0839,
+        height: 1,
+        effectiveWidth: 1.035,
+        count: 3,
+        length,
+        bottomY: initialBottom,
+        color: '#c7d0da',
+        offset: 0.01,
+        manualWall: true,
+        manualHeight: 3,
+        bottomProfile: [{ t: 0, y: initialBottom }, { t: length, y: initialBottom }],
+      }],
+    };
+    await d.restoreFacadeProject(initialPayload);
+    const row = d.state.facadeRows[0];
+    const lowered = JSON.parse(JSON.stringify(row.params));
+    lowered.bottomY = 0.25;
+    lowered.origin[1] = 0.25;
+    lowered.bottomProfile = [{ t: 0, y: 0.25 }, { t: length, y: 0.25 }];
+    d.replaceFacadeAnyRow(0, lowered);
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    const wall = d.state.facadeRows.find((item) => item.params.elementId === 'wandtrapezblech')?.params;
+    return {
+      preserveBottoms: snapshot.preserveBottoms === true,
+      length,
+      restoredLength: wall?.length,
+      wallBottom: wall?.bottomY,
+      originY: wall?.origin?.[1],
+      manualHeight: wall?.manualHeight,
+      profile: wall?.bottomProfile || [],
+    };
+  });
+
+  expect(result.preserveBottoms).toBe(true);
+  expect(result.restoredLength).toBeCloseTo(result.length, 2);
+  expect(result.wallBottom).toBeCloseTo(0.25, 3);
+  expect(result.originY).toBeCloseTo(0.25, 3);
+  expect(result.manualHeight).toBeCloseTo(3, 3);
+  expect(result.profile).toHaveLength(2);
+  for (const point of result.profile) {
+    expect(point.y).toBeCloseTo(0.25, 3);
+  }
+});
+
 test('Wandtrapezblech and Trapezblech Dach default to RAL 9006', async ({ page }) => {
   test.setTimeout(150000);
   await page.addInitScript(() => {

@@ -26,9 +26,11 @@ export function createFacadePayload({
   rows,
   color = DEFAULT_COLOR,
   offset = DEFAULT_OFFSET,
+  preserveBottoms = true,
 } = {}) {
   return normalizeFacadePayload({
     schema: FACADE_SCHEMA,
+    preserveBottoms,
     color,
     offset,
     rows,
@@ -60,6 +62,7 @@ export function normalizeFacadePayload(value) {
     offset: normalizeOffset(value.offset),
     rows: value.rows.map((row, index) => normalizeRow(row, index)),
   };
+  if (value.preserveBottoms === true) payload.preserveBottoms = true;
 
   const bytes = new TextEncoder().encode(JSON.stringify(payload)).length;
   if (bytes > MAX_FACADE_BYTES) {

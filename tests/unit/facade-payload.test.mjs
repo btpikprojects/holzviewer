@@ -49,6 +49,7 @@ test('creates and normalizes a wall and roof payload', () => {
   });
 
   assert.equal(payload.schema, 1);
+  assert.equal(payload.preserveBottoms, true);
   assert.equal(payload.color, '#ffffff');
   assert.equal(payload.offset, 0.08);
   assert.equal(payload.rows.length, 2);
@@ -85,6 +86,14 @@ test('rejects an empty facade', () => {
     () => normalizeFacadePayload({ schema: 1, rows: [] }),
     (error) => error.code === 'FACADE_EMPTY',
   );
+});
+
+test('normalizes the preserveBottoms flag for modern payloads', () => {
+  const legacy = normalizeFacadePayload({ schema: 1, rows: [wall] });
+  const modern = normalizeFacadePayload({ schema: 1, preserveBottoms: true, rows: [wall] });
+
+  assert.equal(legacy.preserveBottoms, undefined);
+  assert.equal(modern.preserveBottoms, true);
 });
 
 test('accepts far more than 500 rows', () => {
