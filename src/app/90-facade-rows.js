@@ -20,6 +20,46 @@ const facadeDefaultElement = {
   color: '#c7d0da',
 };
 
+const FACADE_DEFAULT_GATE_MATERIALS = [
+  { id: 'Elements', name: 'Elements', color: '#383e42' },
+  { id: 'Elements_White', name: 'Elements_White', color: '#e7e7e7' },
+  { id: 'Gates', name: 'Gates', color: '#e7e7e7' },
+  { id: 'Keyhole', name: 'Keyhole', color: '#ffffff' },
+];
+
+function facadeGateMaterialDefinitions(elementId = 'gates') {
+  const element = (state.facadeElements || []).find((item) => item.id === elementId);
+  if (Array.isArray(element?.materials) && element.materials.length) return element.materials;
+  return FACADE_DEFAULT_GATE_MATERIALS;
+}
+
+function facadeGateElementColors(elementId = 'gates') {
+  const colors = {};
+  for (const material of facadeGateMaterialDefinitions(elementId)) {
+    const id = material.id || material.name;
+    colors[id] = /^#[0-9a-f]{6}$/i.test(material.color || '')
+      ? material.color.toLowerCase()
+      : '#c7d0da';
+  }
+  const stored = state.facadeGateColors?.[elementId];
+  if (stored && typeof stored === 'object') {
+    for (const [id, color] of Object.entries(stored)) {
+      if (/^#[0-9a-f]{6}$/i.test(color || '')) colors[id] = color.toLowerCase();
+    }
+  }
+  return colors;
+}
+
+function facadeGateRowColors(row) {
+  const elementId = row?.params?.elementId || 'gates';
+  return {
+    ...facadeGateElementColors(elementId),
+    ...(row?.params?.gateColors && typeof row.params.gateColors === 'object'
+      ? row.params.gateColors
+      : {}),
+  };
+}
+
 function isFacadeRowVisible(row) {
   if (!row || row.params?.hidden === true) return false;
   if (row.group && row.group.visible === false) return false;
@@ -578,6 +618,56 @@ function pickFacadeDetailSpanPoint(clientX, clientY) {
 
 function pickFacadeDetail4Point(clientX, clientY) {
   return pickFacadeDetailPoint(clientX, clientY, state.facadeDetail4Targets, false);
+}
+
+function pickFacadeGateWoodPoint(clientX, clientY) {
+  if (!state.hasModel) return null;
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+
+  facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  const targets = elementPickTargets();
+  if (!targets.length) return null;
+
+  const hits = facadeRaycaster.intersectObjects(targets, true);
+  for (const rawHit of hits) {
+    if (!rawHit.face) continue;
+    const element = facadeElementForHit(rawHit);
+    if (!element || !element.object) continue;
+    if (!element.object.visible || !isEffectivelyVisible(element.object)) continue;
+    if (state.facadeConcreteTargets?.includes(element)) continue;
+
+    const resolved = resolveBatchedHit(rawHit);
+    if (!resolved.object?.isMesh || !resolved.face) continue;
+
+    const bbox = new THREE.Box3().setFromObject(element.object);
+    if (bbox.isEmpty()) continue;
+
+    const normal = resolved.face.normal.clone();
+    normal.applyMatrix3(new THREE.Matrix3().getNormalMatrix(resolved.object.matrixWorld)).normalize();
+    if (!Number.isFinite(normal.x) || normal.lengthSq() < 1e-8) continue;
+    if (Math.abs(normal.y) > 0.55) continue;
+    normal.y = 0;
+    if (normal.lengthSq() < 1e-8) continue;
+    normal.normalize();
+
+    const point = rawHit.point.clone();
+    if (normal.dot(camera.position.clone().sub(point)) < 0) normal.negate();
+
+    return {
+      point,
+      normal,
+      element,
+      hit: resolved,
+      boardBox: bbox,
+    };
+  }
+
+  return null;
 }
 
 function pickFacadeBaseSnap(clientX, clientY) {
@@ -1949,6 +2039,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeGatesMode) {
+    dom.facadeHudText.textContent = state.facadeGateFirst
+      ? t('facadeGatesHintSecond')
+      : t('facadeGatesHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeGatesMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeOuterCornerMode) {
     dom.facadeHudText.textContent = state.facadeStage === 'second'
       ? t('facadeCornerHintSecond')
@@ -2629,7 +2728,35 @@ function renderFacadeSheetPanel(openPanel = false) {
       settings.append(cutActions);
     }
 
-    settings.append(colorButton);
+    const isGatesRow = rowParams.elementId === 'gates';
+    if (isGatesRow) {
+      const gateColors = facadeGateRowColors(row);
+      for (const material of facadeGateMaterialDefinitions(rowParams.elementId)) {
+        const materialId = material.id || material.name;
+        const materialColor = gateColors[materialId] || '#c7d0da';
+        const materialButton = document.createElement('button');
+        materialButton.type = 'button';
+        materialButton.className = 'facade-color-btn facade-gate-material-btn';
+        materialButton.dataset.material = materialId;
+        const materialDot = document.createElement('span');
+        materialDot.className = 'facade-color-dot';
+        materialDot.style.background = materialColor;
+        const materialLabel = document.createElement('span');
+        materialLabel.className = 'facade-setting-label';
+        materialLabel.textContent = material.name || materialId;
+        const materialName = document.createElement('span');
+        materialName.className = 'facade-color-name';
+        materialName.textContent = facadeColorLabel(materialColor);
+        materialButton.append(materialDot, materialLabel, materialName);
+        materialButton.title = `${t('facadeGateMaterialTitle')}: ${materialLabel.textContent} · ${facadeColorLabel(materialColor)}`;
+        materialButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          setFacadeColorOpen(true, rowIndex, null, null, { rowIndex, materialId });
+        });
+        settings.append(materialButton);
+      }
+    }
+    if (!isGatesRow) settings.append(colorButton);
     settings.append(createFacadeCoordinateSettings(row, rowIndex));
     if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
       settings.prepend(offsetRow);

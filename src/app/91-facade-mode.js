@@ -246,6 +246,15 @@ function facadeRowColor(rowIndex) {
 }
 
 function activeFacadeColor() {
+  if (state.facadeColorGate) {
+    const gate = state.facadeColorGate;
+    if (Number.isInteger(gate.rowIndex) && state.facadeRows[gate.rowIndex]) {
+      return facadeGateRowColors(state.facadeRows[gate.rowIndex])[gate.materialId] || '#c7d0da';
+    }
+    if (typeof gate.elementId === 'string') {
+      return facadeGateElementColors(gate.elementId)[gate.materialId] || '#c7d0da';
+    }
+  }
   if (state.facadeColorGroup) {
     return state.facadeColorGroup.shader?.color || GROUP_COLOR_DEFAULT;
   }
@@ -291,14 +300,17 @@ function renderFacadeColorOptions() {
   markFacadeColorOptions();
 }
 
-function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = null) {
+function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = null, gate = null) {
   state.facadeColorOpen = Boolean(open);
-  state.facadeColorGroup = state.facadeColorOpen && group ? group : null;
+  state.facadeColorGate = state.facadeColorOpen && gate ? gate : null;
+  const hasGate = Boolean(state.facadeColorGate);
+  state.facadeColorGroup = state.facadeColorOpen && !hasGate && group ? group : null;
   const hasGroup = Boolean(state.facadeColorGroup);
-  state.facadeColorTarget = state.facadeColorOpen && !hasGroup && Number.isInteger(rowIndex)
+  state.facadeColorTarget = state.facadeColorOpen && !hasGate && !hasGroup && Number.isInteger(rowIndex)
     ? rowIndex
     : null;
   state.facadeColorElement = state.facadeColorOpen
+    && !hasGate
     && !hasGroup
     && state.facadeColorTarget === null
     && typeof elementId === 'string'
@@ -310,13 +322,28 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = nul
     const element = state.facadeColorElement
       ? (state.facadeElements || []).find((item) => item.id === state.facadeColorElement)
       : null;
-    dom.facadeColorEyebrow.textContent = hasGroup ? 'DAE Studio · RAL' : 'DAE Studio · Metal';
-    dom.facadeColorTitle.textContent = hasGroup
-      ? t('groupShaderColorTitle')
-      : t('facadeColorTitle');
-    dom.facadeColorSubtitle.textContent = hasGroup
-      ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
-      : (element ? element.name : t('facadeColorSubtitle'));
+    if (hasGate) {
+      const gateTarget = state.facadeColorGate;
+      const row = Number.isInteger(gateTarget.rowIndex)
+        ? state.facadeRows[gateTarget.rowIndex]
+        : null;
+      const gateElementId = row?.params?.elementId || gateTarget.elementId || 'gates';
+      const gateElement = (state.facadeElements || [])
+        .find((item) => item.id === gateElementId);
+      dom.facadeColorEyebrow.textContent = 'DAE Studio · RAL';
+      dom.facadeColorTitle.textContent = t('facadeGateMaterialTitle');
+      dom.facadeColorSubtitle.textContent = gateElement
+        ? `${gateElement.name}: ${gateTarget.materialId}`
+        : gateTarget.materialId;
+    } else {
+      dom.facadeColorEyebrow.textContent = hasGroup ? 'DAE Studio · RAL' : 'DAE Studio · Metal';
+      dom.facadeColorTitle.textContent = hasGroup
+        ? t('groupShaderColorTitle')
+        : t('facadeColorTitle');
+      dom.facadeColorSubtitle.textContent = hasGroup
+        ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
+        : (element ? element.name : t('facadeColorSubtitle'));
+    }
     renderFacadeColorOptions();
     dom.facadeCustomColor.value = activeFacadeColor();
   } else {
@@ -333,7 +360,32 @@ function applyFacadeColor(color) {
   const rowIndex = state.facadeColorTarget;
   const elementId = state.facadeColorElement;
   const group = state.facadeColorGroup;
-  if (group) {
+  const gate = state.facadeColorGate;
+  if (gate) {
+    const materialId = gate.materialId;
+    if (Number.isInteger(gate.rowIndex) && state.facadeRows[gate.rowIndex]) {
+      const row = state.facadeRows[gate.rowIndex];
+      const colors = { ...facadeGateRowColors(row), [materialId]: value };
+      row.params = {
+        ...row.params,
+        gateColors: colors,
+        color: colors.Gates || colors.Elements || row.params.color,
+      };
+      const panelScroll = dom.facadeGroups.scrollTop;
+      rebuildFacadeRows(state.facadeRows.map((item) => item.params));
+      requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+    } else if (typeof gate.elementId === 'string') {
+      state.facadeGateColors = {
+        ...(state.facadeGateColors || {}),
+        [gate.elementId]: {
+          ...facadeGateElementColors(gate.elementId),
+          ...(state.facadeGateColors?.[gate.elementId] || {}),
+          [materialId]: value,
+        },
+      };
+      refreshFacadeGateSwatches();
+    }
+  } else if (group) {
     if (group.shader?.preset !== 'color') setGroupShaderPreset(group, 'color');
     setGroupShaderColor(group, value);
   } else if (elementId && !Number.isInteger(rowIndex)) {
@@ -493,7 +545,10 @@ function disposeFacadeRowGroup(group) {
   group.removeFromParent();
   group.traverse((object) => {
     if (object.geometry) object.geometry.dispose();
-    if (object.userData?.ownsFacadeMaterial) object.material?.dispose?.();
+    if (object.userData?.ownsFacadeMaterial) {
+      if (Array.isArray(object.material)) object.material.forEach((material) => material?.dispose?.());
+      else object.material?.dispose?.();
+    }
   });
   group.userData.rowMaterial?.dispose?.();
 }
@@ -1170,6 +1225,101 @@ function buildFacadeBlende(params) {
     return null;
   }
 
+  facadeGroup.add(group);
+  return group;
+}
+
+function buildFacadeGates(params) {
+  const elementId = params.elementId || 'gates';
+  const info = state.facadeGeometries?.[elementId] || state.facadeGeometries?.gates || null;
+  const base = info?.geometry;
+  if (!base || !info?.base) return null;
+
+  const origin = new THREE.Vector3().fromArray(params.origin || [0, 0, 0]);
+  const axisX = new THREE.Vector3().fromArray(params.axisX || [1, 0, 0]);
+  const axisY = new THREE.Vector3().fromArray(params.axisY || [0, 1, 0]);
+  const axisZ = new THREE.Vector3().fromArray(params.axisZ || [0, 0, 1]);
+  if (!axisX.lengthSq() || !axisY.lengthSq() || !axisZ.lengthSq()) return null;
+  axisX.normalize();
+  axisY.normalize();
+  axisZ.normalize();
+  const basis = new THREE.Matrix4().makeBasis(axisX, axisY, axisZ);
+
+  const baseWidth = info.base.width || 2.9;
+  const baseHeight = info.base.height || 3.4;
+  const targetWidth = Number(params.length) || Number(params.width) || baseWidth;
+  const targetHeight = Number(params.rowHeight) || Number(params.height) || baseHeight;
+  if (!(targetWidth > 0.05) || !(targetHeight > 0.05)) return null;
+
+  const geometry = base.clone();
+  geometry.scale(targetWidth / baseWidth, targetHeight / baseHeight, 1);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  const colors = facadeGateRowColors({ params });
+  const definitions = Array.isArray(info.materials) && info.materials.length
+    ? info.materials
+    : facadeGateMaterialDefinitions(elementId);
+  const element = (state.facadeElements || []).find((item) => item.id === elementId)
+    || { name: 'Ворота', roughness: 0.45 };
+  const roughness = facadeMetalRoughness(element);
+  const definitionById = new Map();
+  for (const definition of definitions) {
+    if (definition?.id) definitionById.set(definition.id, definition);
+    if (definition?.name) definitionById.set(definition.name, definition);
+  }
+  const materialNames = Array.isArray(info.materialNames) && info.materialNames.length
+    ? info.materialNames
+    : definitions.map((definition, index) => definition.id || definition.name || `Material ${index + 1}`);
+  const materials = materialNames.map((name, index) => {
+    const definition = definitionById.get(name) || definitions[index] || { id: name, name };
+    const materialId = definition.id || definition.name || name;
+    const color = colors[materialId]
+      || colors[name]
+      || definition.color
+      || params.color
+      || state.facadeColor
+      || '#c7d0da';
+    const textureKey = definition.id || definition.name || name;
+    const texture = definition.texture
+      ? (info.textures?.[textureKey] || info.textures?.[name] || info.textures?.__default__ || null)
+      : null;
+    const material = createFacadeMaterial({
+      name: `${element.name || 'Gates'} · ${name}`,
+      color: new THREE.Color(color),
+      map: texture || null,
+      roughness,
+      side: THREE.DoubleSide,
+    });
+    if (texture) material.needsUpdate = true;
+    material.userData.facadeGateMaterial = materialId;
+    return material;
+  });
+
+  const group = new THREE.Group();
+  group.name = 'Facade gates';
+  group.userData.gateMaterials = materials;
+  const mesh = new THREE.Mesh(geometry, materials);
+  mesh.position.copy(origin);
+  mesh.quaternion.setFromRotationMatrix(basis);
+  mesh.userData.ownsFacadeMaterial = true;
+  const sheetData = {
+    mesh: null,
+    index: 0,
+    length: targetWidth,
+    bottomY: origin.y,
+    visibleTop: origin.y + targetHeight,
+    topLeft: origin.y + targetHeight,
+    topRight: origin.y + targetHeight,
+    visibleWidth: targetWidth,
+    origin: origin.clone(),
+    axisX: axisX.clone(),
+    leftOffset: 0,
+    width: targetWidth,
+  };
+  mesh.userData.facadeSheet = sheetData;
+  sheetData.mesh = mesh;
+  group.add(mesh);
   facadeGroup.add(group);
   return group;
 }
@@ -3677,13 +3827,15 @@ function buildFacadeRoof(params) {
 }
 
 function buildFacadeAnyRow(params) {
-  const group = params.kind === 'roof'
-    ? buildFacadeRoof(params)
-    : params.kind === 'base'
-      ? buildFacadeBase(params)
-      : params.kind === 'blende'
-        ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
-        : buildFacadeRow(params);
+  const group = params.elementId === 'gates'
+    ? buildFacadeGates(params)
+    : params.kind === 'roof'
+      ? buildFacadeRoof(params)
+      : params.kind === 'base'
+        ? buildFacadeBase(params)
+        : params.kind === 'blende'
+          ? (params.cap ? buildFacadeCap(params) : buildFacadeBlende(params))
+          : buildFacadeRow(params);
   if (!group) return null;
   applyFacadeRowRotation(group, params);
   return group;
@@ -4117,6 +4269,10 @@ async function ensureFacadeElement(element = null) {
     if (!mesh) throw new Error('Facade element has no mesh');
 
     const geometry = mesh.geometry.clone();
+    const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const materialNames = sourceMaterials.map((material, index) => (
+      String(material?.name || '').trim() || `Material ${index + 1}`
+    ));
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
@@ -4150,7 +4306,36 @@ async function ensureFacadeElement(element = null) {
       dithering: true,
     });
 
-    state.facadeGeometries[target.id] = { geometry, base, material };
+    const textures = {};
+    const textureJobs = [];
+    for (const definition of target.materials || []) {
+      const key = definition?.id || definition?.name;
+      if (key && typeof definition.texture === 'string' && definition.texture) {
+        textureJobs.push([key, definition.texture]);
+      }
+    }
+    if (typeof target.texture === 'string' && target.texture) {
+      textureJobs.push(['__default__', target.texture]);
+    }
+    if (textureJobs.length) {
+      const textureLoader = new THREE.TextureLoader();
+      await Promise.all(textureJobs.map(async ([key, url]) => {
+        const texture = await textureLoader.loadAsync(url);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = Math.max(1, renderer?.capabilities?.getMaxAnisotropy?.() || 1);
+        texture.needsUpdate = true;
+        textures[key] = texture;
+      }));
+    }
+
+    state.facadeGeometries[target.id] = {
+      geometry,
+      base,
+      material,
+      materialNames,
+      materials: Array.isArray(target.materials) ? target.materials : [],
+      textures,
+    };
     state.facadeGeometry = geometry;
     state.facadeBase = base;
     state.facadeMaterial = material;
@@ -4200,6 +4385,9 @@ async function enterFacadeMode() {
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
   clearFacadeWallCutPreview();
+  state.facadeGatesMode = false;
+  state.facadeGateFirst = null;
+  clearFacadeGatePreview();
 
   state.facadeRoofMode = state.facadeElement?.placement === 'roof';
   state.facadeBaseMode = state.facadeElement?.placement === 'base';
@@ -4214,15 +4402,19 @@ async function enterFacadeMode() {
     && facadeDetailMode !== 'side4'
     && facadeDetailMode !== 'torblechkappe'
     && facadeDetailMode !== 'torblende-senkrecht'
-    && facadeDetailMode !== 'outer-corner';
+    && facadeDetailMode !== 'outer-corner'
+    && facadeDetailMode !== 'gates';
   state.facadeDetailSpanMode = facadeDetailPlacement && facadeDetailMode === 'span';
   state.facadeDetailRunMode = facadeDetailPlacement && facadeDetailMode === 'span-all';
   state.facadeDetail4Mode = facadeDetailPlacement && facadeDetailMode === 'side4';
   state.facadeTorblechMode = facadeDetailPlacement && facadeDetailMode === 'torblechkappe';
   state.facadeTorblendeMode = facadeDetailPlacement && facadeDetailMode === 'torblende-senkrecht';
   state.facadeOuterCornerMode = facadeDetailPlacement && facadeDetailMode === 'outer-corner';
+  state.facadeGatesMode = facadeDetailPlacement && facadeDetailMode === 'gates';
   state.facadeCornerStart = null;
+  state.facadeGateFirst = null;
   if (state.facadeOuterCornerMode) clearFacadeSheetOutline();
+  if (!state.facadeGatesMode) clearFacadeGatePreview();
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -4289,6 +4481,9 @@ function exitFacadeMode() {
   const wasCornerPlacement = state.facadeOuterCornerMode || Boolean(state.facadeCornerStart);
   state.facadeOuterCornerMode = false;
   state.facadeCornerStart = null;
+  state.facadeGatesMode = false;
+  state.facadeGateFirst = null;
+  clearFacadeGatePreview();
   if (wasCornerPlacement) clearFacadeSheetOutline();
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
@@ -5049,6 +5244,233 @@ function cancelFacadeManualRoof() {
   exitFacadeMode();
 }
 
+let facadeGatePreviewGroup = null;
+
+function clearFacadeGatePreview() {
+  if (!facadeGatePreviewGroup) return;
+  facadeGatePreviewGroup.removeFromParent();
+  facadeGatePreviewGroup.traverse((object) => {
+    object.geometry?.dispose?.();
+    if (Array.isArray(object.material)) object.material.forEach((material) => material?.dispose?.());
+    else object.material?.dispose?.();
+  });
+  facadeGatePreviewGroup = null;
+}
+
+function updateFacadeGatePreview(first, second) {
+  const frame = facadeGateFrame(first, second);
+  if (!frame) {
+    clearFacadeGatePreview();
+    return;
+  }
+  const info = state.facadeGeometries?.gates;
+  if (!info?.geometry || !info.base) return;
+  clearFacadeGatePreview();
+  const geometry = info.geometry.clone();
+  geometry.scale(
+    frame.width / Math.max(info.base.width, 1e-6),
+    frame.height / Math.max(info.base.height, 1e-6),
+    1,
+  );
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const material = new THREE.MeshBasicMaterial({
+    color: 0x67beff,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.copy(frame.origin);
+  mesh.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(frame.axisX, frame.axisY, frame.axisZ),
+  );
+  mesh.renderOrder = 1004;
+  const group = new THREE.Group();
+  group.name = 'Facade gates preview';
+  group.add(mesh);
+  facadeGatePreviewGroup = group;
+  scene.add(group);
+}
+
+function facadeGateFrame(first, second) {
+  if (!first?.boardBox || !second?.boardBox) return null;
+  const normalA = first.normal?.clone?.();
+  const normalB = second.normal?.clone?.();
+  if (!normalA || !normalB) return null;
+  normalA.y = 0;
+  normalB.y = 0;
+  if (!normalA.lengthSq() || !normalB.lengthSq()) return null;
+  normalA.normalize();
+  normalB.normalize();
+  if (normalA.dot(normalB) < 0.5) return null;
+  const axisZ = normalA.clone().add(normalB);
+  axisZ.y = 0;
+  if (axisZ.lengthSq() < 1e-6) return null;
+  axisZ.normalize();
+  const axisY = new THREE.Vector3(0, 1, 0);
+  const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
+  if (axisX.lengthSq() < 1e-6) return null;
+
+  const boxA = first.boardBox;
+  const boxB = second.boardBox;
+  const xA = facadeBoxProjection(boxA, axisX);
+  const xB = facadeBoxProjection(boxB, axisX);
+  let leftEdge = null;
+  let rightEdge = null;
+  if (xA.max <= xB.min) {
+    leftEdge = xA.max;
+    rightEdge = xB.min;
+  } else if (xB.max <= xA.min) {
+    leftEdge = xB.max;
+    rightEdge = xA.min;
+  }
+  if (leftEdge === null || rightEdge === null) return null;
+  const width = rightEdge - leftEdge;
+  if (!(width >= 0.2)) return null;
+
+  const zA = facadeBoxProjection(boxA, axisZ);
+  const zB = facadeBoxProjection(boxB, axisZ);
+  const front = Math.max(zA.max, zB.max);
+  const minDepth = Math.min(zA.min, zB.min);
+  const maxDepth = Math.max(zA.max, zB.max);
+  const center = axisX.clone().multiplyScalar((leftEdge + rightEdge) / 2)
+    .add(axisZ.clone().multiplyScalar(front));
+  const probe = new THREE.Vector3(
+    center.x,
+    Math.max(boxA.min.y, boxB.min.y),
+    center.z,
+  );
+  const bottomY = findFacadeTorblechConcreteY(probe) ?? state.groundY;
+  const selectedTop = Math.max(boxA.max.y, boxB.max.y);
+
+  const topCandidates = [];
+  for (const element of state.elements || []) {
+    if (!element?.object || !element.object.visible) continue;
+    if (!isEffectivelyVisible(element.object)) continue;
+    if (element === first.element || element === second.element) continue;
+    if (state.facadeConcreteTargets?.includes(element)) continue;
+    const box = new THREE.Box3().setFromObject(element.object);
+    if (box.isEmpty()) continue;
+    const xProj = facadeBoxProjection(box, axisX);
+    const overlap = Math.min(xProj.max, rightEdge) - Math.max(xProj.min, leftEdge);
+    if (overlap < Math.min(width * 0.5, 0.3)) continue;
+    const zProj = facadeBoxProjection(box, axisZ);
+    if (zProj.max < minDepth - 0.6 || zProj.min > maxDepth + 0.6) continue;
+    if (box.min.y <= bottomY + 0.3) continue;
+    topCandidates.push({ box });
+  }
+
+  let topY = selectedTop;
+  if (topCandidates.length) {
+    topCandidates.sort((a, b) => {
+      const aAbove = a.box.min.y >= selectedTop - 0.35 ? 0 : 1;
+      const bAbove = b.box.min.y >= selectedTop - 0.35 ? 0 : 1;
+      if (aAbove !== bAbove) return aAbove - bAbove;
+      if (aAbove === 0) return a.box.min.y - b.box.min.y;
+      return b.box.min.y - a.box.min.y;
+    });
+    const chosen = topCandidates[0];
+    if (chosen.box.min.y > bottomY + 0.5 && chosen.box.min.y < selectedTop + 2.5) {
+      topY = chosen.box.min.y;
+    }
+  }
+  const height = topY - bottomY;
+  if (!(height >= 0.2)) return null;
+
+  const info = state.facadeGeometries?.gates;
+  const depth = Number(info?.base?.depth) || 0.07;
+  const origin = axisX.clone().multiplyScalar(leftEdge)
+    .add(axisZ.clone().multiplyScalar(front - depth));
+  origin.y = bottomY;
+
+  return {
+    origin,
+    axisX,
+    axisY,
+    axisZ,
+    width,
+    height,
+    bottomY,
+    topY,
+    front,
+    depth,
+  };
+}
+
+function facadeGateParams(frame, element = null) {
+  const target = element || state.facadeElement || { id: 'gates', name: 'Ворота' };
+  const elementId = target.id || 'gates';
+  const colors = facadeGateElementColors(elementId);
+  return {
+    kind: 'blende',
+    elementId,
+    origin: frame.origin.toArray(),
+    axisX: frame.axisX.toArray(),
+    axisY: frame.axisY.toArray(),
+    axisZ: frame.axisZ.toArray(),
+    width: frame.width,
+    height: frame.height,
+    rowHeight: frame.height,
+    effectiveWidth: frame.width,
+    count: 1,
+    length: frame.width,
+    bottomY: frame.bottomY,
+    offset: 0,
+    color: colors.Gates || colors.Elements || facadeElementColor(target),
+    strip: true,
+    cap: true,
+    stretch: true,
+    gateColors: colors,
+  };
+}
+
+function createFacadeGateRow(frame, element = null) {
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const params = facadeGateParams(frame, element);
+    const group = buildFacadeAnyRow(params);
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeExpandedRows.add(state.facadeRows.length - 1);
+    refreshFacadeSheets(true);
+  });
+  if (placed > 0) toast(t('facadeGatesPlaced'), 'info', 2600);
+  else toast(t('facadeBadRow'), 'warn', 2600);
+}
+
+function handleFacadeGateClick(clientX, clientY) {
+  const hit = pickFacadeGateWoodPoint(clientX, clientY);
+  if (!hit) {
+    toast(t('facadeGatesNoHit'), 'info', 2400);
+    return;
+  }
+  if (!state.facadeGateFirst) {
+    state.facadeGateFirst = hit;
+    state.facadeStage = 'second';
+    setFacadeMarker(hit.point);
+    updateFacadeHud();
+    return;
+  }
+  const frame = facadeGateFrame(state.facadeGateFirst, hit);
+  if (!frame) {
+    toast(t('facadeGatesBadFrame'), 'info', 2600);
+    return;
+  }
+  const element = state.facadeElement
+    || (state.facadeElements || []).find((item) => item.id === 'gates')
+    || { id: 'gates', name: 'Ворота' };
+  createFacadeGateRow(frame, element);
+  state.facadeGateFirst = null;
+  state.facadeStage = 'first';
+  clearFacadeGatePreview();
+  clearFacadeMarker();
+  updateFacadeHud();
+}
+
 function facadeWallCutPlanes(params) {
   const values = Array.isArray(params?.cutPlanes)
     ? params.cutPlanes
@@ -5487,6 +5909,10 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   }
   if (state.facadeRoofManualMode) {
     handleFacadeManualRoofClick(clientX, clientY);
+    return;
+  }
+  if (state.facadeGatesMode) {
+    handleFacadeGateClick(clientX, clientY);
     return;
   }
 
@@ -8624,12 +9050,8 @@ function facadeDetail1FrontHint(box, shortAxis) {
   for (const row of state.facadeRows || []) {
     if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
-    if (params.elementId === 'detail1-blende'
-      || params.elementId === 'detail1-span'
-      || params.elementId === 'torblechkappe'
-      || params.elementId === 'torblende-senkrecht') {
-      continue;
-    }
+    if (params.detail === true || params.elementId === 'gates') continue;
+    if (params.elementId === 'torblende-senkrecht') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
     if (!Number.isFinite(origin.x)) continue;
     const normal = new THREE.Vector3().fromArray(params.axisZ || []);
@@ -8808,7 +9230,9 @@ async function autoPlaceDetail1(element = state.facadeElement) {
 
   if (!paramsList.length) {
     const existing = state.facadeRows.some((row) => (
-      facadeRowHasVisibleSheet(row) && row.params?.detail === true
+      facadeRowHasVisibleSheet(row)
+      && row.params?.detail === true
+      && row.params?.elementId !== 'gates'
     ));
     toast(
       existing ? t('facadeDetailAutoAlready') : t('facadeDetailAutoNothing'),
@@ -9162,6 +9586,22 @@ function updateFacadeCursor(clientX, clientY) {
     return;
   }
 
+  if (state.facadeGatesMode) {
+    const hit = pickFacadeGateWoodPoint(clientX, clientY);
+    if (!hit) {
+      hideRulerCursor();
+      clearFacadeGatePreview();
+      return;
+    }
+    highlightHitFace(hit.hit);
+    positionRulerCursor(hit.point);
+    rulerCursor.material = rulerSurfaceCursorMaterial;
+    rulerCursor.visible = true;
+    if (state.facadeGateFirst) updateFacadeGatePreview(state.facadeGateFirst, hit);
+    else clearFacadeGatePreview();
+    return;
+  }
+
   if (state.facadeOuterCornerMode) {
     clearHoverHighlight();
     hideRulerCursor();
@@ -9485,7 +9925,7 @@ function renderFacadeElements() {
       effective: Math.round((element.effectiveWidth || 1) * 1000),
     });
 
-    if (element.placement === 'detail') {
+    if (element.placement === 'detail' && element.detailMode !== 'gates') {
       const isSide4 = element.detailMode === 'side4';
       const isTorblech = element.detailMode === 'torblechkappe';
       const isTorblende = element.detailMode === 'torblende-senkrecht';
@@ -9580,6 +10020,39 @@ function renderFacadeElements() {
     });
 
     card.append(preview, name, meta, colorButton);
+    if (Array.isArray(element.materials) && element.materials.length) {
+      const gateSwatches = document.createElement('div');
+      gateSwatches.className = 'facade-card-gate-swatches';
+      const gateColors = facadeGateElementColors(element.id);
+      for (const material of element.materials) {
+        const materialId = material.id || material.name;
+        const color = gateColors[materialId] || material.color || '#c7d0da';
+        const swatch = document.createElement('button');
+        swatch.type = 'button';
+        swatch.className = 'facade-gate-swatch';
+        swatch.dataset.elementId = element.id;
+        swatch.dataset.materialId = materialId;
+        swatch.dataset.color = color;
+        swatch.title = `${t('facadeGateMaterialTitle')}: ${material.name || materialId} · ${facadeColorLabel(color)}`;
+        swatch.setAttribute('aria-label', swatch.title);
+        const swatchDot = document.createElement('span');
+        swatchDot.className = 'facade-gate-swatch-dot';
+        swatchDot.style.background = color;
+        swatch.append(swatchDot);
+        swatch.addEventListener('click', (event) => {
+          event.stopPropagation();
+          setFacadeColorOpen(true, null, null, null, {
+            elementId: element.id,
+            materialId,
+          });
+        });
+        swatch.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+        });
+        gateSwatches.append(swatch);
+      }
+      card.append(gateSwatches);
+    }
     card.addEventListener('click', () => selectFacadeElement(element));
     card.addEventListener('keydown', (event) => {
       if (event.target !== card) return;
@@ -9605,6 +10078,22 @@ function refreshFacadeElementColorButtons() {
     button.title = `${t('facadeColorTitle')}: ${element.name} · ${facadeColorLabel(color)}`;
     button.setAttribute('aria-label', button.title);
     const dot = button.querySelector('.facade-card-color-dot');
+    if (dot) dot.style.background = color;
+  });
+  refreshFacadeGateSwatches();
+}
+
+function refreshFacadeGateSwatches() {
+  if (!dom.facadeGrid) return;
+  dom.facadeGrid.querySelectorAll('.facade-gate-swatch').forEach((button) => {
+    const elementId = button.dataset.elementId || 'gates';
+    const materialId = button.dataset.materialId;
+    const colors = facadeGateElementColors(elementId);
+    const color = colors[materialId] || '#c7d0da';
+    button.dataset.color = color;
+    button.title = `${t('facadeGateMaterialTitle')}: ${materialId} · ${facadeColorLabel(color)}`;
+    button.setAttribute('aria-label', button.title);
+    const dot = button.querySelector('.facade-gate-swatch-dot');
     if (dot) dot.style.background = color;
   });
 }
@@ -9688,6 +10177,9 @@ function selectFacadeElement(element) {
     state.facadeTorblendeMode = false;
     state.facadeOuterCornerMode = false;
     state.facadeCornerStart = null;
+    state.facadeGatesMode = false;
+    state.facadeGateFirst = null;
+    clearFacadeGatePreview();
     void enterFacadeMode();
     return;
   }

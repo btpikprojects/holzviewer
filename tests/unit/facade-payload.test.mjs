@@ -607,6 +607,43 @@ test('rejects a blende row without the board height', () => {
   );
 });
 
+test('normalizes gateColors on a blende row and drops invalid entries', () => {
+  const row = {
+    kind: 'blende',
+    elementId: 'gates',
+    origin: [-1.54, 0.2, -0.02],
+    axisX: [1, 0, 0],
+    axisY: [0, 1, 0],
+    axisZ: [0, 0, 1],
+    width: 3.08,
+    height: 2.8,
+    effectiveWidth: 3.08,
+    rowHeight: 2.8,
+    count: 1,
+    length: 3.08,
+    bottomY: 0.2,
+    color: '#383e42',
+    offset: 0,
+    strip: true,
+    cap: true,
+    gateColors: {
+      Elements: '#C7D0DA',
+      Elements_White: '#8A8F8A',
+      Gates: 'bad',
+      Keyhole: '#4A5158',
+      ' ': '#ffffff',
+    },
+  };
+  const payload = normalizeFacadePayload({ schema: 1, rows: [row] });
+  assert.equal(payload.rows[0].elementId, 'gates');
+  assert.equal(payload.rows[0].rowHeight, 2.8);
+  assert.deepEqual(payload.rows[0].gateColors, {
+    Elements: '#c7d0da',
+    Elements_White: '#8a8f8a',
+    Keyhole: '#4a5158',
+  });
+});
+
 test('creates a base profile payload with overlap and curb profile', () => {
   const bottomProfile = [
     { t: 0, y: 0.5 },

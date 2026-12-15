@@ -116,6 +116,14 @@ function normalizeRow(value, index) {
   if (value.hidden === true) row.hidden = true;
   const hiddenSheets = normalizeSkip(value.hiddenSheets, `row ${index} hiddenSheets`);
   if (hiddenSheets.length) row.hiddenSheets = hiddenSheets;
+  if (value.gateColors && typeof value.gateColors === 'object' && !Array.isArray(value.gateColors)) {
+    const gateColors = {};
+    for (const [key, color] of Object.entries(value.gateColors)) {
+      if (!key.trim() || typeof color !== 'string' || !COLOR_PATTERN.test(color)) continue;
+      gateColors[key.trim()] = color.toLowerCase();
+    }
+    if (Object.keys(gateColors).length) row.gateColors = gateColors;
+  }
 
   if (isRoof) {
     row.kind = 'roof';

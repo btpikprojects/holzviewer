@@ -230,7 +230,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1234,7 +1234,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1335,7 +1335,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1485,7 +1485,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1996,7 +1996,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2174,7 +2174,7 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Einlaufblech' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2265,7 +2265,7 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     globalThis.document.querySelector('#btnFacade')?.click();
   });
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -2806,7 +2806,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -3130,7 +3130,7 @@ test('Torblende Senkrecht wraps the outside of a vertical Blende', async ({ page
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -3221,7 +3221,7 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -3484,7 +3484,7 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -4267,7 +4267,7 @@ test('Profil Außenecke AUTO places a wall/BSH3 corner once', async ({ page }) =
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
 
   await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -4372,7 +4372,7 @@ test('Profil Außenecke AUTO places a wall/BSH4 corner once', async ({ page }) =
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
 
   await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -4477,7 +4477,7 @@ test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -4575,7 +4575,7 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
 
   const result = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
@@ -4855,7 +4855,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -5038,7 +5038,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(15);
+  await expect(page.locator('.facade-card')).toHaveCount(16);
   const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
   await expect(frameCard).toHaveCount(1);
   await frameCard.click();
@@ -10230,7 +10230,7 @@ test('facade card color applies only to future rows of that element', async ({ p
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
   const cardCount = await page.locator('.facade-card').count();
-  expect(cardCount).toBe(15);
+  expect(cardCount).toBe(16);
   expect(await page.locator('.facade-card-color').count()).toBe(cardCount);
 
   const card = page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' });
