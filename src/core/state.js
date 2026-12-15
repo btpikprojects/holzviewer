@@ -101,7 +101,7 @@ export const state = {
   facadeCutPlane: null,
   facadeBaseDrag: null,
   facadeBaseHandleRow: null,
-  facadeBaseAdjust: null,
+  facadeChangeAdjust: null,
   facadeBaseHoverSide: null,
   facadeBlendeDrag: null,
   facadeBlendeHandleRow: null,

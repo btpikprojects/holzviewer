@@ -603,10 +603,14 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (state.facadeBaseAdjust) {
+  if (state.facadeChangeAdjust) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      cancelFacadeBaseAdjust();
+      cancelFacadeChangeAdjust();
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey
+      && event.code === 'KeyZ' && !event.shiftKey) {
+      event.preventDefault();
+      cancelFacadeChangeAdjust();
     }
     return;
   }

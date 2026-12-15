@@ -404,7 +404,7 @@ function clearFacadeRows() {
   state.facadeBaseDrag = null;
   state.facadeBlendeHandleRow = null;
   state.facadeBlendeDrag = null;
-  closeFacadeBaseAdjustUi();
+  closeFacadeChangeAdjustUi();
   clearFacadeSheetOutline();
   updateFacadeBaseHandle();
   hideFacadeBlendeHandles();
@@ -1903,17 +1903,32 @@ function finishFacadeElevationDrag() {
   state.facadeElevationHoverSide = null;
   const row = state.facadeRows[drag.rowIndex];
   if (!row) return;
+  const before = cloneFacadeParams(drag.beforeParams);
   const finalParams = cloneFacadeParams(row.params);
-  const before = drag.beforeParams;
-  const unchanged = Math.abs(finalParams.origin[1] - before.origin[1]) < 0.002
+  const deltaY = Number(finalParams.origin[1]) - Number(before.origin[1]);
+  const unchanged = Math.abs(deltaY) < 0.002
     && JSON.stringify(finalParams.bottomProfile) === JSON.stringify(before.bottomProfile);
   if (unchanged) {
     updateFacadeElevationHandle(drag.rowIndex);
     return;
   }
-  replaceFacadeAnyRow(drag.rowIndex, before);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeAnyRow(drag.rowIndex, finalParams);
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  openFacadeChangeAdjust({
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value: deltaY * 1000,
+    apply: (deltaMm) => {
+      replaceFacadeAnyRow(
+        drag.rowIndex,
+        shiftFacadeRowParams(before, new THREE.Vector3(0, deltaMm / 1000, 0)),
+      );
+    },
+    labelKey: 'facadeAdjustMove',
+    unitKey: 'facadeOffsetUnit',
+    metaLabelKey: 'facadeAdjustPositionY',
+    metaUnitKey: 'facadeOffsetUnit',
+    metaValue: (currentRow) => String(Math.round(facadeRowFrame(currentRow).origin.y * 1000)),
+    historyEntry,
   });
   updateFacadeElevationHandle(drag.rowIndex);
 }
@@ -2156,7 +2171,7 @@ function finishFacadeRoofDrag() {
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.manualRoof !== true) return;
   const finalParams = cloneFacadeParams(row.params);
-  const before = drag.beforeParams;
+  const before = cloneFacadeParams(drag.beforeParams);
   const unchanged = Math.abs(finalParams.width - before.width) < 0.002
     && Math.abs(finalParams.length - before.length) < 0.002
     && Math.abs(finalParams.manualOffset - before.manualOffset) < 0.002
@@ -2165,10 +2180,60 @@ function finishFacadeRoofDrag() {
     updateFacadeRoofHandle(drag.rowIndex);
     return;
   }
-  replaceFacadeRoofRow(drag.rowIndex, before);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeRoofRow(drag.rowIndex, finalParams);
-  });
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  const side = drag.side;
+  const beforeOrigin = new THREE.Vector3().fromArray(before.origin || []);
+  const axisZ = new THREE.Vector3().fromArray(before.axisZ || [0, 0, 1]).normalize();
+  const finalOrigin = new THREE.Vector3().fromArray(finalParams.origin || []);
+  const offsetMeta = (currentRow) => String(Math.round(
+    new THREE.Vector3().fromArray(currentRow.params.origin || [])
+      .sub(beforeOrigin)
+      .dot(axisZ) * 1000,
+  ));
+  let value;
+  if (side === 'start' || side === 'end') {
+    value = (finalParams.width - before.width) * 1000;
+  } else if (side === 'eave' || side === 'ridge') {
+    value = (finalParams.length - before.length) * 1000;
+  } else {
+    value = finalOrigin.clone().sub(beforeOrigin).dot(axisZ) * 1000;
+  }
+  const options = {
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value,
+    apply: (deltaMm) => {
+      replaceFacadeAnyRow(
+        drag.rowIndex,
+        facadeRoofAdjustedParams(before, side, deltaMm / 1000),
+      );
+    },
+    unitKey: 'facadeOffsetUnit',
+    historyEntry,
+  };
+  if (side === 'start' || side === 'end') {
+    Object.assign(options, {
+      labelKey: 'facadeAdjustWidth',
+      metaLabelKey: 'facadeAdjustWidthRow',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.width || 0) * 1000)),
+    });
+  } else if (side === 'eave' || side === 'ridge') {
+    Object.assign(options, {
+      labelKey: 'facadeBaseAdjustDelta',
+      metaLabelKey: 'facadeBaseAdjustLength',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.length || 0) * 1000)),
+    });
+  } else {
+    Object.assign(options, {
+      labelKey: 'facadeAdjustOffset',
+      metaLabelKey: 'facadeAdjustOffset',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: offsetMeta,
+    });
+  }
+  openFacadeChangeAdjust(options);
   updateFacadeRoofHandle(drag.rowIndex);
 }
 
@@ -2336,7 +2401,7 @@ function finishFacadeWallDrag() {
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.manualWall !== true) return;
   const finalParams = cloneFacadeParams(row.params);
-  const before = drag.beforeParams;
+  const before = cloneFacadeParams(drag.beforeParams);
   const unchanged = Math.abs(finalParams.length - before.length) < 0.002
     && Math.abs(finalParams.manualHeight - before.manualHeight) < 0.002
     && JSON.stringify(finalParams.origin) === JSON.stringify(before.origin)
@@ -2345,10 +2410,61 @@ function finishFacadeWallDrag() {
     updateFacadeWallHandle(drag.rowIndex);
     return;
   }
-  replaceFacadeWallRow(drag.rowIndex, before);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeWallRow(drag.rowIndex, finalParams);
-  });
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  const side = drag.side;
+  const beforeOrigin = new THREE.Vector3().fromArray(before.origin || []);
+  const axisZ = new THREE.Vector3().fromArray(before.axisZ || [0, 0, 1]).normalize();
+  const finalOrigin = new THREE.Vector3().fromArray(finalParams.origin || []);
+  const isLength = side === 'start' || side === 'end';
+  const isHeight = side === 'top' || side === 'bottom';
+  let value;
+  if (isLength) {
+    value = (finalParams.length - before.length) * 1000;
+  } else if (isHeight) {
+    value = (Number(finalParams.manualHeight) - Number(before.manualHeight)) * 1000;
+  } else {
+    value = finalOrigin.clone().sub(beforeOrigin).dot(axisZ) * 1000;
+  }
+  const options = {
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value,
+    apply: (deltaMm) => {
+      replaceFacadeAnyRow(
+        drag.rowIndex,
+        facadeWallAdjustedParams(before, side, deltaMm / 1000),
+      );
+    },
+    unitKey: 'facadeOffsetUnit',
+    historyEntry,
+  };
+  if (isLength) {
+    Object.assign(options, {
+      labelKey: 'facadeBaseAdjustDelta',
+      metaLabelKey: 'facadeBaseAdjustLength',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.length || 0) * 1000)),
+    });
+  } else if (isHeight) {
+    Object.assign(options, {
+      labelKey: 'facadeAdjustHeight',
+      metaLabelKey: 'facadeAdjustHeightRow',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.manualHeight || 0) * 1000)),
+    });
+  } else {
+    Object.assign(options, {
+      labelKey: 'facadeAdjustOffset',
+      metaLabelKey: 'facadeAdjustOffset',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round(
+        new THREE.Vector3().fromArray(currentRow.params.origin || [])
+          .sub(beforeOrigin)
+          .dot(axisZ) * 1000,
+      )),
+    });
+  }
+  openFacadeChangeAdjust(options);
   updateFacadeWallHandle(drag.rowIndex);
 }
 
@@ -2714,7 +2830,7 @@ function finishFacadeBlendeDrag() {
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.kind !== 'blende') return;
 
-  const before = drag.beforeParams;
+  const before = cloneFacadeParams(drag.beforeParams);
   const unchanged = Math.abs(row.params.rowHeight - before.rowHeight) < 0.002
     && Math.abs(row.params.bottomY - before.bottomY) < 0.002;
   if (unchanged) {
@@ -2723,9 +2839,24 @@ function finishFacadeBlendeDrag() {
   }
 
   const finalParams = cloneFacadeParams(row.params);
-  replaceFacadeBlendeRow(drag.rowIndex, before);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeBlendeRow(drag.rowIndex, finalParams);
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  const side = drag.side;
+  openFacadeChangeAdjust({
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value: (finalParams.rowHeight - before.rowHeight) * 1000,
+    apply: (deltaMm) => {
+      replaceFacadeAnyRow(
+        drag.rowIndex,
+        facadeBlendeAdjustedParams(before, side, deltaMm / 1000),
+      );
+    },
+    labelKey: 'facadeAdjustHeight',
+    unitKey: 'facadeOffsetUnit',
+    metaLabelKey: 'facadeAdjustHeightRow',
+    metaUnitKey: 'facadeOffsetUnit',
+    metaValue: (currentRow) => String(Math.round((currentRow.params.rowHeight || 0) * 1000)),
+    historyEntry,
   });
   updateFacadeBlendeHandle(drag.rowIndex);
 }
@@ -2880,10 +3011,34 @@ function finishFacadeBaseDrag() {
   state.facadeBaseDrag = null;
   state.facadeBaseHoverSide = null;
   rulerCursor.visible = false;
-  updateFacadeBaseHandle(drag.rowIndex);
-  if (Math.abs(drag.length - drag.startLength) >= 0.002) {
-    openFacadeBaseAdjust(drag.rowIndex, drag.beforeParams, drag.startLength);
+  const row = state.facadeRows[drag.rowIndex];
+  if (!row) return;
+  const before = cloneFacadeParams(drag.beforeParams);
+  const finalParams = cloneFacadeParams(row.params);
+  if (Math.abs(finalParams.length - before.length) < 0.002) {
+    updateFacadeBaseHandle(drag.rowIndex);
+    return;
   }
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  const side = drag.side;
+  openFacadeChangeAdjust({
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value: (finalParams.length - before.length) * 1000,
+    apply: (deltaMm) => {
+      replaceFacadeAnyRow(
+        drag.rowIndex,
+        facadeBaseAdjustedParams(before, side, deltaMm / 1000),
+      );
+    },
+    labelKey: 'facadeBaseAdjustDelta',
+    unitKey: 'facadeOffsetUnit',
+    metaLabelKey: 'facadeBaseAdjustLength',
+    metaUnitKey: 'facadeOffsetUnit',
+    metaValue: (currentRow) => String(Math.round((currentRow.params.length || 0) * 1000)),
+    historyEntry,
+  });
+  updateFacadeBaseHandle(drag.rowIndex);
 }
 
 function cancelFacadeBaseDrag(restore = true) {
@@ -2898,80 +3053,316 @@ function cancelFacadeBaseDrag(restore = true) {
   updateFacadeBaseHandle(drag.rowIndex);
 }
 
-function updateFacadeBaseAdjustDisplay() {
-  const adjust = state.facadeBaseAdjust;
-  if (!adjust || !dom.facadeBaseAdjustLength) return;
-  const row = state.facadeRows[adjust.rowIndex];
-  dom.facadeBaseAdjustLength.textContent = String(Math.round((row?.params.length || 0) * 1000));
+function removeFacadeHistoryEntry(entry) {
+  if (!entry) return;
+  const index = state.historyUndo.indexOf(entry);
+  if (index >= 0) state.historyUndo.splice(index, 1);
+  if (Array.isArray(entry.facadeRedoBefore)) {
+    state.historyRedo = entry.facadeRedoBefore.slice();
+  }
 }
 
-function openFacadeBaseAdjust(rowIndex, beforeParams, startLength) {
+function recordFacadeDragHistory(rowIndex, beforeParams, finalParams) {
+  const redoBefore = state.historyRedo.slice();
+  const lastBefore = state.historyUndo[state.historyUndo.length - 1];
+  replaceFacadeAnyRow(rowIndex, beforeParams);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeAnyRow(rowIndex, finalParams);
+  });
+  const lastAfter = state.historyUndo[state.historyUndo.length - 1];
+  if (lastAfter && lastAfter !== lastBefore) {
+    lastAfter.facadeRedoBefore = redoBefore;
+    return lastAfter;
+  }
+  return null;
+}
+
+function formatFacadeAdjustValue(value, decimals = 0) {
+  const scale = 10 ** decimals;
+  const rounded = Math.round(Number(value) * scale) / scale;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function updateFacadeChangeAdjustDisplay() {
+  const adjust = state.facadeChangeAdjust;
+  if (!adjust) return;
+  const row = state.facadeRows[adjust.rowIndex];
+  if (dom.facadeBaseAdjustLengthLabel) {
+    dom.facadeBaseAdjustLengthLabel.textContent = adjust.metaLabelKey
+      ? t(adjust.metaLabelKey)
+      : '';
+  }
+  if (dom.facadeBaseAdjustLength) {
+    dom.facadeBaseAdjustLength.textContent = adjust.metaValue && row
+      ? String(adjust.metaValue(row))
+      : '';
+  }
+  if (dom.facadeBaseAdjustLengthUnit) {
+    dom.facadeBaseAdjustLengthUnit.textContent = adjust.metaUnitKey
+      ? t(adjust.metaUnitKey)
+      : '';
+  }
+}
+
+function openFacadeChangeAdjust({
+  rowIndex,
+  beforeParams,
+  value,
+  apply,
+  titleKey = 'facadeAdjustTitle',
+  labelKey,
+  unitKey,
+  metaLabelKey = null,
+  metaUnitKey = null,
+  metaValue = null,
+  historyEntry = null,
+  step = 1,
+  decimals = 0,
+}) {
   const row = state.facadeRows[rowIndex];
   if (!row) return;
-  state.facadeBaseAdjust = {
+  state.facadeChangeAdjust = {
     rowIndex,
     beforeParams: cloneFacadeParams(beforeParams),
-    startLength,
+    value: Number(value) || 0,
+    apply,
+    historyEntry,
+    metaLabelKey,
+    metaUnitKey,
+    metaValue,
+    decimals,
   };
-  if (dom.facadeBaseAdjustTitle) dom.facadeBaseAdjustTitle.textContent = t('facadeBaseAdjustTitle');
-  if (dom.facadeBaseAdjustDeltaLabel) dom.facadeBaseAdjustDeltaLabel.textContent = t('facadeBaseAdjustDelta');
-  if (dom.facadeBaseAdjustLengthLabel) dom.facadeBaseAdjustLengthLabel.textContent = t('facadeBaseAdjustLength');
-  if (dom.facadeBaseAdjustUnit) dom.facadeBaseAdjustUnit.textContent = t('facadeOffsetUnit');
-  if (dom.facadeBaseAdjustLengthUnit) dom.facadeBaseAdjustLengthUnit.textContent = t('facadeOffsetUnit');
-  if (dom.btnFacadeBaseAdjustClose) dom.btnFacadeBaseAdjustClose.setAttribute('aria-label', t('facadeBaseAdjustClose'));
+  if (dom.facadeBaseAdjustTitle) dom.facadeBaseAdjustTitle.textContent = t(titleKey);
+  if (dom.facadeBaseAdjustDeltaLabel) dom.facadeBaseAdjustDeltaLabel.textContent = t(labelKey);
+  if (dom.facadeBaseAdjustUnit) dom.facadeBaseAdjustUnit.textContent = t(unitKey);
+  if (dom.btnFacadeBaseAdjustClose) {
+    dom.btnFacadeBaseAdjustClose.setAttribute('aria-label', t('facadeBaseAdjustClose'));
+  }
+  if (dom.facadeBaseAdjustDelta) {
+    dom.facadeBaseAdjustDelta.step = String(step);
+    dom.facadeBaseAdjustDelta.value = formatFacadeAdjustValue(value, decimals);
+  }
   dom.facadeBaseAdjust.hidden = false;
-  dom.facadeBaseAdjustDelta.value = String(Math.round((row.params.length - startLength) * 1000));
-  updateFacadeBaseAdjustDisplay();
+  updateFacadeChangeAdjustDisplay();
   requestAnimationFrame(() => {
-    dom.facadeBaseAdjustDelta.focus();
-    dom.facadeBaseAdjustDelta.select();
+    dom.facadeBaseAdjustDelta?.focus();
+    dom.facadeBaseAdjustDelta?.select();
   });
 }
 
-function applyFacadeBaseAdjustDelta(value) {
-  const adjust = state.facadeBaseAdjust;
+function applyFacadeChangeAdjustDelta(value) {
+  const adjust = state.facadeChangeAdjust;
   if (!adjust) return;
-  const millimetres = Number(value);
-  if (!Number.isFinite(millimetres)) return;
-  const nextLength = THREE.MathUtils.clamp(adjust.startLength + millimetres / 1000, 0.5, 200);
-  const row = state.facadeRows[adjust.rowIndex];
-  if (!row) return;
-  if (Math.abs(nextLength - row.params.length) < 0.0005) return;
-  setFacadeBaseLength(adjust.rowIndex, nextLength);
-  updateFacadeBaseAdjustDisplay();
+  const number = Number(value);
+  if (!Number.isFinite(number)) return;
+  adjust.value = number;
+  adjust.apply(number);
+  updateFacadeChangeAdjustDisplay();
 }
 
-function closeFacadeBaseAdjustUi() {
-  state.facadeBaseAdjust = null;
+function closeFacadeChangeAdjustUi() {
+  state.facadeChangeAdjust = null;
   if (dom.facadeBaseAdjust) dom.facadeBaseAdjust.hidden = true;
   if (dom.facadeBaseAdjustDelta) dom.facadeBaseAdjustDelta.blur();
 }
 
-function commitFacadeBaseAdjust() {
-  const adjust = state.facadeBaseAdjust;
+function commitFacadeChangeAdjust() {
+  const adjust = state.facadeChangeAdjust;
   if (!adjust) return;
   const row = state.facadeRows[adjust.rowIndex];
   if (!row) {
-    closeFacadeBaseAdjustUi();
+    removeFacadeHistoryEntry(adjust.historyEntry);
+    closeFacadeChangeAdjustUi();
     return;
   }
   const finalParams = cloneFacadeParams(row.params);
-  closeFacadeBaseAdjustUi();
-  if (Math.abs(finalParams.length - adjust.startLength) < 0.0005) {
-    replaceFacadeBaseRow(adjust.rowIndex, adjust.beforeParams);
+  const unchanged = JSON.stringify(finalParams) === JSON.stringify(adjust.beforeParams);
+  closeFacadeChangeAdjustUi();
+  if (unchanged) {
+    removeFacadeHistoryEntry(adjust.historyEntry);
+    replaceFacadeAnyRow(adjust.rowIndex, adjust.beforeParams);
     return;
   }
-  replaceFacadeBaseRow(adjust.rowIndex, adjust.beforeParams);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeBaseRow(adjust.rowIndex, finalParams);
-  });
+  if (!adjust.historyEntry) {
+    replaceFacadeAnyRow(adjust.rowIndex, adjust.beforeParams);
+    recordHistoryAction(t('historyFacade'), () => {
+      replaceFacadeAnyRow(adjust.rowIndex, finalParams);
+    });
+  }
 }
 
-function cancelFacadeBaseAdjust() {
-  const adjust = state.facadeBaseAdjust;
+function cancelFacadeChangeAdjust() {
+  const adjust = state.facadeChangeAdjust;
   if (!adjust) return;
-  closeFacadeBaseAdjustUi();
-  replaceFacadeBaseRow(adjust.rowIndex, adjust.beforeParams);
+  closeFacadeChangeAdjustUi();
+  if (state.facadeRows[adjust.rowIndex]) {
+    replaceFacadeAnyRow(adjust.rowIndex, adjust.beforeParams);
+  }
+  removeFacadeHistoryEntry(adjust.historyEntry);
+}
+
+function facadeTranslateAdjustedCuts(next, beforeParams, delta) {
+  if (delta.lengthSq() < 1e-12) return;
+  const quaternion = facadeRowRotationQuaternion(beforeParams);
+  facadeTranslateParamsCuts(next, delta.clone().applyQuaternion(quaternion));
+}
+
+function facadeWallAdjustedParams(beforeParams, side, deltaMeters) {
+  const before = cloneFacadeParams(beforeParams);
+  if (side === 'normal') {
+    const next = cloneFacadeParams(before);
+    const axisZ = new THREE.Vector3().fromArray(before.axisZ || [0, 0, 1]).normalize();
+    const origin = new THREE.Vector3().fromArray(before.origin || [])
+      .addScaledVector(axisZ, deltaMeters);
+    const minY = Array.isArray(before.bottomProfile) && before.bottomProfile.length
+      ? Math.min(...before.bottomProfile.map((point) => Number(point.y)))
+      : (Number(before.bottomY) || 0);
+    origin.y = minY;
+    next.origin = origin.toArray();
+    next.bottomY = minY;
+    return next;
+  }
+  const next = cloneFacadeParams(before);
+  const beforeOrigin = new THREE.Vector3().fromArray(before.origin || []);
+  const origin = beforeOrigin.clone();
+  if (side === 'top' || side === 'bottom') {
+    const currentHeight = THREE.MathUtils.clamp(Number(before.manualHeight) || 0.2, 0.2, 20);
+    const height = THREE.MathUtils.clamp(currentHeight + deltaMeters, 0.2, 20);
+    next.manualHeight = height;
+    if (side === 'bottom') {
+      const shift = -(height - currentHeight);
+      if (Array.isArray(next.bottomProfile)) {
+        next.bottomProfile = next.bottomProfile.map((point) => ({
+          ...point,
+          y: point.y + shift,
+        }));
+      }
+      const minY = next.bottomProfile?.length
+        ? Math.min(...next.bottomProfile.map((point) => point.y))
+        : (Number(before.bottomY) || 0) + shift;
+      next.bottomY = minY;
+      origin.y = minY;
+      next.origin = origin.toArray();
+      facadeTranslateAdjustedCuts(next, before, origin.clone().sub(beforeOrigin));
+    }
+    return next;
+  }
+  const axisX = new THREE.Vector3().fromArray(before.axisX || [1, 0, 0]).normalize();
+  const beforeLength = Number(before.length) || 0;
+  const width = Number(before.width) || 1.0839;
+  const effectiveWidth = Number(before.effectiveWidth) || 1.035;
+  const length = THREE.MathUtils.clamp(beforeLength + deltaMeters, 0.5, 200);
+  const actual = length - beforeLength;
+  const startY = facadeBottomAt(before.bottomProfile, 0, Number(before.bottomY) || 0);
+  const endY = facadeBottomAt(before.bottomProfile, beforeLength, Number(before.bottomY) || 0);
+  const slope = (endY - startY) / Math.max(beforeLength, 1e-6);
+  let nextStartY = startY;
+  let nextEndY = endY;
+  if (side === 'start') {
+    const newT = -actual;
+    nextStartY = startY + slope * newT;
+    nextEndY = endY;
+    origin.addScaledVector(axisX, newT);
+  } else {
+    nextStartY = startY;
+    nextEndY = startY + slope * length;
+  }
+  next.length = length;
+  next.bottomProfile = [
+    { t: 0, y: nextStartY },
+    { t: length, y: nextEndY },
+  ];
+  next.bottomY = Math.min(nextStartY, nextEndY);
+  origin.y = next.bottomY;
+  next.origin = origin.toArray();
+  next.count = facadeWallCount(length, width, effectiveWidth);
+  facadeTranslateAdjustedCuts(next, before, origin.clone().sub(beforeOrigin));
+  return next;
+}
+
+function facadeRoofAdjustedParams(beforeParams, side, deltaMeters) {
+  const before = cloneFacadeParams(beforeParams);
+  const origin = new THREE.Vector3().fromArray(before.origin || []);
+  const axisX = new THREE.Vector3().fromArray(before.axisX || [1, 0, 0]).normalize();
+  const axisY = new THREE.Vector3().fromArray(before.axisY || [0, 1, 0]).normalize();
+  const axisZ = new THREE.Vector3().fromArray(before.axisZ || [0, 0, 1]).normalize();
+  if (side === 'normal') {
+    const next = cloneFacadeParams(before);
+    const nextOrigin = origin.clone().addScaledVector(axisZ, deltaMeters);
+    next.origin = nextOrigin.toArray();
+    next.bottomY = nextOrigin.y;
+    next.manualOffset = THREE.MathUtils.clamp(
+      (Number(before.manualOffset) || 0) + deltaMeters,
+      -2,
+      2,
+    );
+    return next;
+  }
+  const next = cloneFacadeParams(before);
+  const nextOrigin = origin.clone();
+  if (side === 'start' || side === 'end') {
+    const beforeWidth = Number(before.width) || 0;
+    const width = THREE.MathUtils.clamp(beforeWidth + deltaMeters, 0.25, FACADE_MAX_ROW_SIZE);
+    const actual = width - beforeWidth;
+    if (side === 'start') nextOrigin.addScaledVector(axisX, -actual);
+    next.width = width;
+  } else {
+    const beforeLength = Number(before.length) || 0;
+    const length = THREE.MathUtils.clamp(beforeLength + deltaMeters, 0.25, FACADE_MAX_ROW_SIZE);
+    const actual = length - beforeLength;
+    if (side === 'eave') nextOrigin.addScaledVector(axisY, -actual);
+    next.length = length;
+  }
+  next.origin = nextOrigin.toArray();
+  next.bottomY = nextOrigin.y;
+  facadeTranslateAdjustedCuts(next, before, nextOrigin.clone().sub(origin));
+  return next;
+}
+
+function facadeBlendeAdjustedParams(beforeParams, side, deltaMeters) {
+  const next = cloneFacadeParams(beforeParams);
+  const bottomY = Number(beforeParams.bottomY) || 0;
+  const rowHeight = Number(beforeParams.rowHeight) || 0;
+  const height = THREE.MathUtils.clamp(rowHeight + deltaMeters, 0.05, 20);
+  const actual = height - rowHeight;
+  const nextBottom = side === 'bottom' ? bottomY - actual : bottomY;
+  next.rowHeight = height;
+  next.bottomY = nextBottom;
+  if (!Array.isArray(next.origin)) next.origin = [0, 0, 0];
+  next.origin[1] = nextBottom;
+  facadeTranslateAdjustedCuts(
+    next,
+    beforeParams,
+    new THREE.Vector3(0, nextBottom - bottomY, 0),
+  );
+  return next;
+}
+
+function facadeBaseAdjustedParams(beforeParams, side, deltaMeters) {
+  const before = cloneFacadeParams(beforeParams);
+  const next = cloneFacadeParams(before);
+  const beforeOrigin = new THREE.Vector3().fromArray(before.origin || []);
+  const axisX = new THREE.Vector3().fromArray(before.axisX || [1, 0, 0]).normalize();
+  const beforeLength = Number(before.length) || 0;
+  const length = THREE.MathUtils.clamp(beforeLength + deltaMeters, 0.5, 200);
+  const actual = length - beforeLength;
+  const origin = beforeOrigin.clone();
+  if (side === 'start') origin.addScaledVector(axisX, -actual);
+  next.length = length;
+  next.origin = origin.toArray();
+  const probeLength = side === 'end'
+    ? Math.max(beforeLength + 5, 15)
+    : length;
+  const profile = trimFacadeBaseProfile(
+    buildFacadeBottomProfile(origin, axisX, probeLength, 0),
+    length,
+  );
+  if (profile) next.bottomProfile = profile;
+  else delete next.bottomProfile;
+  if (side === 'start') {
+    facadeTranslateAdjustedCuts(next, before, origin.clone().sub(beforeOrigin));
+  }
+  return next;
 }
 
 function buildFacadeRoof(params) {
@@ -3647,7 +4038,7 @@ async function enterFacadeMode() {
 
 function exitFacadeMode() {
   if (!state.facadeMode) return;
-  if (state.facadeBaseAdjust) cancelFacadeBaseAdjust();
+  if (state.facadeChangeAdjust) cancelFacadeChangeAdjust();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   state.facadeWallManualMode = false;
   state.facadeWallManualStage = 'first';
@@ -8950,7 +9341,7 @@ function selectFacadeElement(element) {
     toast(t('facadeNoModel'), 'warn', 3000);
     return;
   }
-  if (state.facadeBaseAdjust) commitFacadeBaseAdjust();
+  if (state.facadeChangeAdjust) commitFacadeChangeAdjust();
   state.facadeElement = element;
 
   if (element.placement === 'roof') {
@@ -9127,20 +9518,20 @@ function registerFacadeEvents() {
   dom.btnFacadeCustomApply.addEventListener('click', () => applyFacadeColor(dom.facadeCustomColor.value));
 
   dom.facadeBaseAdjustDelta.addEventListener('input', () => {
-    applyFacadeBaseAdjustDelta(dom.facadeBaseAdjustDelta.value);
+    applyFacadeChangeAdjustDelta(dom.facadeBaseAdjustDelta.value);
   });
   dom.facadeBaseAdjustDelta.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      commitFacadeBaseAdjust();
+      commitFacadeChangeAdjust();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      cancelFacadeBaseAdjust();
+      cancelFacadeChangeAdjust();
     }
   });
-  dom.btnFacadeBaseAdjustClose.addEventListener('click', commitFacadeBaseAdjust);
+  dom.btnFacadeBaseAdjustClose.addEventListener('click', commitFacadeChangeAdjust);
   dom.btnFacadeHeightApply.addEventListener('click', confirmFacadeManualWall);
   dom.facadeHeightInput.addEventListener('input', () => {
     const millimetres = Number(dom.facadeHeightInput.value);
@@ -9160,9 +9551,9 @@ function registerFacadeEvents() {
     }
   });
   window.addEventListener('pointerdown', (event) => {
-    if (!state.facadeBaseAdjust) return;
+    if (!state.facadeChangeAdjust) return;
     if (dom.facadeBaseAdjust.contains(event.target)) return;
-    commitFacadeBaseAdjust();
+    commitFacadeChangeAdjust();
   }, true);
 }
 

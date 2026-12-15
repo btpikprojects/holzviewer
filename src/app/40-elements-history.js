@@ -263,6 +263,10 @@ function recordHistoryAction(label, mutate) {
 
 function undoHistory() {
   if (!state.hasModel) return;
+  if (state.facadeChangeAdjust) {
+    cancelFacadeChangeAdjust();
+    return;
+  }
 
   if (!state.historyUndo.length) {
     toast(t('historyEmpty'), 'info', 2000);
@@ -277,6 +281,7 @@ function undoHistory() {
 
 function redoHistory() {
   if (!state.hasModel) return;
+  if (state.facadeChangeAdjust) return;
 
   if (!state.historyRedo.length) {
     toast(t('historyEmpty'), 'info', 2000);

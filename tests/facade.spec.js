@@ -5398,6 +5398,33 @@ test('base profile extension can be cancelled', async ({ page }) => {
     .toBeCloseTo(drag.length, 1);
 });
 
+test('unchanged drag does not open change panel or add history', async ({ page }) => {
+  test.setTimeout(90000);
+  await placeBaseRowForDrag(page);
+  const drag = await baseDragPoints(page, 10.6);
+  const result = await page.evaluate((start) => {
+    const d = globalThis.__holzDebug;
+    const before = {
+      length: d.state.facadeRows[0].params.length,
+      history: d.state.historyUndo.length,
+    };
+    const started = d.startFacadeBaseDrag(start.x, start.y);
+    if (started) d.finishFacadeBaseDrag();
+    return {
+      started,
+      before,
+      after: {
+        length: d.state.facadeRows[0].params.length,
+        history: d.state.historyUndo.length,
+      },
+    };
+  }, drag.start);
+  expect(result.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  expect(result.after.length).toBeCloseTo(result.before.length, 2);
+  expect(result.after.history).toBe(result.before.history);
+});
+
 test('base row handles work outside facade mode', async ({ page }) => {
   test.setTimeout(60000);
   await placeBaseRowForDrag(page);
@@ -5465,6 +5492,22 @@ test('base profile can be extended from the start', async ({ page }) => {
   expect(after.end[0]).toBeCloseTo(drag.rowEnd[0], 1);
   expect(after.end[2]).toBeCloseTo(drag.rowEnd[2], 1);
   await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.state.facadeRows[0].params.length
+  ))).toBeCloseTo(drag.length + 1.5, 1);
+  const edited = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const origin = new d.THREE.Vector3().fromArray(row.params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(row.params.axisX).normalize();
+    const end = origin.clone().addScaledVector(axisX, row.params.length);
+    return { end: end.toArray() };
+  });
+  expect(edited.end[0]).toBeCloseTo(drag.rowEnd[0], 1);
+  expect(edited.end[2]).toBeCloseTo(drag.rowEnd[2], 1);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
 });
 
 test('base row start snaps to the curb edge', async ({ page }) => {
@@ -6105,6 +6148,130 @@ test('manual wall handles extend the row and move it off the wall', async ({ pag
   expect(result.topAfterBottom).toBeCloseTo(result.topAfterTop, 1);
 });
 
+test('rotated wall normal offset panel follows the rotated normal', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 20],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 2, 20),
+    });
+    d.state.facadeCutMode = false;
+    d.setFacadeRowRotationEuler(0, { x: 0, y: 45, z: 0 });
+    d.setFacadeEditMode('resize');
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const row = d.state.facadeRows[0];
+    const frame = d.facadeRowFrame(row);
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.camera.position.copy(centre).add(new THREE.Vector3(12, 3, 8));
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeWallHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const handle = d.facadeWallHandleGroup.children
+      .find((child) => child.userData.facadeWallHandle?.side === 'normal');
+    const start = project(handle.position);
+    const target = project(frame.origin.clone().addScaledVector(frame.axisZ, 1));
+    const started = d.startFacadeWallDrag(start.x, start.y);
+    d.updateFacadeWallDrag(target.x, target.y, true);
+    d.finishFacadeWallDrag();
+    const afterRow = d.state.facadeRows[0];
+    const afterFrame = d.facadeRowFrame(afterRow);
+    return {
+      started,
+      beforeOrigin: frame.origin.toArray(),
+      beforePivot: frame.pivot.toArray(),
+      beforeCutPoint: afterRow.params.cutPlanes?.[0]?.point || null,
+      dragOrigin: afterFrame.origin.toArray(),
+      dragPivot: afterFrame.pivot.toArray(),
+      dragCutPoint: afterRow.params.cutPlanes?.[0]?.point || null,
+      axisZ: frame.axisZ.toArray(),
+    };
+  });
+
+  expect(drag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Offset');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeGreaterThan(500);
+  const dragShift = drag.dragOrigin.map((value, index) => value - drag.beforeOrigin[index]);
+  expect(Math.hypot(...dragShift)).toBeGreaterThan(0.5);
+
+  await page.locator('#facadeBaseAdjustDelta').fill('2000');
+  const edited = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const frame = d.facadeRowFrame(row);
+    return {
+      origin: frame.origin.toArray(),
+      pivot: frame.pivot.toArray(),
+      cutPoint: row.params.cutPlanes?.[0]?.point || null,
+    };
+  });
+  const ratio = 2000 / initialValue;
+  for (let index = 0; index < 3; index += 1) {
+    expect(edited.origin[index] - drag.beforeOrigin[index])
+      .toBeCloseTo(dragShift[index] * ratio, 2);
+  }
+  for (let index = 0; index < 3; index += 1) {
+    expect(edited.pivot[index]).toBeCloseTo(drag.beforePivot[index], 4);
+    if (drag.beforeCutPoint) {
+      expect(edited.cutPoint[index]).toBeCloseTo(drag.beforeCutPoint[index], 4);
+    }
+  }
+});
+
 test('manual wall row cut plane clips every sheet and can be removed', async ({ page }) => {
   test.setTimeout(150000);
   await page.goto('/?debug');
@@ -6503,12 +6670,177 @@ test('rotate mode shows rings and dragging rotates the row with one undo', async
   expect(result.started).toBe(true);
   expect(result.pickedAxis).toBe('z');
   expect(result.changed).toBe(true);
+  expect(result.radiusBefore).toBeCloseTo(0.32, 2);
   expect(Math.abs(result.radiusAfter - result.radiusBefore)).toBeLessThan(0.01);
   expect(result.restored).toBe(true);
   expect(result.ringsInResize).toBe(false);
   expect(result.ringsInMove).toBe(false);
   expect(result.undone).toBe(true);
   expect(result.modeActive).toBe(true);
+});
+
+test('rotation drag opens change panel and edits angle in one undo', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 2, 0),
+    });
+    d.state.facadeCutMode = false;
+    d.setFacadeEditMode('rotate');
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+  });
+
+  const dragRotation = (degrees) => page.evaluate((angleDeg) => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const row = d.state.facadeRows[0];
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.camera.position.set(centre.x, centre.y, centre.z + 8);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.updateFacadeRotationHandles(0);
+    d.facadeRotationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const ring = d.facadeRotationHandleGroup.children
+      .find((child) => child.userData.facadeRotationAxis === 'z');
+    const radius = ring.userData.facadeRotationRadius;
+    const ringCentre = ring.userData.facadeRotationCentre || frame.centre;
+    const angle = THREE.MathUtils.degToRad(angleDeg);
+    const startPoint = ringCentre.clone().addScaledVector(frame.axisX, radius);
+    const movedPoint = ringCentre.clone()
+      .addScaledVector(frame.axisX, Math.cos(angle) * radius)
+      .addScaledVector(frame.axisY, Math.sin(angle) * radius);
+    const startScreen = project(startPoint);
+    const movedScreen = project(movedPoint);
+    const started = d.startFacadeRotationDrag(startScreen.x, startScreen.y);
+    d.updateFacadeRotationDrag(movedScreen.x, movedScreen.y, true);
+    d.finishFacadeRotationDrag();
+    return { started };
+  }, degrees);
+
+  const readRotation = () => page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const params = d.state.facadeRows[0].params;
+    return {
+      rotation: params.rotation || null,
+      normal: params.cutPlanes?.[0]?.normal || null,
+      hasPivot: Array.isArray(params.rotationPivot),
+      pivot: params.rotationPivot || null,
+      quaternionArray: params.rotation || [0, 0, 0, 1],
+      angleDeg: THREE.MathUtils.radToDeg(
+        new THREE.Quaternion().fromArray(params.rotation || [0, 0, 0, 1])
+          .angleTo(new THREE.Quaternion()),
+      ),
+    };
+  });
+
+  const firstDrag = await dragRotation(20);
+  expect(firstDrag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Rotation');
+  await expect(page.locator('#facadeBaseAdjustUnit')).toHaveText('°');
+  await expect(page.locator('#facadeBaseAdjustLengthLabel')).toHaveText('Axis');
+  await expect(page.locator('#facadeBaseAdjustLength')).toHaveText('Z');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeCloseTo(20, 0);
+
+  await page.locator('#facadeBaseAdjustDelta').fill('45');
+  const edited = await readRotation();
+  expect(edited.quaternionArray[0]).toBeCloseTo(0, 4);
+  expect(edited.quaternionArray[1]).toBeCloseTo(0, 4);
+  expect(edited.quaternionArray[2]).toBeCloseTo(Math.sin(Math.PI / 8), 4);
+  expect(edited.quaternionArray[3]).toBeCloseTo(Math.cos(Math.PI / 8), 4);
+  expect(edited.normal[0]).toBeCloseTo(-Math.sin(Math.PI / 4), 3);
+  expect(edited.normal[1]).toBeCloseTo(Math.cos(Math.PI / 4), 3);
+  expect(edited.normal[2]).toBeCloseTo(0, 3);
+  expect(edited.hasPivot).toBe(true);
+
+  await page.locator('#facadeBaseAdjustDelta').press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.state.facadeRows[0].params.rotation || null
+  ))).toBeNull();
+  const undone = await readRotation();
+  expect(undone.normal[0]).toBeCloseTo(0, 3);
+  expect(undone.normal[1]).toBeCloseTo(1, 3);
+  expect(undone.normal[2]).toBeCloseTo(0, 3);
+  expect(undone.hasPivot).toBe(false);
+
+  expect((await dragRotation(20)).started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('45');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  const escaped = await readRotation();
+  expect(escaped.rotation).toBeNull();
+  expect(escaped.normal[1]).toBeCloseTo(1, 3);
+  expect(escaped.hasPivot).toBe(false);
+
+  expect((await dragRotation(20)).started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('30');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  const cancelled = await readRotation();
+  expect(cancelled.rotation).toBeNull();
+  expect(cancelled.normal[1]).toBeCloseTo(1, 3);
+  expect(cancelled.hasPivot).toBe(false);
 });
 
 test('rotation fields apply X/Y/Z and reset', async ({ page }) => {
@@ -6570,6 +6902,7 @@ test('rotation fields apply X/Y/Z and reset', async ({ page }) => {
   expect(result.rotation[3]).toBeCloseTo(Math.cos(Math.PI / 12), 3);
   expect(result.values).toEqual(['30', '0', '0']);
   expect(result.resetRotation).toEqual([0, 0, 0, 1]);
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
 });
 
 test('detail group rotation and Torblechkappe cap rotation work', async ({ page }) => {
@@ -7168,6 +7501,573 @@ test('moving a cut rotated row translates its cut plane', async ({ page }) => {
   expect(result.pointDelta[2]).toBeCloseTo(result.expectedDelta[2], 3);
   expect(result.rotation).toHaveLength(4);
   expect(result.hasPivot).toBe(true);
+});
+
+test('move drag opens change panel and edits in one undo', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('move');
+    const row = d.state.facadeRows[0];
+    const beforeY = d.facadeRowFrame(row).origin.y;
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centre.x, centre.y, centre.z + 12);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeElevationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const up = d.facadeElevationHandleGroup.children
+      .find((child) => child.userData.facadeElevationHandle?.side === 'up');
+    const start = project(up.position);
+    const target = project(up.position.clone().add(new THREE.Vector3(0, 1, 0)));
+    const started = d.startFacadeElevationDrag(start.x, start.y);
+    d.updateFacadeElevationDrag(target.x, target.y, true);
+    d.finishFacadeElevationDrag();
+    const afterDragY = d.facadeRowFrame(d.state.facadeRows[0]).origin.y;
+    return { started, beforeY, afterDragY };
+  });
+
+  expect(drag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Move');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeCloseTo((drag.afterDragY - drag.beforeY) * 1000, 0);
+
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  const editedY = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return d.facadeRowFrame(d.state.facadeRows[0]).origin.y;
+  });
+  expect(editedY - drag.beforeY).toBeCloseTo(1.5, 2);
+  await page.locator('#facadeBaseAdjustDelta').press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.facadeRowFrame(globalThis.__holzDebug.state.facadeRows[0]).origin.y
+  ))).toBeCloseTo(drag.beforeY, 2);
+
+  const secondDrag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.setFacadeEditMode('move');
+    d.camera.updateMatrixWorld(true);
+    d.facadeElevationHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const up = d.facadeElevationHandleGroup.children
+      .find((child) => child.userData.facadeElevationHandle?.side === 'up');
+    const start = project(up.position);
+    const target = project(up.position.clone().add(new THREE.Vector3(0, 1, 0)));
+    d.startFacadeElevationDrag(start.x, start.y);
+    d.updateFacadeElevationDrag(target.x, target.y, true);
+    d.finishFacadeElevationDrag();
+    return d.facadeRowFrame(d.state.facadeRows[0]).origin.y;
+  });
+  expect(secondDrag - drag.beforeY).toBeCloseTo(1, 2);
+  await page.locator('#facadeBaseAdjustDelta').fill('200');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.facadeRowFrame(globalThis.__holzDebug.state.facadeRows[0]).origin.y
+  ))).toBeCloseTo(drag.beforeY, 2);
+});
+
+test('roof width drag opens change panel and edits width in one undo', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    const row = d.state.facadeRows[0];
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centre.x, centre.y, centre.z + 12);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const handle = d.facadeRoofHandleGroup.children
+      .find((child) => child.userData.facadeRoofHandle?.side === 'end');
+    const start = project(handle.position);
+    const target = project(handle.position.clone().addScaledVector(frame.axisX, 0.5));
+    const started = d.startFacadeRoofDrag(start.x, start.y);
+    d.updateFacadeRoofDrag(target.x, target.y, true);
+    d.finishFacadeRoofDrag();
+    return { started, before: params.width, after: d.state.facadeRows[0].params.width };
+  });
+
+  expect(drag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Width');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeCloseTo((drag.after - drag.before) * 1000, 0);
+  await page.locator('#facadeBaseAdjustDelta').fill('800');
+  const editedWidth = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.width);
+  expect(editedWidth).toBeCloseTo(drag.before + 0.8, 2);
+  await page.locator('#facadeBaseAdjustDelta').press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.width))
+    .toBeCloseTo(drag.before, 2);
+});
+
+test('wall length drag opens change panel and edits length in one undo', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    const row = d.state.facadeRows[0];
+    const bounds = d.facadeRowVisibleBox(row);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(centre.x, centre.y, centre.z + 12);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const handle = d.facadeWallHandleGroup.children
+      .find((child) => child.userData.facadeWallHandle?.side === 'end');
+    const start = project(handle.position);
+    const target = project(handle.position.clone().addScaledVector(frame.axisX, 1));
+    const started = d.startFacadeWallDrag(start.x, start.y);
+    d.updateFacadeWallDrag(target.x, target.y, true);
+    d.finishFacadeWallDrag();
+    return { started, before: params.length, after: d.state.facadeRows[0].params.length };
+  });
+
+  expect(drag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Extension');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeCloseTo((drag.after - drag.before) * 1000, 0);
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  const editedLength = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length);
+  expect(editedLength).toBeCloseTo(drag.before + 1.5, 2);
+  await page.locator('#facadeBaseAdjustDelta').press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(drag.before, 2);
+});
+
+test('wall height and roof eave change panels refine dimensions', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const bounds = d.facadeRowVisibleBox(d.state.facadeRows[0]);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.camera.position.set(centre.x, centre.y, centre.z + 12);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+  });
+
+  const wallDrag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const row = d.state.facadeRows[0];
+    d.setFacadeEditMode('resize');
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const mid = frame.origin.clone()
+      .addScaledVector(frame.axisX, Number(row.params.length) / 2);
+    const handle = d.facadeWallHandleGroup.children
+      .find((child) => child.userData.facadeWallHandle?.side === 'top');
+    const start = project(handle.position);
+    const target = project(new THREE.Vector3(mid.x, frame.origin.y + 4, mid.z));
+    const beforeHeight = Number(row.params.manualHeight);
+    const started = d.startFacadeWallDrag(start.x, start.y);
+    d.updateFacadeWallDrag(target.x, target.y, true);
+    d.finishFacadeWallDrag();
+    return { started, beforeHeight, afterHeight: Number(d.state.facadeRows[0].params.manualHeight) };
+  });
+
+  expect(wallDrag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Height');
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.state.facadeRows[0].params.manualHeight
+  ))).toBeCloseTo(wallDrag.beforeHeight + 1.5, 2);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.clearFacadeRows();
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, 0.98, -0.2],
+      width: 4,
+      length: 3,
+      sheetWidth: 2.16,
+      sheetHeight: 1,
+      effectiveWidth: 2.16,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    d.camera.position.set(0, 4, 12);
+    d.controls.target.set(0, 4, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+  });
+
+  const roofDrag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    d.setFacadeEditMode('resize');
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const handle = d.facadeRoofHandleGroup.children
+      .find((child) => child.userData.facadeRoofHandle?.side === 'eave');
+    const start = project(handle.position);
+    const target = project(frame.origin.clone().addScaledVector(frame.axisY, -1));
+    const beforeLength = Number(row.params.length);
+    const started = d.startFacadeRoofDrag(start.x, start.y);
+    d.updateFacadeRoofDrag(target.x, target.y, true);
+    d.finishFacadeRoofDrag();
+    return { started, beforeLength, afterLength: Number(d.state.facadeRows[0].params.length) };
+  });
+
+  expect(roofDrag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Extension');
+  await page.locator('#facadeBaseAdjustDelta').fill('2000');
+  await expect.poll(() => page.evaluate(() => (
+    globalThis.__holzDebug.state.facadeRows[0].params.length
+  ))).toBeCloseTo(roofDrag.beforeLength + 2, 2);
+});
+
+test('change panel commits on close and outside click', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeAnyRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    const bounds = d.facadeRowVisibleBox(d.state.facadeRows[0]);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    d.camera.position.set(centre.x, centre.y, centre.z + 12);
+    d.controls.target.copy(centre);
+    d.camera.lookAt(centre);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+  });
+
+  const dragEnd = () => page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    d.setFacadeEditMode('resize');
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(row);
+    const handle = d.facadeWallHandleGroup.children
+      .find((child) => child.userData.facadeWallHandle?.side === 'end');
+    const start = project(handle.position);
+    const target = project(handle.position.clone().addScaledVector(frame.axisX, 1));
+    const beforeLength = row.params.length;
+    const started = d.startFacadeWallDrag(start.x, start.y);
+    d.updateFacadeWallDrag(target.x, target.y, true);
+    d.finishFacadeWallDrag();
+    return { started, beforeLength, afterLength: d.state.facadeRows[0].params.length };
+  });
+
+  const first = await dragEnd();
+  expect(first.started).toBe(true);
+  expect(first.afterLength).toBeGreaterThan(first.beforeLength + 0.5);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('1200');
+  await page.locator('#btnFacadeBaseAdjustClose').click();
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(first.beforeLength + 1.2, 2);
+
+  const second = await dragEnd();
+  expect(second.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await page.locator('#facadeBaseAdjustDelta').fill('1500');
+  await page.mouse.click(12, 12);
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.length))
+    .toBeCloseTo(second.beforeLength + 1.5, 2);
 });
 
 test('manual wall cut action is visible and keeps cutting', async ({ page }) => {
@@ -8076,6 +8976,110 @@ test('manual roof handles change width, length, and normal offset', async ({ pag
   expect(result.afterWidth).toBeGreaterThan(result.beforeWidth + 1);
   expect(result.afterLength).toBeGreaterThan(result.beforeLength + 0.5);
   expect(result.afterOffset).toBeGreaterThan(0.05);
+});
+
+test('roof normal offset panel keeps drag offsets beyond two metres', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const drag = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) {
+      d.facadeGroup.remove(d.facadeGroup.children[0]);
+    }
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, 0.98, -0.2],
+      width: 4,
+      length: 3,
+      sheetWidth: 2.16,
+      sheetHeight: 1,
+      effectiveWidth: 2.16,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    d.setFacadeEditMode('resize');
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(0, 4, 12);
+    d.controls.target.set(0, 4, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.facadeRoofHandleGroup.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const frame = d.facadeRowFrame(d.state.facadeRows[0]);
+    const handle = d.facadeRoofHandleGroup.children
+      .find((child) => child.userData.facadeRoofHandle?.side === 'normal');
+    const start = project(handle.position);
+    const target = project(frame.origin.clone().addScaledVector(frame.axisZ, 4));
+    const started = d.startFacadeRoofDrag(start.x, start.y);
+    d.updateFacadeRoofDrag(target.x, target.y, true);
+    d.updateFacadeRoofDrag(target.x, target.y, true);
+    d.finishFacadeRoofDrag();
+    const afterParams = d.state.facadeRows[0].params;
+    return {
+      started,
+      beforeOrigin: frame.origin.toArray(),
+      afterOrigin: d.facadeRowFrame(d.state.facadeRows[0]).origin.toArray(),
+      axisZ: frame.axisZ.toArray(),
+      afterManualOffset: afterParams.manualOffset,
+    };
+  });
+
+  expect(drag.started).toBe(true);
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await expect(page.locator('#facadeBaseAdjustDeltaLabel')).toHaveText('Offset');
+  const initialValue = Number(await page.locator('#facadeBaseAdjustDelta').inputValue());
+  expect(initialValue).toBeGreaterThan(2000);
+
+  await page.locator('#facadeBaseAdjustDelta').fill('2500');
+  const edited = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const frame = d.facadeRowFrame(row);
+    return {
+      origin: frame.origin.toArray(),
+      axisZ: frame.axisZ.toArray(),
+      manualOffset: row.params.manualOffset,
+    };
+  });
+  const axisLength = Math.hypot(...drag.axisZ);
+  const unitAxis = drag.axisZ.map((value) => value / axisLength);
+  const shift = edited.origin.map((value, index) => value - drag.beforeOrigin[index]);
+  const shiftAlongNormal = shift.reduce(
+    (sum, value, index) => sum + value * unitAxis[index],
+    0,
+  );
+  expect(shiftAlongNormal).toBeCloseTo(2.5, 2);
+  expect(edited.manualOffset).toBeCloseTo(2, 2);
 });
 
 test('manual roof cuts apply, preview, remove, and restore', async ({ page }) => {

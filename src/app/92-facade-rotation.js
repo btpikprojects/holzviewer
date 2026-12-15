@@ -181,6 +181,24 @@ function applyFacadeRowRotationToObject(row, object) {
   return object;
 }
 
+function facadeTranslateParamsCuts(params, delta) {
+  const shiftPlane = (plane) => {
+    if (!plane || !Array.isArray(plane.point) || plane.point.length !== 3) return plane;
+    return {
+      ...plane,
+      point: [
+        Number(plane.point[0]) + delta.x,
+        Number(plane.point[1]) + delta.y,
+        Number(plane.point[2]) + delta.z,
+      ],
+    };
+  };
+  if (Array.isArray(params.cutPlanes)) {
+    params.cutPlanes = params.cutPlanes.map(shiftPlane);
+  }
+  if (params.cutPlane) params.cutPlane = shiftPlane(params.cutPlane);
+}
+
 function facadeRotateCutPlaneData(plane, pivot, quaternion) {
   if (!plane || !Array.isArray(plane.normal) || !Array.isArray(plane.point)) return plane;
   const normal = new THREE.Vector3().fromArray(plane.normal)
@@ -358,7 +376,7 @@ function updateFacadeRotationHandles(rowIndex = state.facadeRotationRow) {
     size = box.isEmpty() ? new THREE.Vector3() : box.getSize(new THREE.Vector3());
     if (row.group) row.group.userData.facadeRowBaseSize = size.clone();
   }
-  const radius = THREE.MathUtils.clamp(Math.max(size.x, size.y, size.z) * 0.4, 0.4, 3.5);
+  const radius = THREE.MathUtils.clamp(Math.max(size.x, size.y, size.z) * 0.08, 0.08, 0.7);
   const forward = new THREE.Vector3(0, 0, 1);
 
   for (const axis of ['x', 'y', 'z']) {
@@ -518,16 +536,46 @@ function finishFacadeRotationDrag() {
   const row = state.facadeRows[drag.rowIndex];
   if (!row) return;
   const finalParams = cloneFacadeParams(row.params);
-  const before = drag.beforeParams;
+  const before = cloneFacadeParams(drag.beforeParams);
   const unchanged = JSON.stringify(finalParams.rotation) === JSON.stringify(before.rotation)
     && JSON.stringify(finalParams.cutPlanes) === JSON.stringify(before.cutPlanes);
   if (unchanged) {
     updateFacadeRotationHandles(drag.rowIndex);
     return;
   }
-  replaceFacadeAnyRow(drag.rowIndex, before);
-  recordHistoryAction(t('historyFacade'), () => {
-    replaceFacadeAnyRow(drag.rowIndex, finalParams);
+  const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
+  const axisLabel = String(drag.axis || '').toUpperCase();
+  openFacadeChangeAdjust({
+    rowIndex: drag.rowIndex,
+    beforeParams: before,
+    value: THREE.MathUtils.radToDeg(drag.totalAngle),
+    apply: (deltaDeg) => {
+      const step = new THREE.Quaternion().setFromAxisAngle(
+        drag.axisWorld,
+        THREE.MathUtils.degToRad(Number(deltaDeg) || 0),
+      );
+      const oldRotation = facadeRowRotationQuaternion(before);
+      const nextRotation = step.clone().multiply(oldRotation);
+      const nextParams = cloneFacadeParams(before);
+      facadeRotateParamsCuts(nextParams, drag.pivot, step);
+      const reset = nextRotation.angleTo(new THREE.Quaternion()) < 1e-6;
+      nextParams.rotation = nextRotation.toArray();
+      if (reset) {
+        delete nextParams.rotationPivot;
+        if (!Array.isArray(before.rotation)) delete nextParams.rotation;
+      } else {
+        nextParams.rotationPivot = drag.pivot.toArray();
+      }
+      replaceFacadeAnyRow(drag.rowIndex, nextParams);
+      updateFacadeRotationHandles(drag.rowIndex);
+    },
+    labelKey: 'facadeAdjustRotation',
+    unitKey: 'facadeAngleUnit',
+    metaLabelKey: 'facadeAdjustAxis',
+    metaValue: () => axisLabel,
+    historyEntry,
+    step: 0.1,
+    decimals: 2,
   });
   updateFacadeRotationHandles(drag.rowIndex);
 }
