@@ -17,6 +17,8 @@ const FACADE_DETAIL_SEAT = 0;
 // physical gap to the wood.
 const FACADE_DEPTH_BIAS_FACTOR = -1;
 const FACADE_DEPTH_BIAS_UNITS = -2;
+const FACADE_BLENDE_MIN_WIDTH = 0.2;
+const FACADE_BLENDE_MAX_WIDTH = FACADE_MAX_ROW_SIZE;
 
 function createFacadeMaterial(options = {}) {
   return new THREE.MeshStandardMaterial({
@@ -2557,6 +2559,8 @@ function ensureFacadeBlendeHandles() {
   facadeBlendeHandles = {
     top: makeArrow(false),
     bottom: makeArrow(true),
+    start: makeArrow(false),
+    end: makeArrow(false),
   };
   return facadeBlendeHandles;
 }
@@ -2564,7 +2568,7 @@ function ensureFacadeBlendeHandles() {
 function updateFacadeBlendeHandleAnimation(delta, time) {
   if (!facadeBlendeHandleGroup.visible || !facadeBlendeHandles) return;
   const dragSide = state.facadeBlendeDrag?.side || null;
-  for (const side of ['top', 'bottom']) {
+  for (const side of ['top', 'bottom', 'start', 'end']) {
     const handle = facadeBlendeHandles[side];
     const fill = handle.userData.fillMaterial;
     if (!fill) continue;
@@ -2682,6 +2686,8 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
     .addScaledVector(axisX, length / 2)
     .addScaledVector(axisZ, 0.02);
   const gap = 0.12;
+  const up = new THREE.Vector3(0, 1, 0);
+  const middleY = bottomY + rowHeight / 2;
 
   handles.top.position.copy(middle);
   handles.top.position.y = bottomY + rowHeight + gap;
@@ -2689,10 +2695,22 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   handles.bottom.position.copy(middle);
   handles.bottom.position.y = bottomY - gap;
 
-  applyFacadeRowRotationToObject(row, handles.top);
-  applyFacadeRowRotationToObject(row, handles.bottom);
-  handles.top.userData.facadeBlendeHandle = { rowIndex: index, side: 'top' };
-  handles.bottom.userData.facadeBlendeHandle = { rowIndex: index, side: 'bottom' };
+  handles.start.position.copy(origin)
+    .addScaledVector(axisX, -gap)
+    .addScaledVector(axisZ, 0.02);
+  handles.start.position.y = middleY;
+  handles.start.quaternion.setFromUnitVectors(up, axisX.clone().negate());
+
+  handles.end.position.copy(origin)
+    .addScaledVector(axisX, length + gap)
+    .addScaledVector(axisZ, 0.02);
+  handles.end.position.y = middleY;
+  handles.end.quaternion.setFromUnitVectors(up, axisX.clone());
+
+  for (const side of ['top', 'bottom', 'start', 'end']) {
+    applyFacadeRowRotationToObject(row, handles[side]);
+    handles[side].userData.facadeBlendeHandle = { rowIndex: index, side };
+  }
   if (state.facadeBlendeHandleRow !== index) state.facadeBlendeHoverSide = null;
   state.facadeBlendeHandleRow = index;
   facadeBlendeHandleGroup.visible = true;
@@ -2718,7 +2736,7 @@ function pickFacadeBlendeHandle(clientX, clientY) {
     facadeRaycaster.near = 0;
     facadeRaycaster.far = 1e6;
     const hits = facadeRaycaster.intersectObjects(
-      [facadeBlendeHandles.top, facadeBlendeHandles.bottom],
+      [facadeBlendeHandles.top, facadeBlendeHandles.bottom, facadeBlendeHandles.start, facadeBlendeHandles.end],
       true,
     );
     for (const hit of hits) {
@@ -2730,7 +2748,7 @@ function pickFacadeBlendeHandle(clientX, clientY) {
   }
 
   let best = null;
-  for (const side of ['top', 'bottom']) {
+  for (const side of ['top', 'bottom', 'start', 'end']) {
     const handle = facadeBlendeHandles[side];
     const point = handle.position.clone().project(camera);
     const screenX = rect.left + (point.x * 0.5 + 0.5) * rect.width;
@@ -2760,6 +2778,24 @@ function setFacadeBlendeHeight(rowIndex, bottomY, rowHeight) {
   return replaceFacadeBlendeRow(rowIndex, params);
 }
 
+function facadeBlendeWidthParams(params, origin, length) {
+  const next = cloneFacadeParams(params);
+  const nextLength = THREE.MathUtils.clamp(
+    Number(length) || 0,
+    FACADE_BLENDE_MIN_WIDTH,
+    FACADE_BLENDE_MAX_WIDTH,
+  );
+  next.length = nextLength;
+  if (origin) {
+    next.origin = (origin.isVector3 ? origin.clone() : new THREE.Vector3().fromArray(origin)).toArray();
+  }
+  const panelWidth = Number(next.width) || 1.1293;
+  const effectiveWidth = Number(next.effectiveWidth) || panelWidth;
+  next.count = Math.max(1, Math.min(200,
+    Math.ceil((nextLength - panelWidth) / Math.max(effectiveWidth, 1e-6)) + 1));
+  return next;
+}
+
 function startFacadeBlendeDrag(clientX, clientY) {
   const hit = pickFacadeBlendeHandle(clientX, clientY);
   if (!hit) return false;
@@ -2781,6 +2817,62 @@ function updateFacadeBlendeDrag(clientX, clientY, force = false) {
   if (!drag) return;
   const row = state.facadeRows[drag.rowIndex];
   if (!row || row.params?.kind !== 'blende') return;
+
+  if (drag.side === 'start' || drag.side === 'end') {
+    const before = drag.beforeParams || row.params;
+    const referenceOrigin = new THREE.Vector3().fromArray(before.origin);
+    const axisX = new THREE.Vector3().fromArray(before.axisX || [1, 0, 0]).normalize();
+    const axisZ = new THREE.Vector3().fromArray(before.axisZ || [0, 0, 1]).normalize();
+    const startLength = Number(before.length) || 0;
+    const snap = pickFacadeBlendeSnap(clientX, clientY);
+    const baseRay = facadeRowBaseRay(row, clientX, clientY);
+    let rawT = null;
+    if (snap) {
+      const snapBase = facadeRowBasePoint(row, snap.point);
+      rawT = snapBase.clone().sub(referenceOrigin).dot(axisX);
+      positionRulerCursor(snap.point);
+      rulerCursor.material = snap.kind === 'vertex'
+        ? rulerVertexCursorMaterial
+        : rulerEdgeCursorMaterial;
+    } else {
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axisZ, referenceOrigin);
+      const point = baseRay?.intersectPlane(plane, new THREE.Vector3());
+      if (!point) return;
+      rawT = point.clone().sub(referenceOrigin).dot(axisX);
+      rulerCursor.visible = false;
+    }
+    if (!Number.isFinite(rawT)) return;
+
+    let nextOrigin = referenceOrigin;
+    let nextLength = startLength;
+    if (drag.side === 'start') {
+      const startT = THREE.MathUtils.clamp(
+        rawT,
+        startLength - FACADE_BLENDE_MAX_WIDTH,
+        startLength - FACADE_BLENDE_MIN_WIDTH,
+      );
+      nextOrigin = referenceOrigin.clone().addScaledVector(axisX, startT);
+      nextLength = startLength - startT;
+    } else {
+      nextLength = THREE.MathUtils.clamp(
+        rawT,
+        FACADE_BLENDE_MIN_WIDTH,
+        FACADE_BLENDE_MAX_WIDTH,
+      );
+    }
+
+    const now = performance.now();
+    if (!force && now - drag.lastUpdate < 40) return;
+    const currentOrigin = new THREE.Vector3().fromArray(row.params.origin || []);
+    if (Math.abs(nextLength - Number(row.params.length)) < 0.002
+      && nextOrigin.distanceToSquared(currentOrigin) < 1e-8) return;
+    drag.lastUpdate = now;
+    replaceFacadeBlendeRow(
+      drag.rowIndex,
+      facadeBlendeAdjustedParams(before, drag.side, nextLength - startLength),
+    );
+    return;
+  }
 
   const origin = new THREE.Vector3().fromArray(row.params.origin);
   const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
@@ -2836,8 +2928,11 @@ function finishFacadeBlendeDrag() {
   if (!row || row.params?.kind !== 'blende') return;
 
   const before = cloneFacadeParams(drag.beforeParams);
-  const unchanged = Math.abs(row.params.rowHeight - before.rowHeight) < 0.002
-    && Math.abs(row.params.bottomY - before.bottomY) < 0.002;
+  const isWidth = drag.side === 'start' || drag.side === 'end';
+  const unchanged = isWidth
+    ? Math.abs(row.params.length - before.length) < 0.002
+    : Math.abs(row.params.rowHeight - before.rowHeight) < 0.002
+      && Math.abs(row.params.bottomY - before.bottomY) < 0.002;
   if (unchanged) {
     updateFacadeBlendeHandle(drag.rowIndex);
     return;
@@ -2846,23 +2941,43 @@ function finishFacadeBlendeDrag() {
   const finalParams = cloneFacadeParams(row.params);
   const historyEntry = recordFacadeDragHistory(drag.rowIndex, before, finalParams);
   const side = drag.side;
-  openFacadeChangeAdjust({
-    rowIndex: drag.rowIndex,
-    beforeParams: before,
-    value: (finalParams.rowHeight - before.rowHeight) * 1000,
-    apply: (deltaMm) => {
-      replaceFacadeAnyRow(
-        drag.rowIndex,
-        facadeBlendeAdjustedParams(before, side, deltaMm / 1000),
-      );
-    },
-    labelKey: 'facadeAdjustHeight',
-    unitKey: 'facadeOffsetUnit',
-    metaLabelKey: 'facadeAdjustHeightRow',
-    metaUnitKey: 'facadeOffsetUnit',
-    metaValue: (currentRow) => String(Math.round((currentRow.params.rowHeight || 0) * 1000)),
-    historyEntry,
-  });
+  if (isWidth) {
+    openFacadeChangeAdjust({
+      rowIndex: drag.rowIndex,
+      beforeParams: before,
+      value: (finalParams.length - before.length) * 1000,
+      apply: (deltaMm) => {
+        replaceFacadeAnyRow(
+          drag.rowIndex,
+          facadeBlendeAdjustedParams(before, side, deltaMm / 1000),
+        );
+      },
+      labelKey: 'facadeAdjustWidth',
+      unitKey: 'facadeOffsetUnit',
+      metaLabelKey: 'facadeAdjustWidthRow',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.length || 0) * 1000)),
+      historyEntry,
+    });
+  } else {
+    openFacadeChangeAdjust({
+      rowIndex: drag.rowIndex,
+      beforeParams: before,
+      value: (finalParams.rowHeight - before.rowHeight) * 1000,
+      apply: (deltaMm) => {
+        replaceFacadeAnyRow(
+          drag.rowIndex,
+          facadeBlendeAdjustedParams(before, side, deltaMm / 1000),
+        );
+      },
+      labelKey: 'facadeAdjustHeight',
+      unitKey: 'facadeOffsetUnit',
+      metaLabelKey: 'facadeAdjustHeightRow',
+      metaUnitKey: 'facadeOffsetUnit',
+      metaValue: (currentRow) => String(Math.round((currentRow.params.rowHeight || 0) * 1000)),
+      historyEntry,
+    });
+  }
   updateFacadeBlendeHandle(drag.rowIndex);
 }
 
@@ -3325,9 +3440,26 @@ function facadeRoofAdjustedParams(beforeParams, side, deltaMeters) {
 }
 
 function facadeBlendeAdjustedParams(beforeParams, side, deltaMeters) {
-  const next = cloneFacadeParams(beforeParams);
-  const bottomY = Number(beforeParams.bottomY) || 0;
-  const rowHeight = Number(beforeParams.rowHeight) || 0;
+  const before = cloneFacadeParams(beforeParams);
+  if (side === 'start' || side === 'end') {
+    const beforeOrigin = new THREE.Vector3().fromArray(before.origin || []);
+    const axisX = new THREE.Vector3().fromArray(before.axisX || [1, 0, 0]).normalize();
+    const beforeLength = Number(before.length) || 0;
+    const length = THREE.MathUtils.clamp(
+      beforeLength + deltaMeters,
+      FACADE_BLENDE_MIN_WIDTH,
+      FACADE_BLENDE_MAX_WIDTH,
+    );
+    const actual = length - beforeLength;
+    const origin = beforeOrigin.clone();
+    if (side === 'start') origin.addScaledVector(axisX, -actual);
+    const next = facadeBlendeWidthParams(before, origin, length);
+    facadeTranslateAdjustedCuts(next, before, origin.clone().sub(beforeOrigin));
+    return next;
+  }
+  const next = cloneFacadeParams(before);
+  const bottomY = Number(before.bottomY) || 0;
+  const rowHeight = Number(before.rowHeight) || 0;
   const height = THREE.MathUtils.clamp(rowHeight + deltaMeters, 0.05, 20);
   const actual = height - rowHeight;
   const nextBottom = side === 'bottom' ? bottomY - actual : bottomY;
@@ -3337,7 +3469,7 @@ function facadeBlendeAdjustedParams(beforeParams, side, deltaMeters) {
   next.origin[1] = nextBottom;
   facadeTranslateAdjustedCuts(
     next,
-    beforeParams,
+    before,
     new THREE.Vector3(0, nextBottom - bottomY, 0),
   );
   return next;

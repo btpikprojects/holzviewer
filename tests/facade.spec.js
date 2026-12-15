@@ -1810,6 +1810,176 @@ test('BSH4 row has an adjustable offset from the Blende bottom', async ({ page }
   expect(restored.rowHeight).toBeCloseTo(0.44, 2);
 });
 
+test('BSH4 row width handles drag and snap to wood edges', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBlendeRowForHeight(page);
+  if (await page.locator('#facadeElementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseFacadeElements').click();
+  }
+  const first = await blendeWidthPoints(page);
+
+  expect(first.handlesVisible).toBe(true);
+  expect(first.length).toBeCloseTo(7, 1);
+
+  await page.mouse.move(first.start.x, first.start.y);
+  await page.waitForTimeout(300);
+  const hoverStart = await page.evaluate(() => globalThis.__holzDebug.state.facadeBlendeHoverSide);
+  expect(hoverStart).toBe('start');
+  await page.mouse.move(first.end.x, first.end.y);
+  await page.waitForTimeout(300);
+  const hoverEnd = await page.evaluate(() => globalThis.__holzDebug.state.facadeBlendeHoverSide);
+  expect(hoverEnd).toBe('end');
+
+  await page.mouse.move(first.start.x, first.start.y);
+  await page.mouse.down();
+  await page.mouse.move(first.leftTarget.x, first.leftTarget.y, { steps: 12 });
+  await page.waitForTimeout(150);
+  const dragging = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      side: d.state.facadeBlendeDrag?.side || null,
+      cursorVisible: d.rulerCursor.visible,
+      cursorColor: d.rulerCursor.material.color.getHexString(),
+    };
+  });
+  expect(dragging.side).toBe('start');
+  expect(dragging.cursorVisible).toBe(true);
+  expect(['a5f3ff', 'ffd166']).toContain(dragging.cursorColor);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  const afterStart = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const panels = row.group.children.filter(
+      (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
+    );
+    return {
+      originX: row.params.origin[0],
+      length: row.params.length,
+      count: row.params.count,
+      panels: panels.length,
+      sheets: d.state.facadeSheets.length,
+      adjustHidden: globalThis.document.getElementById('facadeBaseAdjust').hidden,
+      delta: Number(globalThis.document.getElementById('facadeBaseAdjustDelta').value),
+      deltaLabel: globalThis.document.getElementById('facadeBaseAdjustDeltaLabel').textContent,
+      metaLabel: globalThis.document.getElementById('facadeBaseAdjustLengthLabel').textContent,
+      meta: Number(globalThis.document.getElementById('facadeBaseAdjustLength').textContent),
+    };
+  });
+  const endX = first.origin[0] + first.length;
+  const expectedStartLength = endX - first.boardMinX;
+  const expectedStartCount = Math.max(1,
+    Math.ceil((expectedStartLength - first.panelWidth) / first.effectiveWidth) + 1);
+  expect(afterStart.originX).toBeCloseTo(first.boardMinX, 2);
+  expect(afterStart.length).toBeCloseTo(expectedStartLength, 2);
+  expect(afterStart.count).toBe(expectedStartCount);
+  expect(afterStart.panels).toBe(expectedStartCount);
+  expect(afterStart.sheets).toBe(expectedStartCount);
+  expect(afterStart.adjustHidden).toBe(false);
+  expect(afterStart.delta).toBeCloseTo((afterStart.length - first.length) * 1000, 0);
+  expect(afterStart.deltaLabel).toBe('Width');
+  expect(afterStart.metaLabel).toBe('Row width');
+  expect(afterStart.meta).toBe(Math.round(afterStart.length * 1000));
+
+  const second = await blendeWidthPoints(page);
+  await page.mouse.move(second.end.x, second.end.y);
+  await page.mouse.down();
+  await page.mouse.move(second.rightTarget.x, second.rightTarget.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  const afterEnd = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      originX: row.params.origin[0],
+      length: row.params.length,
+      count: row.params.count,
+      sheets: d.state.facadeSheets.length,
+      adjustHidden: globalThis.document.getElementById('facadeBaseAdjust').hidden,
+      delta: Number(globalThis.document.getElementById('facadeBaseAdjustDelta').value),
+    };
+  });
+  const expectedEndLength = first.boardMaxX - first.boardMinX;
+  const expectedEndCount = Math.max(1,
+    Math.ceil((expectedEndLength - first.panelWidth) / first.effectiveWidth) + 1);
+  expect(afterEnd.originX).toBeCloseTo(first.boardMinX, 2);
+  expect(afterEnd.length).toBeCloseTo(expectedEndLength, 2);
+  expect(afterEnd.count).toBe(expectedEndCount);
+  expect(afterEnd.sheets).toBe(expectedEndCount);
+  expect(afterEnd.adjustHidden).toBe(false);
+  expect(afterEnd.delta).toBeCloseTo((afterEnd.length - afterStart.length) * 1000, 0);
+
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const undoEnd = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { originX: params.origin[0], length: params.length };
+  });
+  expect(undoEnd.originX).toBeCloseTo(first.boardMinX, 2);
+  expect(undoEnd.length).toBeCloseTo(expectedStartLength, 2);
+
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const undoStart = await page.evaluate(() => {
+    const params = globalThis.__holzDebug.state.facadeRows[0].params;
+    return { originX: params.origin[0], length: params.length, count: params.count };
+  });
+  expect(undoStart.originX).toBeCloseTo(first.origin[0], 2);
+  expect(undoStart.length).toBeCloseTo(first.length, 2);
+  expect(undoStart.count).toBe(first.count);
+});
+
+test('BSH4 row width change panel edits the row width', async ({ page }) => {
+  test.setTimeout(60000);
+  await placeBlendeRowForHeight(page);
+  if (await page.locator('#facadeElementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseFacadeElements').click();
+  }
+  const first = await blendeWidthPoints(page);
+
+  await page.mouse.move(first.start.x, first.start.y);
+  await page.mouse.down();
+  await page.mouse.move(first.leftTarget.x, first.leftTarget.y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+
+  const deltaInput = page.locator('#facadeBaseAdjustDelta');
+  await expect(page.locator('#facadeBaseAdjust')).toBeVisible();
+  await deltaInput.fill('1500');
+  await page.waitForTimeout(300);
+  const adjusted = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const panels = row.group.children.filter(
+      (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
+    );
+    return {
+      originX: row.params.origin[0],
+      length: row.params.length,
+      count: row.params.count,
+      panels: panels.length,
+      sheets: d.state.facadeSheets.length,
+      meta: Number(globalThis.document.getElementById('facadeBaseAdjustLength').textContent),
+    };
+  });
+  const expectedLength = first.length + 1.5;
+  const expectedCount = Math.max(1,
+    Math.ceil((expectedLength - first.panelWidth) / first.effectiveWidth) + 1);
+  expect(adjusted.length).toBeCloseTo(expectedLength, 2);
+  expect(adjusted.originX).toBeCloseTo(first.origin[0] - 1.5, 2);
+  expect(adjusted.originX + adjusted.length).toBeCloseTo(first.origin[0] + first.length, 2);
+  expect(adjusted.count).toBe(expectedCount);
+  expect(adjusted.panels).toBe(expectedCount);
+  expect(adjusted.sheets).toBe(expectedCount);
+  expect(adjusted.meta).toBe(Math.round(expectedLength * 1000));
+
+  await deltaInput.press('Enter');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+});
+
 test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
@@ -5520,6 +5690,56 @@ async function blendeHeightPoints(page) {
       bottomTarget: project(new d.THREE.Vector3(wallCenterX, wallBox.min.y + 1e-4, wallBox.max.z)),
       rowHeight: row.params.rowHeight,
       bottomY: row.params.bottomY,
+      handlesVisible: d.state.facadeBlendeHandleRow === 0 && d.facadeBlendeHandleGroup.visible,
+    };
+  });
+}
+
+async function blendeWidthPoints(page) {
+  return page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const origin = new d.THREE.Vector3().fromArray(params.origin);
+    const axisX = new d.THREE.Vector3().fromArray(params.axisX).normalize();
+    const axisZ = new d.THREE.Vector3().fromArray(params.axisZ).normalize();
+    const board = d.state.facadeBlendeTargets[0];
+    const boardBox = new d.THREE.Box3().setFromObject(board.object);
+    const midY = params.bottomY + params.rowHeight / 2;
+    const frontZ = boardBox.max.z;
+    const start = origin.clone()
+      .addScaledVector(axisX, -0.12)
+      .addScaledVector(axisZ, 0.02);
+    start.y = midY;
+    const end = origin.clone()
+      .addScaledVector(axisX, params.length + 0.12)
+      .addScaledVector(axisZ, 0.02);
+    end.y = midY;
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const p = point.clone().project(d.camera);
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const panels = row.group.children.filter(
+      (child) => child.userData.facadeSheet && !child.userData.facadeProxy,
+    );
+    return {
+      start: project(start),
+      end: project(end),
+      leftTarget: project(new d.THREE.Vector3(boardBox.min.x + 0.03, midY, frontZ)),
+      rightTarget: project(new d.THREE.Vector3(boardBox.max.x - 0.03, midY, frontZ)),
+      boardMinX: boardBox.min.x,
+      boardMaxX: boardBox.max.x,
+      origin: params.origin,
+      length: params.length,
+      count: params.count,
+      panelWidth: params.width,
+      effectiveWidth: params.effectiveWidth,
+      panels: panels.length,
+      sheets: d.state.facadeSheets.length,
       handlesVisible: d.state.facadeBlendeHandleRow === 0 && d.facadeBlendeHandleGroup.visible,
     };
   });
