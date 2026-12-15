@@ -207,6 +207,7 @@ function applyLanguage() {
   dom.walkHelp.innerHTML = t('walkHelp');
   dom.walkLockHint.textContent = t('walkLock');
   dom.btnWalkExit.textContent = t('walkExit');
+  syncWalkViewUi();
 
   dom.rulerTitle.textContent = t('rulerTitle');
   document.querySelectorAll('[data-ruler-mode]').forEach((button) => {

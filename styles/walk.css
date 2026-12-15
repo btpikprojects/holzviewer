@@ -26,7 +26,7 @@
     display: flex;
     align-items: center;
     gap: 18px;
-    max-width: min(680px, calc(100vw - 32px));
+    max-width: min(820px, calc(100vw - 32px));
     padding: 11px 12px 11px 16px;
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -54,21 +54,40 @@
   .walk-lock-hint { color: #788291 !important; }
   .walk-lock-hint[hidden] { display: none; }
 
-  .walk-exit {
+  .walk-hud-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .walk-exit,
+  .walk-view {
     flex: none;
     height: 33px;
     padding: 0 12px;
-    border: 1px solid rgba(255, 190, 90, .32);
     border-radius: 4px;
-    background: rgba(255, 190, 90, .08);
-    color: #f1d397;
     font-family: var(--font);
     font-size: 10px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
   }
 
+  .walk-exit {
+    border: 1px solid rgba(255, 190, 90, .32);
+    background: rgba(255, 190, 90, .08);
+    color: #f1d397;
+  }
+
+  .walk-view {
+    border: 1px solid rgba(190, 214, 255, .28);
+    background: rgba(190, 214, 255, .07);
+    color: #d5e2f6;
+  }
+
   .walk-exit:hover { border-color: rgba(255, 190, 90, .55); background: rgba(255, 190, 90, .15); }
+  .walk-view:hover { border-color: rgba(190, 214, 255, .5); background: rgba(190, 214, 255, .14); }
 
   .walk-crosshair {
     position: fixed;
@@ -85,6 +104,7 @@
   }
 
   body.walk-mode .walk-crosshair { opacity: .85; visibility: visible; }
+  body.walk-mode.walk-third-person .walk-crosshair { opacity: 0; visibility: hidden; }
 
   .walk-crosshair::before,
   .walk-crosshair::after {

@@ -628,10 +628,13 @@
 <div class="walk-hud" id="walkHud" aria-hidden="true">
   <div class="walk-hud-copy">
     <strong id="walkTitle">Режим ходьбы</strong>
-    <span id="walkHelp"><b>WASD</b> — идти · <b>Shift</b> — бег · <b>Мышь</b> — смотреть · <b>Esc</b> — выйти</span>
+    <span id="walkHelp"><b>WASD</b> — идти · <b>Shift</b> — бег · <b>Пробел</b> — прыжок · <b>V</b> — вид · <b>Мышь</b> — смотреть · <b>Esc</b> — выйти</span>
     <span class="walk-lock-hint" id="walkLockHint">Кликните по сцене, чтобы захватить мышь</span>
   </div>
-  <button class="walk-exit" id="btnWalkExit" type="button">Выйти</button>
+  <div class="walk-hud-actions">
+    <button class="walk-view" id="btnWalkView" type="button" aria-pressed="true">Вид: 3-е лицо</button>
+    <button class="walk-exit" id="btnWalkExit" type="button">Выйти</button>
+  </div>
 </div>
 
 <div class="ruler-labels" id="rulerLabels" aria-hidden="true"></div>
@@ -740,6 +743,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=0aea600d00"></script>
+<script type="module" src="src/main.js?v=7e9faae829"></script>
 </body>
 </html>

@@ -100,6 +100,14 @@ After a Move, Length/width, or Rotate handle drag, the row change panel opens wi
 
 Every facade row supports local X/Y/Z rotation through the generic row transform. A row stores an optional `rotation` quaternion and a `rotationPivot` point in its params; `buildFacadeAnyRow` builds the row in its base `origin`/axes and then applies the rotation to the finished group, rotating internal clipping planes with it. New row builders must build in the base frame and must not bake the rotation into their own geometry; they inherit rotation, persistence, rings, and fields by going through `buildFacadeAnyRow`. Any plane that must stay in world space is marked `userCut`; UI that reads row positions uses `facadeRowFrame`/`facadeRowBaseRay`. Old payloads without `rotation`/`rotationPivot` load unchanged.
 
+## Walk mode
+
+`F` enters walk mode on a sidewalk around the model. Movement uses `WASD` or the arrow keys, `Shift` runs, the mouse looks around, `Space` jumps, `V` (or the HUD view button) switches between first and third person, and `Esc` exits. The player has gravity, lands back on floors and collider tops, and can step over curbs up to 32 cm.
+
+Walk collision is built when entering walk mode from world-space AABBs of all visible model meshes in `state.elements` and all visible, non-proxy facade sheets. Hidden elements, hidden rows/sheets and floor slabs at or below `groundY` are skipped, and clipped facade sheets (including 100 m gable blanks) use their clipped world bounds. Movement is resolved per axis with a 28 cm player radius so the player slides along walls and cannot pass through visible objects.
+
+The third-person avatar is Quaternius' CC0 **Business Man** model in `assets/characters/business-man.glb` (license and source in `assets/characters/README.md`). It is normalized to 1.8 m, placed at the player's feet, turns toward the movement direction, and crossfades between its `Idle`, `Walk` and `Run` animations; the third-person camera pulls in when a wall is behind the player. The avatar is hidden in first person.
+
 ## Graphics settings
 
 The gear button in the top bar opens a compact graphics panel:

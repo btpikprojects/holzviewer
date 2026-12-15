@@ -68,6 +68,10 @@ dom.btnWalk.addEventListener('click', () => {
   else enterWalkMode();
 });
 
+dom.btnWalkView.addEventListener('click', () => {
+  toggleWalkPerspective();
+  dom.btnWalkView.blur();
+});
 dom.btnWalkExit.addEventListener('click', exitWalkMode);
 
 dom.btnRuler.addEventListener('click', toggleRulerMode);
@@ -709,6 +713,16 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.key === 'Shift' || code === 'ShiftLeft' || code === 'ShiftRight') {
       state.walkRun = true;
+      return;
+    }
+    if (code === 'Space') {
+      event.preventDefault();
+      if (!event.repeat) requestWalkJump();
+      return;
+    }
+    if (code === 'KeyV') {
+      event.preventDefault();
+      if (!event.repeat) toggleWalkPerspective();
       return;
     }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
