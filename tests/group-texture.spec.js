@@ -13,8 +13,17 @@ const MATERIAL_OF = `
   };
 `;
 
-test('group texture control replaces textures for every element in the group with ready and procedural wood', async ({ page }) => {
+const textureSrc = `
+  const textureSrc = (map) => String(map?.image?.src || map?.source?.data?.src || '');
+`;
+
+test('group texture control applies ready PBR maps, procedural wood, solid color and imperfection to the whole group', async ({ page }) => {
   test.setTimeout(120000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
   await page.goto('/?debug');
   await loadGableFixture(page);
   if (!(await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open')))) {
@@ -33,8 +42,10 @@ test('group texture control replaces textures for every element in the group wit
   const panel = group.locator('.group-shader-panel');
   await expect(panel).toBeVisible();
   await expect(panel.locator('.group-shader-preview-wrap')).toBeHidden();
+  await expect(panel.locator('.group-shader-color')).toBeHidden();
   await expect(panel.locator('.group-shader-scale')).toBeHidden();
   await expect(panel.locator('.group-shader-contrast')).toBeHidden();
+  await expect(panel.locator('.group-shader-imperfection')).toBeHidden();
 
   const initial = await page.evaluate(`(() => {
     const d = globalThis.__holzDebug;
@@ -59,47 +70,58 @@ test('group texture control replaces textures for every element in the group wit
   await expect.poll(() => page.evaluate(`(() => {
     const d = globalThis.__holzDebug;
     ${MATERIAL_OF}
+    ${textureSrc}
     const roof = d.state.elements.find((element) => element.name === 'RoofA');
-    return Boolean(materialOf(roof)?.map);
+    const material = materialOf(roof);
+    return textureSrc(material?.map).includes('wood-pbr/oak/diffuse')
+      && textureSrc(material?.normalMap).includes('wood-pbr/oak/normal')
+      && textureSrc(material?.roughnessMap).includes('wood-pbr/oak/roughness');
   })()`)).toBe(true);
 
-  const ready = await page.evaluate(`(() => {
+  const pbr = await page.evaluate(`(() => {
     const d = globalThis.__holzDebug;
     ${MATERIAL_OF}
+    ${textureSrc}
     const byName = (name) => d.state.elements.find((element) => element.name === name);
     const roofA = materialOf(byName('RoofA'));
     const roofB = materialOf(byName('RoofB'));
     const wall = materialOf(byName('GableWall'));
-    const map = roofA.map;
-    const src = String(map?.image?.src || map?.source?.data?.src || '');
     return {
       sameGroupMaterial: roofA === roofB,
-      src,
+      diffuse: textureSrc(roofA.map),
+      normal: textureSrc(roofA.normalMap),
+      roughness: textureSrc(roofA.roughnessMap),
       color: roofA.color?.getHexString?.(),
       wallMap: Boolean(wall.map),
       wallUuid: wall.uuid || null,
       derivedInMaterials: d.state.materials.has(roofA),
-      batchHasTexture: d.state.batches.some((batch) => {
-        const batchSrc = String(batch.material?.map?.image?.src || batch.material?.map?.source?.data?.src || '');
-        return batchSrc.includes('oak');
+      batchHasPbr: d.state.batches.some((batch) => {
+        const material = batch.material;
+        return textureSrc(material?.map).includes('wood-pbr/oak/diffuse')
+          && textureSrc(material?.normalMap).includes('wood-pbr/oak/normal')
+          && textureSrc(material?.roughnessMap).includes('wood-pbr/oak/roughness');
       }),
-      roughness: roofA.roughness,
-      textureRepeat: map?.repeat?.x ?? null,
+      roughnessFactor: roofA.roughness,
+      textureRepeat: roofA.map?.repeat?.x ?? null,
     };
   })()`);
-  expect(ready.sameGroupMaterial).toBe(true);
-  expect(ready.src).toContain('assets/textures/wood/oak.jpg');
-  expect(ready.color).toBe('ffffff');
-  expect(ready.wallMap).toBe(false);
-  expect(ready.wallUuid).toBe(initial.wallUuid);
-  expect(ready.derivedInMaterials).toBe(true);
-  expect(ready.batchHasTexture).toBe(true);
-  expect(ready.roughness).toBeLessThan(0.7);
-  expect(ready.textureRepeat).toBeCloseTo(1, 3);
+  expect(pbr.sameGroupMaterial).toBe(true);
+  expect(pbr.diffuse).toContain('assets/textures/wood-pbr/oak/diffuse.jpg');
+  expect(pbr.normal).toContain('assets/textures/wood-pbr/oak/normal.jpg');
+  expect(pbr.roughness).toContain('assets/textures/wood-pbr/oak/roughness.jpg');
+  expect(pbr.color).toBe('ffffff');
+  expect(pbr.wallMap).toBe(false);
+  expect(pbr.wallUuid).toBe(initial.wallUuid);
+  expect(pbr.derivedInMaterials).toBe(true);
+  expect(pbr.batchHasPbr).toBe(true);
+  expect(pbr.roughnessFactor).toBeLessThan(1);
+  expect(pbr.textureRepeat).toBeCloseTo(1, 3);
 
   await expect(panel.locator('.group-shader-preview-wrap')).toBeVisible();
   await expect(panel.locator('.group-shader-scale')).toBeVisible();
   await expect(panel.locator('.group-shader-contrast')).toBeHidden();
+  await expect(panel.locator('.group-shader-color')).toBeHidden();
+  await expect(panel.locator('.group-shader-imperfection')).toBeVisible();
 
   await group.locator('.group-shader-scale').evaluate((input) => {
     input.value = '2';
@@ -110,15 +132,21 @@ test('group texture control replaces textures for every element in the group wit
     const d = globalThis.__holzDebug;
     ${MATERIAL_OF}
     const roof = d.state.elements.find((element) => element.name === 'RoofA');
-    return materialOf(roof)?.map?.repeat?.x ?? null;
-  })()`)).toBeCloseTo(2, 2);
+    const material = materialOf(roof);
+    return {
+      map: material?.map?.repeat?.x ?? null,
+      normal: material?.normalMap?.repeat?.x ?? null,
+      roughness: material?.roughnessMap?.repeat?.x ?? null,
+    };
+  })()`)).toEqual({ map: 2, normal: 2, roughness: 2 });
 
   await group.locator('.group-shader-select').selectOption('proc-oak');
   await expect.poll(() => page.evaluate(`(() => {
     const d = globalThis.__holzDebug;
     ${MATERIAL_OF}
     const roof = d.state.elements.find((element) => element.name === 'RoofA');
-    return materialOf(roof)?.map?.isCanvasTexture === true;
+    const material = materialOf(roof);
+    return material?.map?.isCanvasTexture === true && !material.normalMap && !material.roughnessMap;
   })()`)).toBe(true);
   await expect(panel.locator('.group-shader-contrast')).toBeVisible();
   await expect(panel.locator('[data-shader-label="groupShaderReseed"]')).toBeVisible();
@@ -157,6 +185,91 @@ test('group texture control replaces textures for every element in the group wit
     const map = materialOf(roof)?.map;
     return map?.image?.toDataURL?.('image/jpeg', 0.6) || '';
   })()`)).not.toBe(proceduralBefore.pattern);
+
+  await group.locator('.group-shader-select').selectOption('color');
+  await expect(panel.locator('.group-shader-color')).toBeVisible();
+  await expect(panel.locator('.group-shader-scale')).toBeHidden();
+  await expect(panel.locator('.group-shader-contrast')).toBeHidden();
+  await expect(panel.locator('.group-shader-imperfection')).toBeVisible();
+  const colorState = await page.evaluate(`(() => {
+    const d = globalThis.__holzDebug;
+    ${MATERIAL_OF}
+    ${textureSrc}
+    const byName = (name) => d.state.elements.find((element) => element.name === name);
+    const roofA = materialOf(byName('RoofA'));
+    const roofB = materialOf(byName('RoofB'));
+    const wall = materialOf(byName('GableWall'));
+    return {
+      map: Boolean(roofA.map),
+      normal: Boolean(roofA.normalMap),
+      roughnessMap: Boolean(roofA.roughnessMap),
+      color: roofA.color?.getHexString?.(),
+      sameGroup: roofA === roofB,
+      wallHex: wall.color?.getHexString?.(),
+      batchColor: d.state.batches.map((batch) => batch.material?.color?.getHexString?.()).filter(Boolean),
+    };
+  })()`);
+  expect(colorState.map).toBe(false);
+  expect(colorState.normal).toBe(false);
+  expect(colorState.roughnessMap).toBe(false);
+  expect(colorState.color).toBe('b08968');
+  expect(colorState.sameGroup).toBe(true);
+  const colorPreviewSrc = await panel.locator('.group-shader-preview').getAttribute('src');
+  expect(colorPreviewSrc.startsWith('data:image/svg+xml')).toBe(true);
+  expect(colorState.batchColor).toContain('b08968');
+
+  await panel.locator('.group-shader-color').evaluate((input) => {
+    input.value = '#336699';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(`(() => {
+    const d = globalThis.__holzDebug;
+    ${MATERIAL_OF}
+    const roof = d.state.elements.find((element) => element.name === 'RoofA');
+    return materialOf(roof)?.color?.getHexString?.() || null;
+  })()`)).toBe('336699');
+
+  await panel.locator('.group-shader-imperfection').evaluate((input) => {
+    input.value = '0.6';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect.poll(() => page.evaluate(`(() => {
+    const d = globalThis.__holzDebug;
+    ${MATERIAL_OF}
+    const roof = d.state.elements.find((element) => element.name === 'RoofA');
+    const material = materialOf(roof);
+    if (typeof material?.onBeforeCompile !== 'function') return null;
+    const shader = {
+      uniforms: {},
+      vertexShader: '#include <begin_vertex>',
+      fragmentShader: '#include <color_fragment>\\n#include <roughnessmap_fragment>',
+    };
+    material.onBeforeCompile(shader);
+    return {
+      uniform: shader.uniforms.uImperfection?.value ?? null,
+      vertex: shader.vertexShader.includes('vGroupImperfectionPos = position'),
+      diffuse: shader.fragmentShader.includes('giTone'),
+      scratch: shader.fragmentShader.includes('giScratches'),
+      roughness: shader.fragmentShader.includes('(giWear - 0.45)'),
+      cacheKey: material.customProgramCacheKey?.() || '',
+      color: material.color?.getHexString?.(),
+    };
+  })()`)).toMatchObject({
+    uniform: 0.6,
+    vertex: true,
+    diffuse: true,
+    scratch: true,
+    roughness: true,
+    cacheKey: 'group-imperfection-v1',
+    color: '336699',
+  });
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.renderer.render(d.scene, d.camera);
+  });
+  await page.waitForTimeout(250);
+  expect(errors).toEqual([]);
 
   await panel.locator('[data-shader-label="groupShaderReset"]').click();
   await expect.poll(() => page.evaluate(`(() => {

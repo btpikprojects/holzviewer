@@ -3284,7 +3284,7 @@ const ELEMENT_COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: '
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 // ---- 35-group-shader.js ----
-/* ---------- group texture / shader overrides ---------- */
+/* ---------- group texture / material overrides ---------- */
 
 const WOOD_PALETTES = {
   oak: { dark: [94, 58, 32], mid: [165, 117, 71], light: [211, 171, 118] },
@@ -3295,32 +3295,44 @@ const WOOD_PALETTES = {
 
 const GROUP_WOOD_PRESETS = {
   oak: {
-    kind: 'ready',
-    palette: 'oak',
-    file: 'assets/textures/wood/oak.jpg',
-    roughness: 0.58,
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/wood-pbr/oak/diffuse.jpg',
+      normal: 'assets/textures/wood-pbr/oak/normal.jpg',
+      roughness: 'assets/textures/wood-pbr/oak/roughness.jpg',
+    },
+    roughness: 0.9,
     labelKey: 'groupShaderOak',
   },
   pine: {
-    kind: 'ready',
-    palette: 'pine',
-    file: 'assets/textures/wood/pine.jpg',
-    roughness: 0.62,
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/wood-pbr/pine/diffuse.jpg',
+      normal: 'assets/textures/wood-pbr/pine/normal.jpg',
+      roughness: 'assets/textures/wood-pbr/pine/roughness.jpg',
+    },
+    roughness: 0.85,
     labelKey: 'groupShaderPine',
   },
-  walnut: {
-    kind: 'ready',
-    palette: 'walnut',
-    file: 'assets/textures/wood/walnut.jpg',
-    roughness: 0.52,
-    labelKey: 'groupShaderWalnut',
+  dark: {
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/wood-pbr/dark/diffuse.jpg',
+      normal: 'assets/textures/wood-pbr/dark/normal.jpg',
+      roughness: 'assets/textures/wood-pbr/dark/roughness.jpg',
+    },
+    roughness: 0.9,
+    labelKey: 'groupShaderDark',
   },
-  ash: {
-    kind: 'ready',
-    palette: 'ash',
-    file: 'assets/textures/wood/ash.jpg',
-    roughness: 0.6,
-    labelKey: 'groupShaderAsh',
+  weathered: {
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/wood-pbr/weathered/diffuse.jpg',
+      normal: 'assets/textures/wood-pbr/weathered/normal.jpg',
+      roughness: 'assets/textures/wood-pbr/weathered/roughness.jpg',
+    },
+    roughness: 0.95,
+    labelKey: 'groupShaderWeathered',
   },
   'proc-oak': {
     kind: 'procedural',
@@ -3346,7 +3358,14 @@ const GROUP_WOOD_PRESETS = {
     roughness: 0.6,
     labelKey: 'groupShaderProcAsh',
   },
+  color: {
+    kind: 'color',
+    roughness: 0.58,
+    labelKey: 'groupShaderColorOption',
+  },
 };
+
+const GROUP_COLOR_DEFAULT = '#b08968';
 
 function defaultGroupShaderState() {
   return {
@@ -3355,6 +3374,8 @@ function defaultGroupShaderState() {
     contrast: 0.65,
     seed: 3,
     roughness: null,
+    color: GROUP_COLOR_DEFAULT,
+    imperfection: 0,
   };
 }
 
@@ -3383,21 +3404,34 @@ function baseMaterialForMesh(mesh) {
   return base;
 }
 
-function configureWoodTexture(texture) {
-  texture.colorSpace = THREE.SRGBColorSpace;
+function configureExternalTexture(texture, colorSpace = THREE.NoColorSpace) {
+  texture.colorSpace = colorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = Math.max(1, renderer?.capabilities?.getMaxAnisotropy?.() || 1);
 }
 
 const groupWoodTextureLoader = new THREE.TextureLoader();
-const readyWoodTextures = new Map();
+const pbrWoodTextures = new Map();
+
+function loadPbrWoodTexture(presetId, mapName, url) {
+  const key = `${presetId}:${mapName}`;
+  if (pbrWoodTextures.has(key)) return pbrWoodTextures.get(key);
+  const texture = groupWoodTextureLoader.load(url);
+  texture.name = `Group PBR ${key}`;
+  configureExternalTexture(
+    texture,
+    mapName === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace,
+  );
+  pbrWoodTextures.set(key, texture);
+  return texture;
+}
+
 for (const [id, preset] of Object.entries(GROUP_WOOD_PRESETS)) {
-  if (preset.kind !== 'ready') continue;
-  const texture = groupWoodTextureLoader.load(preset.file);
-  texture.name = `Group wood ${id}`;
-  configureWoodTexture(texture);
-  readyWoodTextures.set(id, texture);
+  if (preset.kind !== 'pbr') continue;
+  for (const [mapName, url] of Object.entries(preset.maps)) {
+    loadPbrWoodTexture(id, mapName, url);
+  }
 }
 
 function woodNoiseHash(x, y, seed) {
@@ -3474,35 +3508,62 @@ function createProceduralWoodCanvas(paletteId, style) {
   return canvas;
 }
 
-function createGroupWoodTexture(presetId, preset, style) {
+function solidColorPreviewUrl(color) {
+  const value = /^#[0-9a-f]{6}$/i.test(color || '') ? color : GROUP_COLOR_DEFAULT;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="54" height="36"><rect width="54" height="36" fill="${value}"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function createGroupTextureSet(presetId, preset, style) {
   const scale = THREE.MathUtils.clamp(
     Number.isFinite(Number(style.scale)) ? Number(style.scale) : 1,
     0.25,
     4,
   );
+  if (preset.kind === 'pbr') {
+    const textures = [];
+    const cloneMap = (mapName) => {
+      const source = pbrWoodTextures.get(`${presetId}:${mapName}`);
+      if (!source) return null;
+      const texture = source.clone();
+      texture.name = `Group PBR ${presetId}:${mapName}`;
+      configureExternalTexture(
+        texture,
+        mapName === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace,
+      );
+      texture.repeat.set(scale, scale);
+      texture.needsUpdate = true;
+      textures.push(texture);
+      return texture;
+    };
+    const map = cloneMap('diffuse');
+    const normalMap = cloneMap('normal');
+    const roughnessMap = cloneMap('roughness');
+    if (!map) return null;
+    return {
+      map,
+      normalMap,
+      roughnessMap,
+      textures,
+      previewUrl: preset.maps.diffuse,
+    };
+  }
   if (preset.kind === 'procedural') {
     const canvas = createProceduralWoodCanvas(preset.palette, style);
     const texture = new THREE.CanvasTexture(canvas);
     texture.name = `Group wood ${presetId}`;
-    configureWoodTexture(texture);
+    configureExternalTexture(texture, THREE.SRGBColorSpace);
     texture.repeat.set(scale, scale);
     texture.needsUpdate = true;
     return {
-      texture,
+      map: texture,
+      normalMap: null,
+      roughnessMap: null,
+      textures: [texture],
       previewUrl: canvas.toDataURL('image/jpeg', 0.78),
     };
   }
-  const source = readyWoodTextures.get(presetId);
-  if (!source) return null;
-  const texture = source.clone();
-  texture.name = `Group wood ${presetId}`;
-  configureWoodTexture(texture);
-  texture.repeat.set(scale, scale);
-  texture.needsUpdate = true;
-  return {
-    texture,
-    previewUrl: preset.file,
-  };
+  return null;
 }
 
 function ensureGroupMeshUv(mesh) {
@@ -3517,7 +3578,6 @@ function ensureGroupMeshUv(mesh) {
   let uAxis = axes[0];
   let vAxis = axes[1];
   if (axes[2] === 'y') {
-    // Horizontal board: grain runs along its longest side.
     vAxis = axes[0];
     uAxis = axes[1];
   } else if (axes[0] === 'y') {
@@ -3546,12 +3606,74 @@ function ensureGroupMeshUv(mesh) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
-function buildGroupTextureMaterial(base, texture, presetId, roughness) {
+function applyGroupImperfectionShader(material, amount) {
+  const strength = THREE.MathUtils.clamp(Number(amount) || 0, 0, 1);
+  if (!(strength > 0.001)) return;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uImperfection = { value: strength };
+    shader.vertexShader = `varying vec3 vGroupImperfectionPos;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  vGroupImperfectionPos = position;',
+    );
+    let fragment = shader.fragmentShader;
+    fragment = `uniform float uImperfection;
+varying vec3 vGroupImperfectionPos;
+float giHash(vec3 p) {
+  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123);
+}
+float giNoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n000 = giHash(i);
+  float n100 = giHash(i + vec3(1.0, 0.0, 0.0));
+  float n010 = giHash(i + vec3(0.0, 1.0, 0.0));
+  float n110 = giHash(i + vec3(1.0, 1.0, 0.0));
+  float n001 = giHash(i + vec3(0.0, 0.0, 1.0));
+  float n101 = giHash(i + vec3(1.0, 0.0, 1.0));
+  float n011 = giHash(i + vec3(0.0, 1.0, 1.0));
+  float n111 = giHash(i + vec3(1.0, 1.0, 1.0));
+  float nx00 = mix(n000, n100, f.x);
+  float nx10 = mix(n010, n110, f.x);
+  float nx01 = mix(n001, n101, f.x);
+  float nx11 = mix(n011, n111, f.x);
+  return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);
+}
+${fragment}`;
+    fragment = fragment.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+  float giStrength = clamp(uImperfection, 0.0, 1.0);
+  float giBroad = giNoise(vGroupImperfectionPos * 6.0);
+  float giFine = giNoise(vGroupImperfectionPos * 27.0 + 3.7);
+  float giScratches = smoothstep(0.74, 0.94, giNoise(vec3(
+    vGroupImperfectionPos.x * 38.0,
+    vGroupImperfectionPos.y * 5.0,
+    vGroupImperfectionPos.z * 38.0
+  ) + 7.1));
+  float giStain = smoothstep(0.58, 0.9, giNoise(vGroupImperfectionPos * 2.7 + 5.3));
+  float giWear = clamp(giBroad * 0.55 + giFine * 0.25 + giScratches * 0.45, 0.0, 1.0);
+  vec3 giTone = mix(vec3(0.68, 0.6, 0.5), vec3(1.1, 1.05, 0.98), giBroad);
+  diffuseColor.rgb *= mix(vec3(1.0), giTone, giStrength * 0.55);
+  diffuseColor.rgb *= mix(1.0, 0.78, giStain * giStrength);
+  diffuseColor.rgb += vec3(0.14, 0.12, 0.1) * giScratches * giStrength;`,
+    );
+    fragment = fragment.replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+  roughnessFactor = clamp(roughnessFactor + (giWear - 0.45) * 0.5 * giStrength, 0.04, 1.0);`,
+    );
+    shader.fragmentShader = fragment;
+  };
+  material.customProgramCacheKey = () => 'group-imperfection-v1';
+  material.needsUpdate = true;
+}
+
+function buildGroupTextureMaterial(base, presetId, preset, maps, style, roughness) {
   const material = base.clone();
   material.name = `${base.name || 'Material'} · ${presetId}`;
-  material.map = texture;
-  if (material.color) material.color.set(0xffffff);
   for (const key of [
+    'map',
     'normalMap',
     'bumpMap',
     'roughnessMap',
@@ -3563,6 +3685,17 @@ function buildGroupTextureMaterial(base, texture, presetId, roughness) {
   ]) {
     if (key in material) material[key] = null;
   }
+  if (preset.kind === 'color') {
+    if (material.color) material.color.set(style.color || GROUP_COLOR_DEFAULT);
+  } else {
+    if (material.color) material.color.set(0xffffff);
+    material.map = maps?.map || null;
+    if (preset.kind === 'pbr') {
+      material.normalMap = maps?.normalMap || null;
+      if (material.normalScale) material.normalScale.set(1, 1);
+      material.roughnessMap = maps?.roughnessMap || null;
+    }
+  }
   if ('roughness' in material) material.roughness = roughness;
   if ('metalness' in material) material.metalness = 0;
   if ('envMapIntensity' in material) material.envMapIntensity = 0.86;
@@ -3572,9 +3705,14 @@ function buildGroupTextureMaterial(base, texture, presetId, roughness) {
     material.opacity = 1;
   }
   if ('alphaTest' in material) material.alphaTest = 0;
+  if (preset.kind !== 'pbr' && 'normalScale' in material && material.normalScale?.set) {
+    material.normalScale.set(1, 1);
+  }
   material.wireframe = state.wireframe;
   material.userData.groupShaderOwned = true;
   material.userData.groupShaderBase = base;
+  material.userData.groupShaderPreset = presetId;
+  applyGroupImperfectionShader(material, style.imperfection);
   material.needsUpdate = true;
   return material;
 }
@@ -3646,10 +3784,14 @@ function applyGroupShader(group, options = {}) {
   disposeGroupShaderResources(group);
 
   if (preset) {
-    const built = createGroupWoodTexture(presetId, preset, style);
-    if (built) {
-      group.shaderTextures = [built.texture];
-      group.shaderPreviewUrl = built.previewUrl;
+    const maps = preset.kind === 'color' ? null : createGroupTextureSet(presetId, preset, style);
+    if (preset.kind === 'color' || maps) {
+      if (preset.kind === 'color') {
+        group.shaderPreviewUrl = solidColorPreviewUrl(style.color);
+      } else {
+        group.shaderTextures = maps.textures;
+        group.shaderPreviewUrl = maps.previewUrl;
+      }
       const roughness = Number.isFinite(Number(style.roughness))
         ? THREE.MathUtils.clamp(Number(style.roughness), 0, 1)
         : (preset.roughness ?? 0.58);
@@ -3658,7 +3800,7 @@ function applyGroupShader(group, options = {}) {
       const derivedFor = (base) => {
         if (!base) return base;
         if (cache.has(base)) return cache.get(base);
-        const derived = buildGroupTextureMaterial(base, built.texture, presetId, roughness);
+        const derived = buildGroupTextureMaterial(base, presetId, preset, maps, style, roughness);
         cache.set(base, derived);
         owned.push(derived);
         state.materials?.add?.(derived);
@@ -3670,7 +3812,7 @@ function applyGroupShader(group, options = {}) {
           if (!child.isMesh || !child.material) return;
           const base = baseMaterialForMesh(child);
           if (!base) return;
-          ensureGroupMeshUv(child);
+          if (preset.kind !== 'color') ensureGroupMeshUv(child);
           child.material = Array.isArray(base) ? base.map(derivedFor) : derivedFor(base);
         });
       }
@@ -3698,6 +3840,10 @@ function setGroupShaderPreset(group, presetId) {
     roughness: nextId === 'original'
       ? null
       : (keepRoughness ? Number(previous.roughness) : (preset.roughness ?? 0.58)),
+    color: /^#[0-9a-f]{6}$/i.test(previous.color || '') ? previous.color : GROUP_COLOR_DEFAULT,
+    imperfection: Number.isFinite(Number(previous.imperfection))
+      ? THREE.MathUtils.clamp(Number(previous.imperfection), 0, 1)
+      : 0,
   };
   applyGroupShader(group);
 }
@@ -3705,7 +3851,8 @@ function setGroupShaderPreset(group, presetId) {
 function setGroupShaderScale(group, value) {
   if (!group) return;
   const current = group.shader || defaultGroupShaderState();
-  if (current.preset === 'original') return;
+  const preset = GROUP_WOOD_PRESETS[current.preset];
+  if (!preset || (preset.kind !== 'pbr' && preset.kind !== 'procedural')) return;
   const scale = Number(value);
   if (!Number.isFinite(scale)) return;
   group.shader = {
@@ -3718,7 +3865,8 @@ function setGroupShaderScale(group, value) {
 function setGroupShaderContrast(group, value) {
   if (!group) return;
   const current = group.shader || defaultGroupShaderState();
-  if (current.preset === 'original') return;
+  const preset = GROUP_WOOD_PRESETS[current.preset];
+  if (!preset || preset.kind !== 'procedural') return;
   const contrast = Number(value);
   if (!Number.isFinite(contrast)) return;
   group.shader = {
@@ -3741,10 +3889,33 @@ function setGroupShaderRoughness(group, value) {
   applyGroupShader(group);
 }
 
-function reseedGroupShader(group) {
+function setGroupShaderColor(group, color) {
+  if (!group) return;
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
+  const current = group.shader || defaultGroupShaderState();
+  if (current.preset === 'original') return;
+  group.shader = { ...current, color: color.toLowerCase() };
+  applyGroupShader(group);
+}
+
+function setGroupShaderImperfection(group, value) {
   if (!group) return;
   const current = group.shader || defaultGroupShaderState();
   if (current.preset === 'original') return;
+  const imperfection = Number(value);
+  if (!Number.isFinite(imperfection)) return;
+  group.shader = {
+    ...current,
+    imperfection: THREE.MathUtils.clamp(imperfection, 0, 1),
+  };
+  applyGroupShader(group);
+}
+
+function reseedGroupShader(group) {
+  if (!group) return;
+  const current = group.shader || defaultGroupShaderState();
+  const preset = GROUP_WOOD_PRESETS[current.preset];
+  if (!preset || preset.kind !== 'procedural') return;
   const seed = Number.isFinite(Number(current.seed)) ? Math.floor(Number(current.seed)) : 3;
   group.shader = {
     ...current,
@@ -3764,19 +3935,32 @@ function syncGroupShaderUi(group) {
   const style = group.shader || defaultGroupShaderState();
   const presetId = GROUP_WOOD_PRESETS[style.preset] ? style.preset : 'original';
   const preset = presetId === 'original' ? null : GROUP_WOOD_PRESETS[presetId];
-  const isProcedural = preset?.kind === 'procedural';
-  const isTexture = Boolean(preset);
+  const kind = preset?.kind || null;
+  const isProcedural = kind === 'procedural';
+  const isColor = kind === 'color';
+  const isTexture = kind === 'pbr' || kind === 'procedural';
+  const isOverride = Boolean(preset);
 
   if (group.shaderSelect) group.shaderSelect.value = presetId;
-  if (group.shaderPreviewWrap) group.shaderPreviewWrap.hidden = !isTexture;
-  if (group.shaderPreview && isTexture) {
-    const url = group.shaderPreviewUrl || preset.file || '';
+  if (group.shaderPreviewWrap) group.shaderPreviewWrap.hidden = !isOverride;
+  if (group.shaderPreview && isOverride) {
+    const url = group.shaderPreviewUrl || preset.maps?.diffuse || '';
     if (url && group.shaderPreview.getAttribute('src') !== url) {
       group.shaderPreview.src = url;
     }
   }
   if (group.shaderPreviewName) {
-    group.shaderPreviewName.textContent = preset ? t(preset.labelKey) : '';
+    if (!preset) group.shaderPreviewName.textContent = '';
+    else if (isColor) group.shaderPreviewName.textContent = `${t('groupShaderColor')} ${style.color || GROUP_COLOR_DEFAULT}`;
+    else group.shaderPreviewName.textContent = t(preset.labelKey);
+  }
+
+  if (group.shaderColorRow) group.shaderColorRow.hidden = !isColor;
+  if (group.shaderColor) {
+    group.shaderColor.value = /^#[0-9a-f]{6}$/i.test(style.color || '')
+      ? style.color
+      : GROUP_COLOR_DEFAULT;
+    group.shaderColor.disabled = !isColor;
   }
 
   const scale = THREE.MathUtils.clamp(
@@ -3806,18 +3990,31 @@ function syncGroupShaderUi(group) {
   const roughness = Number.isFinite(Number(style.roughness))
     ? Number(style.roughness)
     : (preset?.roughness ?? 0.58);
-  if (group.shaderRoughnessRow) group.shaderRoughnessRow.hidden = !isTexture;
+  if (group.shaderRoughnessRow) group.shaderRoughnessRow.hidden = !isOverride;
   if (group.shaderRoughness) {
     group.shaderRoughness.value = String(roughness);
-    group.shaderRoughness.disabled = !isTexture;
+    group.shaderRoughness.disabled = !isOverride;
   }
   if (group.shaderRoughnessValue) {
-    group.shaderRoughnessValue.textContent = isTexture ? roughness.toFixed(2) : '—';
+    group.shaderRoughnessValue.textContent = isOverride ? roughness.toFixed(2) : '—';
   }
+
+  const imperfection = isOverride
+    ? THREE.MathUtils.clamp(Number(style.imperfection) || 0, 0, 1)
+    : 0;
+  if (group.shaderImperfectionRow) group.shaderImperfectionRow.hidden = !isOverride;
+  if (group.shaderImperfection) {
+    group.shaderImperfection.value = String(imperfection);
+    group.shaderImperfection.disabled = !isOverride;
+  }
+  if (group.shaderImperfectionValue) {
+    group.shaderImperfectionValue.textContent = isOverride ? imperfection.toFixed(2) : '—';
+  }
+
   if (group.shaderReseed) group.shaderReseed.hidden = !isProcedural;
   if (group.shaderButton) {
     group.shaderButton.textContent = t('groupShader');
-    group.shaderButton.classList.toggle('is-active', isTexture);
+    group.shaderButton.classList.toggle('is-active', isOverride);
     group.shaderButton.title = `${t('groupShaderHint')}: ${group.label}`;
     group.shaderButton.setAttribute('aria-label', `${t('groupShaderHint')}: ${group.label}`);
   }
@@ -3889,10 +4086,22 @@ function createGroupShaderPanel(group) {
     }
     select.append(groupEl);
   };
-  addGroup('groupShaderReadyGroup', ['oak', 'pine', 'walnut', 'ash']);
+  addGroup('groupShaderReadyGroup', ['oak', 'pine', 'dark', 'weathered']);
   addGroup('groupShaderProceduralGroup', ['proc-oak', 'proc-pine', 'proc-walnut', 'proc-ash']);
+  const colorOption = document.createElement('option');
+  colorOption.value = 'color';
+  colorOption.dataset.shaderOption = 'groupShaderColorOption';
+  colorOption.textContent = t('groupShaderColorOption');
+  select.append(colorOption);
   select.addEventListener('change', () => setGroupShaderPreset(group, select.value));
   const textureRow = createGroupShaderRow('groupShaderTexture', select);
+
+  const color = document.createElement('input');
+  color.type = 'color';
+  color.className = 'group-shader-color';
+  color.value = GROUP_COLOR_DEFAULT;
+  color.addEventListener('input', () => setGroupShaderColor(group, color.value));
+  const colorRow = createGroupShaderRow('groupShaderColor', color);
 
   const scale = document.createElement('input');
   scale.type = 'range';
@@ -3942,6 +4151,28 @@ function createGroupShaderPanel(group) {
   roughness.addEventListener('change', () => setGroupShaderRoughness(group, roughness.value));
   const roughnessRow = createGroupShaderRow('groupShaderRoughness', roughness, roughnessValue);
 
+  const imperfection = document.createElement('input');
+  imperfection.type = 'range';
+  imperfection.className = 'group-shader-imperfection';
+  imperfection.min = '0';
+  imperfection.max = '1';
+  imperfection.step = '0.01';
+  imperfection.value = '0';
+  const imperfectionValue = document.createElement('output');
+  imperfectionValue.className = 'group-shader-value';
+  imperfectionValue.textContent = '—';
+  imperfection.addEventListener('input', () => {
+    imperfectionValue.textContent = Number(imperfection.value).toFixed(2);
+  });
+  imperfection.addEventListener('change', () => {
+    setGroupShaderImperfection(group, imperfection.value);
+  });
+  const imperfectionRow = createGroupShaderRow(
+    'groupShaderImperfection',
+    imperfection,
+    imperfectionValue,
+  );
+
   const actions = document.createElement('div');
   actions.className = 'group-shader-actions';
   const reseed = document.createElement('button');
@@ -3958,13 +4189,24 @@ function createGroupShaderPanel(group) {
   reset.addEventListener('click', () => resetGroupShader(group));
   actions.append(reseed, reset);
 
-  panel.append(previewWrap, textureRow, scaleRow, contrastRow, roughnessRow, actions);
+  panel.append(
+    previewWrap,
+    textureRow,
+    colorRow,
+    scaleRow,
+    contrastRow,
+    roughnessRow,
+    imperfectionRow,
+    actions,
+  );
 
   group.shaderPanel = panel;
   group.shaderSelect = select;
   group.shaderPreviewWrap = previewWrap;
   group.shaderPreview = preview;
   group.shaderPreviewName = previewName;
+  group.shaderColorRow = colorRow;
+  group.shaderColor = color;
   group.shaderScaleRow = scaleRow;
   group.shaderScale = scale;
   group.shaderScaleValue = scaleValue;
@@ -3974,6 +4216,9 @@ function createGroupShaderPanel(group) {
   group.shaderRoughnessRow = roughnessRow;
   group.shaderRoughness = roughness;
   group.shaderRoughnessValue = roughnessValue;
+  group.shaderImperfectionRow = imperfectionRow;
+  group.shaderImperfection = imperfection;
+  group.shaderImperfectionValue = imperfectionValue;
   group.shaderReseed = reseed;
   group.shader = defaultGroupShaderState();
   group.shaderOpen = false;
