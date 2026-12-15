@@ -573,6 +573,7 @@ function clearFacadeRows() {
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
   updateFacadeShowAllButton();
+  updateFacadeCollapseAllButton();
 }
 
 function buildFacadeRow(params) {
@@ -10262,6 +10263,7 @@ function registerFacadeEvents() {
     setFacadePanelOpen(!state.facadePanelOpen);
   });
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
+  dom.btnCollapseAllFacadeGroups.addEventListener('click', collapseAllFacadeGroups);
   dom.btnShowAllFacadeElements.addEventListener('click', showAllFacadeElements);
   dom.btnFacadePanelChip.addEventListener('click', () => setFacadePanelOpen(true));
 

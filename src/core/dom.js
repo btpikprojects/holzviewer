@@ -168,6 +168,7 @@ export const dom = {
   facadeElementsCount: $('#facadeElementsCount'),
   facadeElementsMeta: $('#facadeElementsMeta'),
   btnCloseFacadeElements: $('#btnCloseFacadeElements'),
+  btnCollapseAllFacadeGroups: $('#btnCollapseAllFacadeGroups'),
   btnShowAllFacadeElements: $('#btnShowAllFacadeElements'),
   facadeGroups: $('#facadeGroups'),
   facadeColorOverlay: $('#facadeColorOverlay'),

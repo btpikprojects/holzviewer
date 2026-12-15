@@ -545,7 +545,12 @@
     transform: translateX(-14px);
     transition: opacity .26s, transform .32s cubic-bezier(.2, .7, .2, 1), visibility .3s;
     pointer-events: none;
-    overflow: hidden;
+    overflow: visible;
+  }
+
+  .facade-elements-panel .panel-resize-handle.is-right {
+    right: -7px;
+    width: 6px;
   }
 
   .facade-elements-panel.open {
@@ -678,7 +683,8 @@
   .facade-elements-foot {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
+    gap: 8px;
     padding: 8px 14px;
     border-top: 1px solid var(--line);
     background: rgba(0, 0, 0, .08);

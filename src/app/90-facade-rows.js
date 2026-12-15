@@ -22,8 +22,8 @@ const facadeDefaultElement = {
 
 const FACADE_DEFAULT_GATE_MATERIALS = [
   { id: 'Elements', name: 'Elements', color: '#383e42' },
-  { id: 'Elements_White', name: 'Elements_White', color: '#e7e7e7' },
-  { id: 'Gates', name: 'Gates', color: '#e7e7e7' },
+  { id: 'Elements_White', name: 'Elements_White', color: '#c7d0da' },
+  { id: 'Gates', name: 'Gates', color: '#c7d0da' },
   { id: 'Keyhole', name: 'Keyhole', color: '#ffffff' },
 ];
 
@@ -2483,6 +2483,7 @@ function renderFacadeSheetPanel(openPanel = false) {
         typeCaret.setAttribute('aria-label', isCollapsed
           ? `${t('historyShow')} ${typeName}`
           : `${t('historyHide')} ${typeName}`);
+        updateFacadeCollapseAllButton();
       };
       typeHead.addEventListener('click', (event) => {
         if (event.target.closest('.eye-btn')) return;
@@ -2633,12 +2634,26 @@ function renderFacadeSheetPanel(openPanel = false) {
       else state.facadeExpandedRows.add(rowIndex);
       renderFacadeSheetPanel(false);
     };
-    head.addEventListener('click', toggle);
+    const selectAndFocus = () => {
+      const target = sheets.find((item) => isFacadeSheetVisible(item)) || null;
+      if (!target) return;
+      selectFacadeSheet(target);
+      focusObjects([row.group]);
+    };
+    caret.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggle();
+    });
+    caret.addEventListener('keydown', (event) => event.stopPropagation());
+    head.addEventListener('click', (event) => {
+      if (event.target.closest?.('.facade-group-caret')) return;
+      selectAndFocus();
+    });
     head.addEventListener('keydown', (event) => {
       if (event.target !== head) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        toggle();
+        selectAndFocus();
       }
     });
 
@@ -2856,6 +2871,7 @@ function renderFacadeSheetPanel(openPanel = false) {
 
   if (openPanel && state.facadeSheets.length) setFacadePanelOpen(true);
   else setFacadePanelOpen(state.facadePanelOpen);
+  updateFacadeCollapseAllButton();
 }
 
 function facadeDetailLengthLabel(length) {
@@ -2966,12 +2982,30 @@ function renderFacadeDetailGroups(host, entries) {
       else state.facadeExpandedRows.add(expandKey);
       renderFacadeSheetPanel(false);
     };
-    head.addEventListener('click', toggle);
+    const selectAndFocus = () => {
+      const visible = [];
+      for (const entry of groupEntries) {
+        const sheet = entry.sheets.find((item) => isFacadeSheetVisible(item));
+        if (sheet) visible.push({ entry, sheet });
+      }
+      if (!visible.length) return;
+      selectFacadeSheet(visible[0].sheet);
+      focusObjects(groupEntries.map((entry) => entry.row.group));
+    };
+    caret.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggle();
+    });
+    caret.addEventListener('keydown', (event) => event.stopPropagation());
+    head.addEventListener('click', (event) => {
+      if (event.target.closest?.('.facade-group-caret')) return;
+      selectAndFocus();
+    });
     head.addEventListener('keydown', (event) => {
       if (event.target !== head) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        toggle();
+        selectAndFocus();
       }
     });
 
@@ -3135,6 +3169,26 @@ function showAllFacadeElements() {
   invalidateFacadeRotationHandles();
   rerenderFacadePanel();
   updateFacadeShowAllButton();
+}
+
+function facadeHasExpandedGroups() {
+  const typeKeys = new Set((state.facadeRows || []).map((row) => facadeRowTypeKey(row)));
+  const anyTypeOpen = [...typeKeys].some((key) => !state.facadeCollapsedTypes.has(key));
+  return anyTypeOpen || state.facadeExpandedRows.size > 0;
+}
+
+function updateFacadeCollapseAllButton() {
+  if (!dom.btnCollapseAllFacadeGroups) return;
+  dom.btnCollapseAllFacadeGroups.disabled = !state.facadeRows?.length
+    || !facadeHasExpandedGroups();
+}
+
+function collapseAllFacadeGroups() {
+  if (!state.facadeRows?.length) return;
+  state.facadeCollapsedTypes = new Set(state.facadeRows.map((row) => facadeRowTypeKey(row)));
+  state.facadeExpandedRows = new Set();
+  renderFacadeSheetPanel(false);
+  updateFacadeCollapseAllButton();
 }
 
 function setFacadeSheetHidden(row, sheet, hidden) {

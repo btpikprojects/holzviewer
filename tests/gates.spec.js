@@ -95,6 +95,9 @@ test('Gates card loads the gate OBJ and texture and places it between two wood B
   expect(cardSwatches.swatches.map((item) => item.material)).toEqual([
     'Elements', 'Elements_White', 'Gates', 'Keyhole',
   ]);
+  expect(cardSwatches.swatches.map((item) => item.color)).toEqual([
+    '#383e42', '#c7d0da', '#c7d0da', '#ffffff',
+  ]);
 
   const points = await addGateTestBoards(page);
   await page.evaluate((point) => {
@@ -156,8 +159,8 @@ test('Gates card loads the gate OBJ and texture and places it between two wood B
   expect(result.box.max[1]).toBeCloseTo(3.0, 2);
   expect(result.gateColors).toEqual({
     Elements: '#383e42',
-    Elements_White: '#e7e7e7',
-    Gates: '#e7e7e7',
+    Elements_White: '#c7d0da',
+    Gates: '#c7d0da',
     Keyhole: '#ffffff',
   });
   expect(result.materialCount).toBe(4);
@@ -167,7 +170,7 @@ test('Gates card loads the gate OBJ and texture and places it between two wood B
     expect.stringContaining('Gates'),
     expect.stringContaining('Keyhole'),
   ]));
-  expect(result.materialColors).toEqual(['383e42', 'e7e7e7', 'ffffff', 'e7e7e7']);
+  expect(result.materialColors).toEqual(['383e42', 'c7d0da', 'ffffff', 'c7d0da']);
   expect(result.keyholeMap).toBe(true);
   expect(result.keyholeSrc).toContain('library/elements/gates/gates_texture.jpg');
   expect(result.keyholeLoaded).toBe(true);

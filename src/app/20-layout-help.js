@@ -257,6 +257,8 @@ function applyLanguage() {
   dom.btnFacadeSaveLabel.textContent = t('facadeSaveButton');
   dom.btnShowAllFacadeElements.textContent = t('showAll');
   dom.btnShowAllFacadeElements.setAttribute('aria-label', t('showAll'));
+  dom.btnCollapseAllFacadeGroups.textContent = t('collapseAll');
+  dom.btnCollapseAllFacadeGroups.setAttribute('aria-label', t('collapseAll'));
   dom.btnFacadeSave.title = t('facadeSaveButton');
   dom.btnFacadeSave.setAttribute('aria-label', t('facadeSaveButton'));
   syncFacadeRoughnessControl();
@@ -315,8 +317,6 @@ function applyLanguage() {
   dom.elementsSearch.placeholder = t('search');
   dom.elementsEmpty.textContent = t('none');
   dom.btnShowAllElements.textContent = t('showAll');
-  dom.btnShowAllFacadeElements.textContent = t('showAll');
-  dom.btnShowAllFacadeElements.setAttribute('aria-label', t('showAll'));
   dom.btnCloseElements.setAttribute('aria-label', t('close'));
   dom.elementsGroupNote.textContent = state.modelType === 'dae' ? t('byDae') : t('byMaterial');
   dom.dimensionsLabel.textContent = t('dims');
