@@ -184,6 +184,10 @@ function normalizeRow(value, index) {
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }
+    if (value.cornerBendAngle != null) {
+      const bend = normalizeFinite(value.cornerBendAngle, `row ${index} cornerBendAngle`);
+      if (Math.abs(bend) > 1e-6) row.cornerBendAngle = bend;
+    }
     const blendeCutPlanes = normalizeCutPlanes(value, `row ${index}`);
     if (blendeCutPlanes.length) row.cutPlanes = blendeCutPlanes;
     return row;

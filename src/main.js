@@ -10412,6 +10412,41 @@ function createFacadeMaterial(options = {}) {
   });
 }
 
+function bendFacadeCornerGeometry(geometry, angle) {
+  if (!geometry || !Number.isFinite(angle) || Math.abs(angle) < 1e-6) return;
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds || bounds.isEmpty()) return;
+  const width = bounds.max.x - bounds.min.x;
+  const depth = bounds.max.z - bounds.min.z;
+  if (!(width > 0) || !(depth > 0)) return;
+
+  // Profil Außenecke is a 90° sheet with a 2.5 mm wall thickness. Bend the
+  // second wing around the inner corner so both plates follow the wall planes.
+  const thickness = Math.min(0.0025, width * 0.25, depth * 0.25);
+  const pivotX = bounds.min.x + thickness;
+  const pivotZ = bounds.max.z - thickness;
+  const wingLimit = pivotZ - depth * 0.1;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const position = geometry.attributes?.position;
+  if (!position) return;
+
+  for (let index = 0; index < position.count; index += 1) {
+    const z = position.getZ(index);
+    if (z >= wingLimit) continue;
+    const x = position.getX(index);
+    const dx = x - pivotX;
+    const dz = z - pivotZ;
+    position.setX(index, pivotX + dx * cos + dz * sin);
+    position.setZ(index, pivotZ - dx * sin + dz * cos);
+  }
+  position.needsUpdate = true;
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.computeVertexNormals();
+}
+
 // Facade profiles are painted sheet metal. Keep a glossy powder-coat look with
 // strong environment reflections; elements may override roughness in the
 // manifest through their `roughness` field. The metal constants and the saved
@@ -10733,11 +10768,12 @@ function clearFacadeSelection() {
   renderFacadeSheetPanel(false);
 }
 
-function pickFacadeSheetAt(clientX, clientY, accept = null) {
+function pickFacadeSheetAt(clientX, clientY, accept = null, options = {}) {
   if (!state.facadeRows.length) return null;
 
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
+  const ignoreModelOcclusion = options?.ignoreModelOcclusion === true;
 
   const pickAt = (x, y) => {
     const pointer = new THREE.Vector2(x, y);
@@ -10748,7 +10784,7 @@ function pickFacadeSheetAt(clientX, clientY, accept = null) {
     // A model element closer to the camera (a wooden board in front of the
     // metal sheet) owns the click. Without this check the sheet behind it is
     // picked even though the user is looking straight at the wood.
-    const modelTargets = elementPickTargets();
+    const modelTargets = ignoreModelOcclusion ? [] : elementPickTargets();
     const occluder = modelTargets.length
       ? (facadeRaycaster.intersectObjects(modelTargets, true)[0]?.distance ?? Infinity)
       : Infinity;
@@ -11535,6 +11571,10 @@ function buildFacadeCap(params) {
 
     const geometry = base.clone();
     geometry.scale(xScale, yScale, 1);
+    if (Number.isFinite(Number(params.cornerBendAngle))
+      && Math.abs(Number(params.cornerBendAngle)) > 1e-6) {
+      bendFacadeCornerGeometry(geometry, Number(params.cornerBendAngle));
+    }
     if (params.swapLegs === true) {
       // Swap the 10 mm and 30 mm legs in place: the short edge becomes 30 mm
       // and the long edge becomes 10 mm. The web, the overhang and the whole
@@ -15851,7 +15891,12 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       }
       return Boolean(captured.get(candidate));
     };
-    const sheet = pickFacadeSheetAt(clientX, clientY, acceptCornerSheet);
+    const sheet = pickFacadeSheetAt(
+      clientX,
+      clientY,
+      acceptCornerSheet,
+      { ignoreModelOcclusion: true },
+    );
     if (!sheet) {
       toast(t('facadeCornerPickSheet'), 'info', 2600);
       return;
@@ -18119,8 +18164,9 @@ function captureFacadeCornerWall(sheet) {
   const elementId = String(params.elementId || '');
   const isBlendeSide = elementId === 'bsh4' || elementId === 'bsh3';
   if (params.kind === 'roof' || params.kind === 'base') return null;
-  if (params.kind === 'blende' && !isBlendeSide) return null;
   if (params.detail === true || elementId.startsWith('detail')) return null;
+  if (elementId !== 'wandtrapezblech' && !isBlendeSide) return null;
+  if (params.kind === 'blende' && !isBlendeSide) return null;
   if (elementId === 'profil-aussenecke') return null;
 
   const axisY = new THREE.Vector3().fromArray(params.axisY || []);
@@ -18142,17 +18188,45 @@ function captureFacadeCornerWall(sheet) {
   if (box.isEmpty()) return null;
   let front = -Infinity;
   const corner = new THREE.Vector3();
-  for (let xi = 0; xi < 2; xi += 1) {
-    for (let zi = 0; zi < 2; zi += 1) {
-      corner.set(
-        xi ? box.max.x : box.min.x,
-        0,
-        zi ? box.max.z : box.min.z,
-      );
-      front = Math.max(front, corner.dot(normal));
+  const worldMin = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const worldMax = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  let sampledGeometry = false;
+  row.group.updateWorldMatrix(true, true);
+  row.group.traverse((child) => {
+    if (!child.isMesh || !child.visible || child.userData?.facadeProxy) return;
+    const geometry = child.geometry;
+    if (!geometry?.attributes?.position) return;
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox;
+    if (!bounds || bounds.isEmpty()) return;
+    for (const x of [bounds.min.x, bounds.max.x]) {
+      for (const y of [bounds.min.y, bounds.max.y]) {
+        for (const z of [bounds.min.z, bounds.max.z]) {
+          corner.set(x, y, z).applyMatrix4(child.matrixWorld);
+          front = Math.max(front, corner.dot(normal));
+          worldMin.min(corner);
+          worldMax.max(corner);
+          sampledGeometry = true;
+        }
+      }
+    }
+  });
+  if (!sampledGeometry) {
+    for (let xi = 0; xi < 2; xi += 1) {
+      for (let zi = 0; zi < 2; zi += 1) {
+        corner.set(
+          xi ? box.max.x : box.min.x,
+          0,
+          zi ? box.max.z : box.min.z,
+        );
+        front = Math.max(front, corner.dot(normal));
+      }
     }
   }
   if (!Number.isFinite(front)) return null;
+  const center = sampledGeometry
+    ? worldMin.clone().add(worldMax).multiplyScalar(0.5)
+    : box.getCenter(new THREE.Vector3());
 
   return {
     row,
@@ -18163,7 +18237,7 @@ function captureFacadeCornerWall(sheet) {
     length,
     box,
     front,
-    center: box.getCenter(new THREE.Vector3()),
+    center,
   };
 }
 
@@ -18197,16 +18271,12 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
   if (!startWall || !endWall || startWall.row === endWall.row) return null;
   const nA = startWall.normal;
   const nB = endWall.normal;
-  if (Math.abs(nA.dot(nB)) > 0.35) {
+  const det = nA.x * nB.z - nA.z * nB.x;
+  if (Math.abs(det) < 0.05) {
     if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
     return null;
   }
 
-  const det = nA.x * nB.z - nA.z * nB.x;
-  if (Math.abs(det) < 0.3) {
-    if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
-    return null;
-  }
   const x = (startWall.front * nB.z - endWall.front * nA.z) / det;
   const z = (nA.x * endWall.front - nB.x * startWall.front) / det;
   const corner = new THREE.Vector3(x, 0, z);
@@ -18222,35 +18292,36 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
     return null;
   }
 
-  const awayA = startWall.tangent.clone();
+  const awayA = startWall.tangent.clone().normalize();
   if ((startWall.center.x - corner.x) * awayA.x
     + (startWall.center.z - corner.z) * awayA.z < 0) {
     awayA.negate();
   }
-  const awayB = endWall.tangent.clone();
+  const awayB = endWall.tangent.clone().normalize();
   if ((endWall.center.x - corner.x) * awayB.x
     + (endWall.center.z - corner.z) * awayB.z < 0) {
     awayB.negate();
   }
 
   const up = new THREE.Vector3(0, 1, 0);
-  const candidates = [
-    { axisX: awayB.clone(), axisZ: awayA.clone().negate() },
-    { axisX: awayA.clone(), axisZ: awayB.clone().negate() },
-  ];
-  let basis = null;
-  for (const candidate of candidates) {
-    candidate.axisX.normalize();
-    candidate.axisZ.normalize();
-    if (candidate.axisX.clone().cross(up).dot(candidate.axisZ) > 0.5) {
-      basis = candidate;
-      break;
-    }
-  }
-  if (!basis) {
+  const crossAB = awayA.z * awayB.x - awayA.x * awayB.z;
+  if (Math.abs(crossAB) < 0.05) {
     if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
     return null;
   }
+  const wingX = crossAB > 0 ? awayA : awayB;
+  const wingZ = crossAB > 0 ? awayB : awayA;
+  const axisX = wingX.clone().normalize();
+  const axisZ = axisX.clone().cross(up).normalize();
+  if (!Number.isFinite(axisX.x) || !Number.isFinite(axisZ.x)) {
+    if (!silent) toast(t('facadeCornerNotSquare'), 'info', 2800);
+    return null;
+  }
+  const wingAngle = Math.atan2(
+    wingX.z * wingZ.x - wingX.x * wingZ.z,
+    wingX.dot(wingZ),
+  );
+  const cornerBendAngle = wingAngle - Math.PI / 2;
 
   const topA = facadeCornerWallTopAt(startWall, tA);
   const topB = facadeCornerWallTopAt(endWall, tB);
@@ -18272,17 +18343,17 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
   outward.normalize();
   const cornerWorld = corner.clone().addScaledVector(outward, 0.0015);
   const origin = cornerWorld
-    .addScaledVector(basis.axisX, -0.0025)
-    .addScaledVector(basis.axisZ, -0.13);
+    .addScaledVector(axisX, -0.0025)
+    .addScaledVector(axisZ, -0.13);
   origin.y = bottomY;
 
   const params = {
     kind: 'blende',
     elementId: id,
     origin: origin.toArray(),
-    axisX: basis.axisX.toArray(),
+    axisX: axisX.toArray(),
     axisY: up.toArray(),
-    axisZ: basis.axisZ.toArray(),
+    axisZ: axisZ.toArray(),
     width: panelWidth,
     height: panelHeight,
     rowHeight: height,
@@ -18296,6 +18367,7 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
     cap: true,
     stretch: true,
   };
+  if (Math.abs(cornerBendAngle) > 1e-6) params.cornerBendAngle = cornerBendAngle;
 
   if (!commit) return params;
 
