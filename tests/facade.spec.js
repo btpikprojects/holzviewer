@@ -3174,6 +3174,85 @@ test('facade elements apply their configured metal roughness', async ({ page }) 
   expect(result.envMapIntensity).toBeCloseTo(2.2, 5);
 });
 
+test('facade materials bias depth so far sheets do not z-fight with wood', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const materialInfo = (material) => (material ? {
+      polygonOffset: material.polygonOffset,
+      factor: material.polygonOffsetFactor,
+      units: material.polygonOffsetUnits,
+    } : null);
+
+    const group = d.buildFacadeRow({
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 2,
+      length: 2.2,
+      bottomY: 1,
+      offset: 0.07,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+    });
+    const sheetMaterials = [];
+    group.children.forEach((child) => {
+      if (child.userData?.facadeSheet && !child.userData.facadeProxy) {
+        sheetMaterials.push(materialInfo(child.material));
+      }
+    });
+
+    let woodMaterial = null;
+    d.modelHolder.traverse((child) => {
+      if (!woodMaterial && child.isMesh && child.material && !Array.isArray(child.material)) {
+        woodMaterial = child.material;
+      }
+    });
+
+    return {
+      base: materialInfo(d.state.facadeGeometries?.['wandtrapezblech']?.material),
+      row: materialInfo(group.userData.rowMaterial),
+      sheetMaterials,
+      wood: materialInfo(woodMaterial),
+    };
+  });
+
+  expect(result.base?.polygonOffset).toBe(true);
+  expect(result.base?.factor).toBeLessThan(0);
+  expect(result.base?.units).toBeLessThanOrEqual(-2);
+  expect(result.row?.polygonOffset).toBe(true);
+  expect(result.row?.factor).toBeLessThan(0);
+  expect(result.row?.units).toBeLessThanOrEqual(-2);
+  expect(result.sheetMaterials.length).toBeGreaterThan(0);
+  for (const material of result.sheetMaterials) {
+    expect(material?.polygonOffset).toBe(true);
+    expect(material?.factor).toBeLessThan(0);
+    expect(material?.units).toBeLessThanOrEqual(-2);
+  }
+  expect(result.wood?.polygonOffset).toBe(false);
+});
+
 test('facade metal loads the HDR environment and honors the roughness slider', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
