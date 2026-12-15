@@ -14,6 +14,8 @@ const WALK_JUMP_SPEED = 7;
 const WALK_FLOOR_EPSILON = 0.08;
 const WALK_STEP_UP = 0.32;
 const WALK_CHARACTER_URL = 'assets/characters/business-man.glb';
+const WALK_ANIMATIONS_URL = 'assets/characters/mixamo-animations.json';
+const WALK_ANIMATION_TIME_SCALES = { idle: 1, walk: 1.45, run: 1.15 };
 const WALK_CHARACTER_HEIGHT = 1.8;
 // The rigged GLB faces +Z; the walk forward vector at yaw 0 is -Z.
 const WALK_CHARACTER_FACING_OFFSET = Math.PI;
@@ -767,6 +769,16 @@ function createWalkIdleClip(walkClip) {
   return tracks.length ? new THREE.AnimationClip('Idle', clipDuration, tracks) : null;
 }
 
+function createWalkClipFromData(name, data) {
+  if (!data?.tracks?.length) return null;
+  const tracks = data.tracks.map((track) => (
+    track.type === 'quaternion'
+      ? new THREE.QuaternionKeyframeTrack(track.name, track.times, track.values)
+      : new THREE.VectorKeyframeTrack(track.name, track.times, track.values)
+  ));
+  return new THREE.AnimationClip(name, data.duration, tracks);
+}
+
 function setWalkAnimation(name) {
   const nextName = name === 'walk' || name === 'run' ? name : 'idle';
   state.walkAnimation = nextName;
@@ -774,7 +786,8 @@ function setWalkAnimation(name) {
   const next = walkCharacterActions[nextName] || walkCharacterActions.idle;
   if (!next || next === walkCharacterActiveAction) return;
   const previous = walkCharacterActiveAction;
-  next.reset().setEffectiveTimeScale(nextName === 'run' ? 1.2 : 1).setEffectiveWeight(1);
+  const timeScale = WALK_ANIMATION_TIME_SCALES[nextName] || 1;
+  next.reset().setEffectiveTimeScale(timeScale).setEffectiveWeight(1);
   if (previous) {
     next.fadeIn(0.16).play();
     previous.fadeOut(0.16);
@@ -787,7 +800,13 @@ function setWalkAnimation(name) {
 function ensureWalkCharacter() {
   if (walkCharacterLoadPromise) return walkCharacterLoadPromise;
   const loader = new GLTFLoader();
-  walkCharacterLoadPromise = loader.loadAsync(WALK_CHARACTER_URL).then((gltf) => {
+  const animationDataPromise = fetch(WALK_ANIMATIONS_URL)
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null);
+  walkCharacterLoadPromise = Promise.all([
+    loader.loadAsync(WALK_CHARACTER_URL),
+    animationDataPromise,
+  ]).then(([gltf, animationData]) => {
     const model = gltf.scene || gltf.scenes?.[0];
     if (!model) throw new Error('Walk character has no scene');
     model.updateMatrixWorld(true);
@@ -809,9 +828,13 @@ function ensureWalkCharacter() {
 
     const mixer = new THREE.AnimationMixer(model);
     const clips = gltf.animations || [];
-    const walkClip = findWalkAnimationClip(clips, ['Walk']);
-    const runClip = findWalkAnimationClip(clips, ['Run']);
-    const idleClip = findWalkAnimationClip(clips, ['Idle_Neutral', 'Idle'])
+    const dataClips = animationData?.clips || {};
+    const walkClip = createWalkClipFromData('Walk', dataClips.Walk)
+      || findWalkAnimationClip(clips, ['Walk']);
+    const runClip = createWalkClipFromData('Run', dataClips.Run)
+      || findWalkAnimationClip(clips, ['Run']);
+    const idleClip = createWalkClipFromData('Idle', dataClips.Idle)
+      || findWalkAnimationClip(clips, ['Idle_Neutral', 'Idle'])
       || createWalkIdleClip(walkClip);
     const createAction = (clip) => (clip ? mixer.clipAction(clip) : null);
     walkCharacterActions.idle = createAction(idleClip);
@@ -826,6 +849,12 @@ function ensureWalkCharacter() {
     state.walkCharacterClipNames = [idleClip, walkClip, runClip]
       .filter(Boolean)
       .map((clip) => clip.name);
+    state.walkCharacterClipDurations = {
+      Idle: idleClip?.duration ?? 0,
+      Walk: walkClip?.duration ?? 0,
+      Run: runClip?.duration ?? 0,
+    };
+    state.walkCharacterAnimationSource = dataClips.Idle ? 'mixamo' : 'native';
     state.walkCharacterLoaded = true;
     state.walkCharacterError = false;
     setWalkAnimation(state.walkMode ? state.walkAnimation : 'idle');

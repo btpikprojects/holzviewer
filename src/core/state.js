@@ -60,6 +60,8 @@ export const state = {
   walkCharacterLoaded: false,
   walkCharacterError: false,
   walkCharacterClipNames: [],
+  walkCharacterClipDurations: {},
+  walkCharacterAnimationSource: '',
   walkAnimation: 'idle',
   walkCollisionInfo: null,
   walkColliderCount: 0,

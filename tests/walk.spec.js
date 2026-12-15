@@ -332,6 +332,8 @@ test('walk mode renders an animated suited third-person character and V toggles 
       ),
       animation: d.state.walkAnimation,
       clipNames: (d.state.walkCharacterClipNames || []).map((name) => name.toLowerCase()),
+      clipDurations: d.state.walkCharacterClipDurations || {},
+      animationSource: d.state.walkCharacterAnimationSource || '',
       buttonText: globalThis.document.querySelector('#btnWalkView').textContent,
       crosshairOpacity: Number(globalThis.getComputedStyle(globalThis.document.querySelector('#walkCrosshair')).opacity),
     };
@@ -341,7 +343,11 @@ test('walk mode renders an animated suited third-person character and V toggles 
   expect(thirdPerson.avatarVisible).toBe(true);
   expect(thirdPerson.meshes).toBeGreaterThan(0);
   expect(thirdPerson.skinned).toBeGreaterThan(0);
-  expect(thirdPerson.clipNames).toEqual(expect.arrayContaining(['idle', 'walk', 'run']));
+  expect(thirdPerson.clipNames).toEqual(['idle', 'walk', 'run']);
+  expect(thirdPerson.animationSource).toBe('mixamo');
+  expect(thirdPerson.clipDurations.Idle).toBeGreaterThan(5);
+  expect(thirdPerson.clipDurations.Walk).toBeGreaterThan(0.9);
+  expect(thirdPerson.clipDurations.Run).toBeLessThan(0.8);
   expect(thirdPerson.height).toBeGreaterThan(1.65);
   expect(thirdPerson.height).toBeLessThan(1.95);
   expect(Math.abs(thirdPerson.feetOffset)).toBeLessThan(0.08);
