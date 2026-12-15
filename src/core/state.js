@@ -137,6 +137,7 @@ export const state = {
   ssaoEnabled: false,
   facadeColorTarget: null,
   facadeColorElement: null,
+  facadeColorGroup: null,
   facadeColorOpen: false,
   facadeRows: [],
   facadeSheets: [],

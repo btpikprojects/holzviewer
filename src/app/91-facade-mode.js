@@ -244,6 +244,9 @@ function facadeRowColor(rowIndex) {
 }
 
 function activeFacadeColor() {
+  if (state.facadeColorGroup) {
+    return state.facadeColorGroup.shader?.color || GROUP_COLOR_DEFAULT;
+  }
   if (Number.isInteger(state.facadeColorTarget)) {
     return facadeRowColor(state.facadeColorTarget);
   }
@@ -286,12 +289,15 @@ function renderFacadeColorOptions() {
   markFacadeColorOptions();
 }
 
-function setFacadeColorOpen(open, rowIndex = null, elementId = null) {
+function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = null) {
   state.facadeColorOpen = Boolean(open);
-  state.facadeColorTarget = state.facadeColorOpen && Number.isInteger(rowIndex)
+  state.facadeColorGroup = state.facadeColorOpen && group ? group : null;
+  const hasGroup = Boolean(state.facadeColorGroup);
+  state.facadeColorTarget = state.facadeColorOpen && !hasGroup && Number.isInteger(rowIndex)
     ? rowIndex
     : null;
   state.facadeColorElement = state.facadeColorOpen
+    && !hasGroup
     && state.facadeColorTarget === null
     && typeof elementId === 'string'
     ? elementId
@@ -302,12 +308,18 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null) {
     const element = state.facadeColorElement
       ? (state.facadeElements || []).find((item) => item.id === state.facadeColorElement)
       : null;
-    dom.facadeColorSubtitle.textContent = element
-      ? element.name
-      : t('facadeColorSubtitle');
+    dom.facadeColorEyebrow.textContent = hasGroup ? 'DAE Studio · RAL' : 'DAE Studio · Metal';
+    dom.facadeColorTitle.textContent = hasGroup
+      ? t('groupShaderColorTitle')
+      : t('facadeColorTitle');
+    dom.facadeColorSubtitle.textContent = hasGroup
+      ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
+      : (element ? element.name : t('facadeColorSubtitle'));
     renderFacadeColorOptions();
     dom.facadeCustomColor.value = activeFacadeColor();
   } else {
+    dom.facadeColorEyebrow.textContent = 'DAE Studio · Metal';
+    dom.facadeColorTitle.textContent = t('facadeColorTitle');
     dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
   }
 }
@@ -318,7 +330,11 @@ function applyFacadeColor(color) {
   const value = color.toLowerCase();
   const rowIndex = state.facadeColorTarget;
   const elementId = state.facadeColorElement;
-  if (elementId && !Number.isInteger(rowIndex)) {
+  const group = state.facadeColorGroup;
+  if (group) {
+    if (group.shader?.preset !== 'color') setGroupShaderPreset(group, 'color');
+    setGroupShaderColor(group, value);
+  } else if (elementId && !Number.isInteger(rowIndex)) {
     state.facadeElementColors = {
       ...(state.facadeElementColors || {}),
       [elementId]: value,

@@ -2883,8 +2883,12 @@ function applyLanguage() {
   dom.facadeSaveNameLabel.textContent = t('facadeSaveNameLabel');
   dom.btnFacadeSaveCancel.textContent = t('facadeOffsetCancel');
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');
-  dom.facadeColorTitle.textContent = t('facadeColorTitle');
-  dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
+  dom.facadeColorTitle.textContent = state.facadeColorGroup
+    ? t('groupShaderColorTitle')
+    : t('facadeColorTitle');
+  dom.facadeColorSubtitle.textContent = state.facadeColorGroup
+    ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
+    : t('facadeColorSubtitle');
   dom.btnFacadeColorClose.setAttribute('aria-label', t('facadeColorClose'));
   dom.facadeCustomLabel.textContent = t('facadeColorCustom');
   dom.btnFacadeCustomApply.textContent = t('facadeCustomApply');
@@ -3955,12 +3959,16 @@ function syncGroupShaderUi(group) {
     else group.shaderPreviewName.textContent = t(preset.labelKey);
   }
 
+  const colorValue = /^#[0-9a-f]{6}$/i.test(style.color || '')
+    ? style.color
+    : GROUP_COLOR_DEFAULT;
   if (group.shaderColorRow) group.shaderColorRow.hidden = !isColor;
-  if (group.shaderColor) {
-    group.shaderColor.value = /^#[0-9a-f]{6}$/i.test(style.color || '')
-      ? style.color
-      : GROUP_COLOR_DEFAULT;
-    group.shaderColor.disabled = !isColor;
+  if (group.shaderColorButton) group.shaderColorButton.disabled = !isColor;
+  if (group.shaderColorDot) group.shaderColorDot.style.background = colorValue;
+  if (group.shaderColorName) {
+    group.shaderColorName.textContent = typeof facadeColorLabel === 'function'
+      ? facadeColorLabel(colorValue)
+      : colorValue;
   }
 
   const scale = THREE.MathUtils.clamp(
@@ -4096,12 +4104,19 @@ function createGroupShaderPanel(group) {
   select.addEventListener('change', () => setGroupShaderPreset(group, select.value));
   const textureRow = createGroupShaderRow('groupShaderTexture', select);
 
-  const color = document.createElement('input');
-  color.type = 'color';
-  color.className = 'group-shader-color';
-  color.value = GROUP_COLOR_DEFAULT;
-  color.addEventListener('input', () => setGroupShaderColor(group, color.value));
-  const colorRow = createGroupShaderRow('groupShaderColor', color);
+  const colorButton = document.createElement('button');
+  colorButton.type = 'button';
+  colorButton.className = 'group-shader-color-btn';
+  const colorDot = document.createElement('span');
+  colorDot.className = 'group-shader-color-dot';
+  const colorName = document.createElement('span');
+  colorName.className = 'group-shader-color-name';
+  colorButton.append(colorDot, colorName);
+  colorButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setFacadeColorOpen(true, null, null, group);
+  });
+  const colorRow = createGroupShaderRow('groupShaderColor', colorButton);
 
   const scale = document.createElement('input');
   scale.type = 'range';
@@ -4206,7 +4221,9 @@ function createGroupShaderPanel(group) {
   group.shaderPreview = preview;
   group.shaderPreviewName = previewName;
   group.shaderColorRow = colorRow;
-  group.shaderColor = color;
+  group.shaderColorButton = colorButton;
+  group.shaderColorDot = colorDot;
+  group.shaderColorName = colorName;
   group.shaderScaleRow = scaleRow;
   group.shaderScale = scale;
   group.shaderScaleValue = scaleValue;
@@ -11742,6 +11759,9 @@ function facadeRowColor(rowIndex) {
 }
 
 function activeFacadeColor() {
+  if (state.facadeColorGroup) {
+    return state.facadeColorGroup.shader?.color || GROUP_COLOR_DEFAULT;
+  }
   if (Number.isInteger(state.facadeColorTarget)) {
     return facadeRowColor(state.facadeColorTarget);
   }
@@ -11784,12 +11804,15 @@ function renderFacadeColorOptions() {
   markFacadeColorOptions();
 }
 
-function setFacadeColorOpen(open, rowIndex = null, elementId = null) {
+function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = null) {
   state.facadeColorOpen = Boolean(open);
-  state.facadeColorTarget = state.facadeColorOpen && Number.isInteger(rowIndex)
+  state.facadeColorGroup = state.facadeColorOpen && group ? group : null;
+  const hasGroup = Boolean(state.facadeColorGroup);
+  state.facadeColorTarget = state.facadeColorOpen && !hasGroup && Number.isInteger(rowIndex)
     ? rowIndex
     : null;
   state.facadeColorElement = state.facadeColorOpen
+    && !hasGroup
     && state.facadeColorTarget === null
     && typeof elementId === 'string'
     ? elementId
@@ -11800,12 +11823,18 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null) {
     const element = state.facadeColorElement
       ? (state.facadeElements || []).find((item) => item.id === state.facadeColorElement)
       : null;
-    dom.facadeColorSubtitle.textContent = element
-      ? element.name
-      : t('facadeColorSubtitle');
+    dom.facadeColorEyebrow.textContent = hasGroup ? 'DAE Studio · RAL' : 'DAE Studio · Metal';
+    dom.facadeColorTitle.textContent = hasGroup
+      ? t('groupShaderColorTitle')
+      : t('facadeColorTitle');
+    dom.facadeColorSubtitle.textContent = hasGroup
+      ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
+      : (element ? element.name : t('facadeColorSubtitle'));
     renderFacadeColorOptions();
     dom.facadeCustomColor.value = activeFacadeColor();
   } else {
+    dom.facadeColorEyebrow.textContent = 'DAE Studio · Metal';
+    dom.facadeColorTitle.textContent = t('facadeColorTitle');
     dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
   }
 }
@@ -11816,7 +11845,11 @@ function applyFacadeColor(color) {
   const value = color.toLowerCase();
   const rowIndex = state.facadeColorTarget;
   const elementId = state.facadeColorElement;
-  if (elementId && !Number.isInteger(rowIndex)) {
+  const group = state.facadeColorGroup;
+  if (group) {
+    if (group.shader?.preset !== 'color') setGroupShaderPreset(group, 'color');
+    setGroupShaderColor(group, value);
+  } else if (elementId && !Number.isInteger(rowIndex)) {
     state.facadeElementColors = {
       ...(state.facadeElementColors || {}),
       [elementId]: value,

@@ -261,8 +261,12 @@ function applyLanguage() {
   dom.facadeSaveNameLabel.textContent = t('facadeSaveNameLabel');
   dom.btnFacadeSaveCancel.textContent = t('facadeOffsetCancel');
   dom.facadeChipLabel.textContent = t('facadeElementsTitle');
-  dom.facadeColorTitle.textContent = t('facadeColorTitle');
-  dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
+  dom.facadeColorTitle.textContent = state.facadeColorGroup
+    ? t('groupShaderColorTitle')
+    : t('facadeColorTitle');
+  dom.facadeColorSubtitle.textContent = state.facadeColorGroup
+    ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
+    : t('facadeColorSubtitle');
   dom.btnFacadeColorClose.setAttribute('aria-label', t('facadeColorClose'));
   dom.facadeCustomLabel.textContent = t('facadeColorCustom');
   dom.btnFacadeCustomApply.textContent = t('facadeCustomApply');

@@ -42,7 +42,7 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
   const panel = group.locator('.group-shader-panel');
   await expect(panel).toBeVisible();
   await expect(panel.locator('.group-shader-preview-wrap')).toBeHidden();
-  await expect(panel.locator('.group-shader-color')).toBeHidden();
+  await expect(panel.locator('.group-shader-color-btn')).toBeHidden();
   await expect(panel.locator('.group-shader-scale')).toBeHidden();
   await expect(panel.locator('.group-shader-contrast')).toBeHidden();
   await expect(panel.locator('.group-shader-imperfection')).toBeHidden();
@@ -120,7 +120,7 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
   await expect(panel.locator('.group-shader-preview-wrap')).toBeVisible();
   await expect(panel.locator('.group-shader-scale')).toBeVisible();
   await expect(panel.locator('.group-shader-contrast')).toBeHidden();
-  await expect(panel.locator('.group-shader-color')).toBeHidden();
+  await expect(panel.locator('.group-shader-color-btn')).toBeHidden();
   await expect(panel.locator('.group-shader-imperfection')).toBeVisible();
 
   await group.locator('.group-shader-scale').evaluate((input) => {
@@ -187,7 +187,8 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
   })()`)).not.toBe(proceduralBefore.pattern);
 
   await group.locator('.group-shader-select').selectOption('color');
-  await expect(panel.locator('.group-shader-color')).toBeVisible();
+  const colorButton = panel.locator('.group-shader-color-btn');
+  await expect(colorButton).toBeVisible();
   await expect(panel.locator('.group-shader-scale')).toBeHidden();
   await expect(panel.locator('.group-shader-contrast')).toBeHidden();
   await expect(panel.locator('.group-shader-imperfection')).toBeVisible();
@@ -206,6 +207,7 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
       color: roofA.color?.getHexString?.(),
       sameGroup: roofA === roofB,
       wallHex: wall.color?.getHexString?.(),
+      facadeColor: d.state.facadeColor,
       batchColor: d.state.batches.map((batch) => batch.material?.color?.getHexString?.()).filter(Boolean),
     };
   })()`);
@@ -218,16 +220,46 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
   expect(colorPreviewSrc.startsWith('data:image/svg+xml')).toBe(true);
   expect(colorState.batchColor).toContain('b08968');
 
-  await panel.locator('.group-shader-color').evaluate((input) => {
-    input.value = '#336699';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await colorButton.click();
+  await expect(page.locator('#facadeColorOverlay')).toBeVisible();
+  await expect(page.locator('#facadeColorSubtitle')).toHaveText('RoofPanel');
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(7);
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]')).toBeVisible();
+  await page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeHidden();
   await expect.poll(() => page.evaluate(`(() => {
     const d = globalThis.__holzDebug;
     ${MATERIAL_OF}
     const roof = d.state.elements.find((element) => element.name === 'RoofA');
-    return materialOf(roof)?.color?.getHexString?.() || null;
-  })()`)).toBe('336699');
+    return {
+      color: materialOf(roof)?.color?.getHexString?.() || null,
+      facadeColor: d.state.facadeColor,
+    };
+  })()`)).toEqual({ color: '383e42', facadeColor: colorState.facadeColor });
+  await expect(panel.locator('.group-shader-color-name')).toHaveText('RAL 7016');
+  const colorDotBackground = await panel.locator('.group-shader-color-dot').evaluate(
+    (dot) => globalThis.getComputedStyle(dot).backgroundColor,
+  );
+  expect(colorDotBackground).toBe('rgb(56, 62, 66)');
+
+  await colorButton.click();
+  await expect(page.locator('#facadeColorOverlay')).toBeVisible();
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]'))
+    .toHaveClass(/is-selected/);
+  await page.locator('#facadeCustomColor').evaluate((input) => {
+    input.value = '#336699';
+  });
+  await page.locator('#btnFacadeCustomApply').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeHidden();
+  await expect.poll(() => page.evaluate(`(() => {
+    const d = globalThis.__holzDebug;
+    ${MATERIAL_OF}
+    const roof = d.state.elements.find((element) => element.name === 'RoofA');
+    return {
+      color: materialOf(roof)?.color?.getHexString?.() || null,
+      facadeColor: d.state.facadeColor,
+    };
+  })()`)).toEqual({ color: '336699', facadeColor: colorState.facadeColor });
 
   await panel.locator('.group-shader-imperfection').evaluate((input) => {
     input.value = '0.6';

@@ -669,12 +669,16 @@ function syncGroupShaderUi(group) {
     else group.shaderPreviewName.textContent = t(preset.labelKey);
   }
 
+  const colorValue = /^#[0-9a-f]{6}$/i.test(style.color || '')
+    ? style.color
+    : GROUP_COLOR_DEFAULT;
   if (group.shaderColorRow) group.shaderColorRow.hidden = !isColor;
-  if (group.shaderColor) {
-    group.shaderColor.value = /^#[0-9a-f]{6}$/i.test(style.color || '')
-      ? style.color
-      : GROUP_COLOR_DEFAULT;
-    group.shaderColor.disabled = !isColor;
+  if (group.shaderColorButton) group.shaderColorButton.disabled = !isColor;
+  if (group.shaderColorDot) group.shaderColorDot.style.background = colorValue;
+  if (group.shaderColorName) {
+    group.shaderColorName.textContent = typeof facadeColorLabel === 'function'
+      ? facadeColorLabel(colorValue)
+      : colorValue;
   }
 
   const scale = THREE.MathUtils.clamp(
@@ -810,12 +814,19 @@ function createGroupShaderPanel(group) {
   select.addEventListener('change', () => setGroupShaderPreset(group, select.value));
   const textureRow = createGroupShaderRow('groupShaderTexture', select);
 
-  const color = document.createElement('input');
-  color.type = 'color';
-  color.className = 'group-shader-color';
-  color.value = GROUP_COLOR_DEFAULT;
-  color.addEventListener('input', () => setGroupShaderColor(group, color.value));
-  const colorRow = createGroupShaderRow('groupShaderColor', color);
+  const colorButton = document.createElement('button');
+  colorButton.type = 'button';
+  colorButton.className = 'group-shader-color-btn';
+  const colorDot = document.createElement('span');
+  colorDot.className = 'group-shader-color-dot';
+  const colorName = document.createElement('span');
+  colorName.className = 'group-shader-color-name';
+  colorButton.append(colorDot, colorName);
+  colorButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setFacadeColorOpen(true, null, null, group);
+  });
+  const colorRow = createGroupShaderRow('groupShaderColor', colorButton);
 
   const scale = document.createElement('input');
   scale.type = 'range';
@@ -920,7 +931,9 @@ function createGroupShaderPanel(group) {
   group.shaderPreview = preview;
   group.shaderPreviewName = previewName;
   group.shaderColorRow = colorRow;
-  group.shaderColor = color;
+  group.shaderColorButton = colorButton;
+  group.shaderColorDot = colorDot;
+  group.shaderColorName = colorName;
   group.shaderScaleRow = scaleRow;
   group.shaderScale = scale;
   group.shaderScaleValue = scaleValue;
