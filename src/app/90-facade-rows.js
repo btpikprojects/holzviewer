@@ -127,6 +127,9 @@ function isFacadeDetail4Target(element) {
 
 function prepareFacadeTargets() {
   const concretePattern = /beton|concrete|platte|floor/i;
+  // Torblechkappe also accepts floor/slab layers whose names are not English or
+  // German, for example the Lithuanian `SS Grindys` / `Pamatas` layers in Essen.
+  const torblechConcretePattern = /beton|concrete|platte|plate|floor|decke|boden|slab|grind|pamat|estrich|fundament/i;
   const topPattern = /dach|roof|wand|koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
   const wallPattern = /wand|wall/i;
   const purlinPattern = /koppelpfett|pfett|purlin|rafter|sparren|balken|beam|trГ¤ger|traeger|joist/i;
@@ -160,6 +163,14 @@ function prepareFacadeTargets() {
     state.facadeConcreteTargets = concreteCandidates.map((item) => item.element);
   }
 
+  // Torblechkappe alone gets the broader list, so base rows, walls, curbs and
+  // every other facade tool keep using the unmodified concrete targets.
+  const concreteSet = new Set(state.facadeConcreteTargets);
+  state.facadeTorblechConcreteTargets = state.elements.filter((element) =>
+    concreteSet.has(element)
+    || torblechConcretePattern.test(element.group?.label || '')
+    || torblechConcretePattern.test(element.name));
+
   if (!knownWalls) {
     const candidates = measured
       .filter((item) => item.size.y >= 1.2 && item.verticalArea >= 2.0)
@@ -191,6 +202,7 @@ function prepareFacadeTargets() {
     ...state.facadeTargets,
     ...state.facadeWallTargets,
     ...state.facadeConcreteTargets,
+    ...state.facadeTorblechConcreteTargets,
     ...state.facadePurlinTargets,
   ]) {
     element.object?.updateWorldMatrix(true, true);
@@ -785,6 +797,40 @@ function facadeConcreteHitY(point, light = false) {
 
 function findFacadeConcreteY(point, light = false) {
   return facadeConcreteHitY(point, light) ?? state.groundY;
+}
+
+function facadeTorblechConcreteHitY(point) {
+  const targets = state.facadeTorblechConcreteTargets || [];
+  if (!targets.length) return null;
+
+  const offsets = [[0, 0]];
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    offsets.push([dx * 0.1, dz * 0.1]);
+  }
+
+  const origin = new THREE.Vector3();
+  for (const [dx, dz] of offsets) {
+    origin.set(point.x + dx, point.y + 0.01, point.z + dz);
+    const hits = facadeRaycast(origin, facadeDown, targets);
+    if (hits.length) return hits[0].point.y;
+  }
+
+  // A gap or overhang can hide the concrete from the point itself. Keep the
+  // highest concrete surface that still lies below the board point; a slab
+  // above the reference point is never a valid floor.
+  const bounds = facadeModelBounds();
+  for (const [dx, dz] of offsets) {
+    origin.set(point.x + dx, bounds.max.y + 1, point.z + dz);
+    const fallback = facadeRaycast(origin, facadeDown, targets)
+      .find((hit) => hit.point.y <= point.y + 0.01);
+    if (fallback) return fallback.point.y;
+  }
+
+  return null;
+}
+
+function findFacadeTorblechConcreteY(point) {
+  return facadeTorblechConcreteHitY(point) ?? findFacadeConcreteY(point);
 }
 
 function buildFacadeBottomProfile(origin, axisX, length, offset) {

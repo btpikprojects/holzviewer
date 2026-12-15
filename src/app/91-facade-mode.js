@@ -343,9 +343,19 @@ function pickFacadeSheetAt(clientX, clientY, accept = null) {
     const pointer = new THREE.Vector2(x, y);
     facadeRaycaster.setFromCamera(pointer, camera);
     const hits = facadeRaycaster.intersectObject(facadeGroup, true);
+    if (!hits.length) return null;
+
+    // A model element closer to the camera (a wooden board in front of the
+    // metal sheet) owns the click. Without this check the sheet behind it is
+    // picked even though the user is looking straight at the wood.
+    const modelTargets = elementPickTargets();
+    const occluder = modelTargets.length
+      ? (facadeRaycaster.intersectObjects(modelTargets, true)[0]?.distance ?? Infinity)
+      : Infinity;
     const seen = new Set();
 
     for (const hit of hits) {
+      if (hit.distance > occluder + 0.001) continue;
       let node = hit.object;
       while (node) {
         const sheet = node.userData?.facadeSheet;
@@ -7410,7 +7420,7 @@ function facadeTorblechParams(box, normal, point = null, element = state.facadeE
   const panelWidth = base?.width || target.width || 0.55;
   const panelHeight = base?.height || target.height || 0.38;
   const height = target.height || panelHeight;
-  const concreteY = findFacadeConcreteY(point || box.getCenter(new THREE.Vector3()));
+  const concreteY = findFacadeTorblechConcreteY(point || box.getCenter(new THREE.Vector3()));
   const bottomY = concreteY + 0.001;
   const center = box.getCenter(new THREE.Vector3());
   const origin = center.clone();

@@ -158,6 +158,7 @@ export const state = {
   facadeDetailTargets: null,
   facadeDetail4Targets: null,
   facadeConcreteTargets: null,
+  facadeTorblechConcreteTargets: null,
   facadePurlinTargets: null,
   facadePurlinTopY: null,
   facadePurlinSamples: [],

@@ -2720,6 +2720,233 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   expect(result.world.max[0]).toBeCloseTo(screen.box.max[0], 2);
 });
 
+test('Torblechkappe concrete targets include upper-floor slab labels', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+
+  const info = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const addSlab = (name, label, topY, sizeX = 4, sizeZ = 2) => {
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(sizeX, 0.2, sizeZ),
+        new d.THREE.MeshStandardMaterial({ color: 0x9a9a9a }),
+      );
+      mesh.position.set(0.275, topY - 0.1, -0.9);
+      mesh.updateWorldMatrix(true, true);
+      d.modelHolder.add(mesh);
+      const element = { object: mesh, name, group: { label } };
+      d.state.elements.push(element);
+      return element;
+    };
+    const german = addSlab('Betonplatte EG', 'Betonplatte', 0.2);
+    const lithuanian = addSlab('HlzSys 1/0', 'SS Grindys - PAMATAS OG (1 A) PS13', 1.2);
+    const wood = addSlab('Holzriegel', 'Holz', 1.3, 0.55, 2);
+    d.prepareFacadeTargets();
+    d.prepareFacadeTargets();
+    return {
+      germanConcrete: d.state.facadeConcreteTargets.includes(german),
+      lithuanianConcrete: d.state.facadeConcreteTargets.includes(lithuanian),
+      woodConcrete: d.state.facadeConcreteTargets.includes(wood),
+      germanTorblech: d.state.facadeTorblechConcreteTargets.includes(german),
+      lithuanianTorblech: d.state.facadeTorblechConcreteTargets.includes(lithuanian),
+      woodTorblech: d.state.facadeTorblechConcreteTargets.includes(wood),
+      torblechCount: d.state.facadeTorblechConcreteTargets.length,
+      torblechUnique: new Set(d.state.facadeTorblechConcreteTargets).size,
+    };
+  });
+
+  expect(info.germanConcrete).toBe(true);
+  expect(info.lithuanianConcrete).toBe(false);
+  expect(info.woodConcrete).toBe(false);
+  expect(info.germanTorblech).toBe(true);
+  expect(info.lithuanianTorblech).toBe(true);
+  expect(info.woodTorblech).toBe(false);
+  expect(info.torblechCount).toBe(info.torblechUnique);
+});
+
+test('Torblechkappe stands on the nearest concrete below the board', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnLibraryClose')?.click();
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTorblechMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const addSlab = (name, label, topY, sizeX = 4, sizeZ = 2) => {
+      const mesh = new d.THREE.Mesh(
+        new d.THREE.BoxGeometry(sizeX, 0.2, sizeZ),
+        new d.THREE.MeshStandardMaterial({ color: 0x9a9a9a }),
+      );
+      mesh.position.set(0.275, topY - 0.1, -0.9);
+      mesh.updateWorldMatrix(true, true);
+      d.modelHolder.add(mesh);
+      const element = { object: mesh, name, group: { label } };
+      d.state.elements.push(element);
+      return element;
+    };
+    addSlab('Betonplatte EG', 'Betonplatte', 0.2);
+    const upper = addSlab('HlzSys 1/0', 'SS Grindys - PAMATAS OG (1 A) PS13', 1.2);
+    addSlab('Holzriegel', 'Holz', 1.4, 0.55, 2);
+    d.prepareFacadeTargets();
+
+    const board = (d.state.facadeDetailTargets || []).find((element) => {
+      const box = new d.THREE.Box3().setFromObject(element.object);
+      const size = box.getSize(new d.THREE.Vector3());
+      return Math.abs(size.x - 0.55) < 0.03
+        && Math.abs(size.z - 0.08) < 0.03
+        && size.y > 2.5;
+    });
+    if (!board) return { error: 'no board' };
+    const box = new d.THREE.Box3().setFromObject(board.object);
+    const center = box.getCenter(new d.THREE.Vector3());
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.camera.position.set(center.x, center.y, box.max.z + 5);
+    d.controls.target.set(center.x, center.y, box.max.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(center.x, center.y, box.max.z).project(d.camera);
+    return {
+      x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      belowUpper: d.findFacadeTorblechConcreteY(
+        new d.THREE.Vector3(center.x, 0.9, center.z),
+      ),
+      upperInConcrete: d.state.facadeConcreteTargets.includes(upper),
+      upperInTorblech: d.state.facadeTorblechConcreteTargets.includes(upper),
+      boardCenterY: center.y,
+    };
+  });
+  expect(screen.error).toBeUndefined();
+  expect(screen.upperInConcrete).toBe(false);
+  expect(screen.upperInTorblech).toBe(true);
+  expect(screen.boardCenterY).toBeCloseTo(1.5, 2);
+  expect(screen.belowUpper).toBeCloseTo(0.2, 3);
+
+  await page.mouse.click(screen.x, screen.y);
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeRows.length === 1,
+    null,
+    { timeout: 15000 },
+  );
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      elementId: row.params.elementId,
+      bottomY: row.params.bottomY,
+      originY: row.params.origin[1],
+      height: row.params.height,
+    };
+  });
+  expect(result.elementId).toBe('torblechkappe');
+  expect(result.bottomY).toBeCloseTo(1.201, 3);
+  expect(result.originY).toBeCloseTo(1.201, 3);
+  expect(result.height).toBeCloseTo(0.38, 2);
+});
+
+test('facade sheet picking ignores a sheet hidden behind model wood', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  // Let the automatic focus flight finish so it cannot move the camera away
+  // from the point the test looks at.
+  await page.waitForTimeout(1600);
+
+  const info = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const sheetMesh = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(2, 2, 0.02),
+      new d.THREE.MeshStandardMaterial({ color: 0xc7d0da }),
+    );
+    sheetMesh.position.set(3, 1.5, 0);
+    const row = { group: new d.THREE.Group(), params: { elementId: 'wandtrapezblech' } };
+    row.group.add(sheetMesh);
+    d.facadeGroup.add(row.group);
+    d.state.facadeRows.push(row);
+    const sheet = { mesh: sheetMesh, row, rowIndex: 0 };
+    sheetMesh.userData.facadeSheet = sheet;
+
+    const woodMesh = new d.THREE.Mesh(
+      new d.THREE.BoxGeometry(1, 1, 0.3),
+      new d.THREE.MeshStandardMaterial({ color: 0xb08968 }),
+    );
+    woodMesh.position.set(3, 1.5, 0.5);
+    woodMesh.updateWorldMatrix(true, true);
+    d.modelHolder.add(woodMesh);
+    const wood = { object: woodMesh, name: 'Holztest', row: globalThis.document.createElement('div') };
+    d.state.elements.push(wood);
+    d.state.unbatchedElements.push(wood);
+    d.state.elementByObject.set(woodMesh, wood);
+    d.state.panelOpen = false;
+    d.state.panelTouched = true;
+
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.camera.position.set(3, 1.5, 5.65);
+    d.controls.target.set(3, 1.5, 0.65);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(3, 1.5, 0.65).project(d.camera);
+    const px = {
+      x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+    };
+    const behindWood = d.pickFacadeSheetAt(px.x, px.y)?.rowIndex ?? null;
+    woodMesh.visible = false;
+    const withoutWood = d.pickFacadeSheetAt(px.x, px.y)?.rowIndex ?? null;
+    woodMesh.visible = true;
+    return { behindWood, withoutWood, px, facadeMode: d.state.facadeMode };
+  });
+  expect(info.facadeMode).toBe(false);
+  expect(info.behindWood).toBeNull();
+  expect(info.withoutWood).toBe(0);
+
+  await page.mouse.click(info.px.x, info.px.y);
+  await page.waitForTimeout(300);
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      selected: d.state.selectedElements.map((element) => element.name),
+      facadeSelected: Boolean(d.state.facadeSelected),
+    };
+  });
+  expect(result.selected).toEqual(['Holztest']);
+  expect(result.facadeSelected).toBe(false);
+});
+
 test('Torblende Senkrecht wraps the outside of a vertical Blende', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');
