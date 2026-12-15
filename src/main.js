@@ -2877,6 +2877,8 @@ function applyLanguage() {
   dom.facadeElementsTitle.textContent = t('facadeElementsTitle');
   dom.btnCloseFacadeElements.setAttribute('aria-label', t('facadeCloseElements'));
   dom.btnFacadeSaveLabel.textContent = t('facadeSaveButton');
+  dom.btnShowAllFacadeElements.textContent = t('showAll');
+  dom.btnShowAllFacadeElements.setAttribute('aria-label', t('showAll'));
   dom.btnFacadeSave.title = t('facadeSaveButton');
   dom.btnFacadeSave.setAttribute('aria-label', t('facadeSaveButton'));
   syncFacadeRoughnessControl();
@@ -2935,6 +2937,8 @@ function applyLanguage() {
   dom.elementsSearch.placeholder = t('search');
   dom.elementsEmpty.textContent = t('none');
   dom.btnShowAllElements.textContent = t('showAll');
+  dom.btnShowAllFacadeElements.textContent = t('showAll');
+  dom.btnShowAllFacadeElements.setAttribute('aria-label', t('showAll'));
   dom.btnCloseElements.setAttribute('aria-label', t('close'));
   dom.elementsGroupNote.textContent = state.modelType === 'dae' ? t('byDae') : t('byMaterial');
   dom.dimensionsLabel.textContent = t('dims');
@@ -8415,6 +8419,59 @@ const facadeDefaultElement = {
   color: '#c7d0da',
 };
 
+function isFacadeRowVisible(row) {
+  if (!row || row.params?.hidden === true) return false;
+  if (row.group && row.group.visible === false) return false;
+  return true;
+}
+
+function facadeRowForSheet(sheet) {
+  if (!sheet) return null;
+  if (sheet.row) return sheet.row;
+  if (Number.isInteger(sheet.rowIndex) && state.facadeRows?.[sheet.rowIndex]) {
+    return state.facadeRows[sheet.rowIndex];
+  }
+  const parent = sheet.mesh?.parent || null;
+  if (parent) {
+    return (state.facadeRows || []).find((row) => row?.group === parent) || null;
+  }
+  return null;
+}
+
+function isFacadeSheetVisible(sheet) {
+  if (!sheet || sheet.hidden === true) return false;
+  const row = facadeRowForSheet(sheet);
+  if (row) {
+    if (!isFacadeRowVisible(row)) return false;
+    if (Array.isArray(row.params?.hiddenSheets)
+      && row.params.hiddenSheets.includes(sheet.index)) return false;
+  }
+  const mesh = sheet.mesh;
+  if (mesh) {
+    if (mesh.visible === false) return false;
+    let node = mesh.parent;
+    while (node && node !== facadeGroup) {
+      if (node.visible === false) return false;
+      node = node.parent;
+    }
+  }
+  return true;
+}
+
+function facadeRowHasVisibleSheet(row) {
+  if (!isFacadeRowVisible(row)) return false;
+  const children = row.group?.children;
+  if (!Array.isArray(children) || !children.length) return true;
+  let hasSheet = false;
+  for (const child of children) {
+    const sheet = child?.userData?.facadeSheet;
+    if (!sheet || child.userData?.facadeProxy) continue;
+    hasSheet = true;
+    if (isFacadeSheetVisible(sheet)) return true;
+  }
+  return !hasSheet;
+}
+
 function facadeModelBounds() {
   return new THREE.Box3().setFromObject(modelHolder);
 }
@@ -9088,6 +9145,7 @@ function pickFacadeUnderPoint(clientX, clientY) {
 function facadeFrontNormal() {
   const sum = new THREE.Vector3();
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.kind && params.kind !== 'wall') continue;
     const normal = new THREE.Vector3().fromArray(params.axisZ || []);
@@ -11299,6 +11357,7 @@ function applyFacadeVisibility() {
       mesh.visible = !sheet.hidden;
     }
   }
+  updateFacadeShowAllButton();
 }
 
 function rerenderFacadePanel() {
@@ -11315,6 +11374,39 @@ function invalidateFacadeRotationHandles() {
     delete row.group.userData.facadeRowBaseSize;
   }
   updateFacadeRotationHandles(state.facadeRotationRow);
+}
+
+function facadeHasHiddenSheets() {
+  return (state.facadeRows || []).some((row) => (
+    row?.params?.hidden === true
+    || (Array.isArray(row?.params?.hiddenSheets) && row.params.hiddenSheets.length > 0)
+  ));
+}
+
+function updateFacadeShowAllButton() {
+  if (!dom.btnShowAllFacadeElements) return;
+  dom.btnShowAllFacadeElements.disabled = !facadeHasHiddenSheets();
+}
+
+function showAllFacadeElements() {
+  let changed = false;
+  for (const row of state.facadeRows || []) {
+    if (!row?.params) continue;
+    const hidden = row.params.hidden === true;
+    const hiddenSheets = Array.isArray(row.params.hiddenSheets) ? row.params.hiddenSheets : [];
+    if (!hidden && !hiddenSheets.length) continue;
+    row.params = {
+      ...row.params,
+      hidden: false,
+      hiddenSheets: [],
+    };
+    changed = true;
+  }
+  if (!changed) return;
+  applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
+  rerenderFacadePanel();
+  updateFacadeShowAllButton();
 }
 
 function setFacadeSheetHidden(row, sheet, hidden) {
@@ -11415,14 +11507,17 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     const sheet = state.facadeSheets.find((item) => (
       item.rowIndex === preserveSelection.rowIndex && item.index === preserveSelection.index
     ));
-    if (sheet) {
+    if (sheet && isFacadeSheetVisible(sheet)) {
       state.facadeSelected = sheet;
       buildFacadeSheetOutline(sheet);
     } else {
       state.facadeSelected = null;
       clearFacadeSheetOutline();
     }
-  } else if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+  } else if (state.facadeSelected && (
+    !state.facadeSheets.includes(state.facadeSelected)
+    || !isFacadeSheetVisible(state.facadeSelected)
+  )) {
     state.facadeSelected = null;
     clearFacadeSheetOutline();
   }
@@ -11631,6 +11726,7 @@ function applyFacadeRoughness(value) {
 
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
+  if (!isFacadeSheetVisible(sheet)) return;
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
 
@@ -11661,6 +11757,7 @@ function buildFacadeSheetOutline(sheet) {
 
 function facadeCornerSheetAccept(captured = new Map()) {
   return (candidate) => {
+    if (!isFacadeSheetVisible(candidate)) return false;
     if (!captured.has(candidate)) {
       captured.set(candidate, captureFacadeCornerWall(candidate));
     }
@@ -11681,7 +11778,7 @@ function updateFacadeCornerSheetHighlight(sheet) {
 
 function selectFacadeSheet(sheet) {
   if (state.facadeCutMode) return;
-  if (!sheet || !sheet.mesh?.parent) return;
+  if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
 
   if (state.facadeMode) {
     state.facadeStage = 'first';
@@ -11973,6 +12070,7 @@ function pickFacadeSheetAt(clientX, clientY, accept = null, options = {}) {
       const sheet = node?.userData?.facadeSheet;
       if (!sheet || seen.has(sheet)) continue;
       seen.add(sheet);
+      if (!isFacadeSheetVisible(sheet)) continue;
       if (accept && !accept(sheet)) continue;
       return sheet;
     }
@@ -12029,6 +12127,7 @@ function clearFacadeRows() {
   hideFacadeRotationHandles();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
+  updateFacadeShowAllButton();
 }
 
 function buildFacadeRow(params) {
@@ -12849,7 +12948,7 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || row.params?.kind !== 'base') {
+  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'base') {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
     state.facadeBaseHoverSide = null;
@@ -12987,7 +13086,7 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  const frame = facadeWallRowFrame(row);
+  const frame = facadeRowHasVisibleSheet(row) ? facadeWallRowFrame(row) : null;
   if (!frame) {
     facadeWallHandleGroup.visible = false;
     state.facadeWallHandleRow = null;
@@ -13168,7 +13267,8 @@ function updateFacadeRoofHandle(rowIndex = state.facadeRoofHandleRow) {
     return false;
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
-  const frame = facadeRoofRowFrame(state.facadeRows[index]);
+  const row = state.facadeRows[index];
+  const frame = facadeRowHasVisibleSheet(row) ? facadeRoofRowFrame(row) : null;
   if (!frame) {
     facadeRoofHandleGroup.visible = false;
     state.facadeRoofHandleRow = null;
@@ -13367,7 +13467,9 @@ function updateFacadeElevationHandleAnimation(delta, time) {
 }
 
 function updateFacadeEditHandles() {
-  if (!Number.isInteger(state.facadeEditRow) || !state.facadeRows[state.facadeEditRow]) {
+  if (!Number.isInteger(state.facadeEditRow)
+    || !state.facadeRows[state.facadeEditRow]
+    || !facadeRowHasVisibleSheet(state.facadeRows[state.facadeEditRow])) {
     hideFacadeElevationHandles();
     hideFacadeRotationHandles();
     if (state.facadeEditMode === 'move' || state.facadeEditMode === 'rotate' || state.facadeCutMode) {
@@ -14253,7 +14355,7 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || row.params?.kind !== 'blende' || row.params?.strip) {
+  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'blende' || row.params?.strip) {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
     state.facadeBlendeHoverSide = null;
@@ -15737,6 +15839,7 @@ async function enterFacadeMode() {
   if (state.facadeBaseMode) {
     let lastBase = null;
     state.facadeRows.forEach((row, index) => {
+      if (!facadeRowHasVisibleSheet(row)) return;
       if (row.params?.kind === 'base') lastBase = index;
     });
     state.facadeBaseHandleRow = lastBase;
@@ -15744,6 +15847,7 @@ async function enterFacadeMode() {
   if (state.facadeBlendeMode) {
     let lastBlende = null;
     state.facadeRows.forEach((row, index) => {
+      if (!facadeRowHasVisibleSheet(row)) return;
       if (row.params?.kind === 'blende' && !row.params.strip) lastBlende = index;
     });
     state.facadeBlendeHandleRow = lastBlende;
@@ -18757,6 +18861,7 @@ function facadeDetailFrameExists(box) {
   if (!box || box.isEmpty()) return false;
   const area = box.clone().expandByScalar(0.02);
   for (const row of state.facadeRows) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params;
     if (!params || params.elementId !== 'detail1-blende') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
@@ -18774,6 +18879,7 @@ function facadeDetailSpanExists(startBox, minWidth, maxWidth, widthAxis, frontNo
   const newMax = Math.max(minWidth, maxWidth);
   const front = facadeBoxProjection(startBox, frontNormal).max;
   for (const row of state.facadeRows) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params;
     if (!params || params.elementId !== 'detail1-span') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
@@ -18928,7 +19034,7 @@ function facadeDetail4RowMatches(row, box, normal) {
 
 function facadeDetail4Exists(box, normal) {
   return (state.facadeRows || [])
-    .some((row) => facadeDetail4RowMatches(row, box, normal));
+    .some((row) => facadeRowHasVisibleSheet(row) && facadeDetail4RowMatches(row, box, normal));
 }
 
 /**
@@ -18943,6 +19049,7 @@ function facadeDetail4OutwardHint(box, widthAxis) {
   let nearest = null;
   let upSlope = null;
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.elementId === 'detail4' || params.detail === true) continue;
     if (params.elementId === 'torblechkappe' || params.elementId === 'torblende-senkrecht') {
@@ -19330,7 +19437,7 @@ function facadeTorblendeParams(box, normal, element = state.facadeElement) {
 }
 
 function captureFacadeCornerWall(sheet) {
-  if (!sheet || !Number.isInteger(sheet.rowIndex)) return null;
+  if (!sheet || !isFacadeSheetVisible(sheet) || !Number.isInteger(sheet.rowIndex)) return null;
   const row = state.facadeRows?.[sheet.rowIndex];
   const params = row?.params;
   if (!params) return null;
@@ -19418,7 +19525,8 @@ function facadeCornerWallTopAt(wall, t) {
   let best = null;
   for (const child of wall.row.group.children) {
     const sheet = child.userData?.facadeSheet;
-    if (!sheet || !Number.isFinite(sheet.visibleWidth) || !Number.isFinite(sheet.leftOffset)) {
+    if (!sheet || child.visible === false || sheet.hidden === true) continue;
+    if (!Number.isFinite(sheet.visibleWidth) || !Number.isFinite(sheet.leftOffset)) {
       continue;
     }
     const local = t - sheet.leftOffset;
@@ -19442,6 +19550,9 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
   const silent = options.silent === true;
   const commit = options.commit !== false;
   if (!startWall || !endWall || startWall.row === endWall.row) return null;
+  if (!facadeRowHasVisibleSheet(startWall.row) || !facadeRowHasVisibleSheet(endWall.row)) {
+    return null;
+  }
   const nA = startWall.normal;
   const nB = endWall.normal;
   const det = nA.x * nB.z - nA.z * nB.x;
@@ -19566,11 +19677,13 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
 }
 
 function facadeCornerWallFromRow(row, rowIndex) {
+  if (!facadeRowHasVisibleSheet(row)) return null;
   for (const mesh of row.group.children) {
     const sheet = mesh.userData?.facadeSheet;
     if (!sheet || mesh.userData?.facadeProxy) continue;
     sheet.rowIndex = rowIndex;
-    return captureFacadeCornerWall(sheet);
+    const wall = captureFacadeCornerWall(sheet);
+    if (wall) return wall;
   }
   return null;
 }
@@ -19579,6 +19692,7 @@ function facadeCornerExists(params) {
   const [x, y, z] = params.origin;
   const [ax, ay, az] = params.axisX;
   return state.facadeRows.some((row) => {
+    if (!facadeRowHasVisibleSheet(row)) return false;
     const existing = row.params;
     if (existing?.elementId !== 'profil-aussenecke') return false;
     if (!Array.isArray(existing.origin) || !Array.isArray(existing.axisX)) return false;
@@ -19619,6 +19733,7 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
   refreshFacadeSheets(false);
   const candidates = [];
   state.facadeRows.forEach((row, rowIndex) => {
+    if (!facadeRowHasVisibleSheet(row)) return;
     const elementId = row.params?.elementId;
     if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3' && elementId !== 'bsh4') return;
     const wall = facadeCornerWallFromRow(row, rowIndex);
@@ -20117,6 +20232,7 @@ function facadeDetail1FrontHint(box, shortAxis) {
   let best = null;
   let upSlope = null;
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.elementId === 'detail1-blende'
       || params.elementId === 'detail1-span'
@@ -20301,7 +20417,9 @@ async function autoPlaceDetail1(element = state.facadeElement) {
   }
 
   if (!paramsList.length) {
-    const existing = state.facadeRows.some((row) => row.params?.detail === true);
+    const existing = state.facadeRows.some((row) => (
+      facadeRowHasVisibleSheet(row) && row.params?.detail === true
+    ));
     toast(
       existing ? t('facadeDetailAutoAlready') : t('facadeDetailAutoNothing'),
       'info',
@@ -20418,7 +20536,7 @@ async function autoPlaceDetail4(element = state.facadeElement) {
 
   if (!hits.length) {
     const existing = state.facadeRows
-      .some((row) => row.params?.elementId === 'detail4');
+      .some((row) => facadeRowHasVisibleSheet(row) && row.params?.elementId === 'detail4');
     toast(
       existing ? t('facadeDetail4AutoAlready') : t('facadeDetail4AutoNothing'),
       'info',
@@ -21262,6 +21380,7 @@ function registerFacadeEvents() {
     setFacadePanelOpen(!state.facadePanelOpen);
   });
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
+  dom.btnShowAllFacadeElements.addEventListener('click', showAllFacadeElements);
   dom.btnFacadePanelChip.addEventListener('click', () => setFacadePanelOpen(true));
 
   for (const [button, mode] of [

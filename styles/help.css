@@ -675,6 +675,15 @@
     scrollbar-color: rgba(255, 255, 255, .14) transparent;
   }
 
+  .facade-elements-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    background: rgba(0, 0, 0, .08);
+  }
+
   .facade-group-settings {
     display: flex;
     flex-direction: column;

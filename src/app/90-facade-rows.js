@@ -20,6 +20,59 @@ const facadeDefaultElement = {
   color: '#c7d0da',
 };
 
+function isFacadeRowVisible(row) {
+  if (!row || row.params?.hidden === true) return false;
+  if (row.group && row.group.visible === false) return false;
+  return true;
+}
+
+function facadeRowForSheet(sheet) {
+  if (!sheet) return null;
+  if (sheet.row) return sheet.row;
+  if (Number.isInteger(sheet.rowIndex) && state.facadeRows?.[sheet.rowIndex]) {
+    return state.facadeRows[sheet.rowIndex];
+  }
+  const parent = sheet.mesh?.parent || null;
+  if (parent) {
+    return (state.facadeRows || []).find((row) => row?.group === parent) || null;
+  }
+  return null;
+}
+
+function isFacadeSheetVisible(sheet) {
+  if (!sheet || sheet.hidden === true) return false;
+  const row = facadeRowForSheet(sheet);
+  if (row) {
+    if (!isFacadeRowVisible(row)) return false;
+    if (Array.isArray(row.params?.hiddenSheets)
+      && row.params.hiddenSheets.includes(sheet.index)) return false;
+  }
+  const mesh = sheet.mesh;
+  if (mesh) {
+    if (mesh.visible === false) return false;
+    let node = mesh.parent;
+    while (node && node !== facadeGroup) {
+      if (node.visible === false) return false;
+      node = node.parent;
+    }
+  }
+  return true;
+}
+
+function facadeRowHasVisibleSheet(row) {
+  if (!isFacadeRowVisible(row)) return false;
+  const children = row.group?.children;
+  if (!Array.isArray(children) || !children.length) return true;
+  let hasSheet = false;
+  for (const child of children) {
+    const sheet = child?.userData?.facadeSheet;
+    if (!sheet || child.userData?.facadeProxy) continue;
+    hasSheet = true;
+    if (isFacadeSheetVisible(sheet)) return true;
+  }
+  return !hasSheet;
+}
+
 function facadeModelBounds() {
   return new THREE.Box3().setFromObject(modelHolder);
 }
@@ -693,6 +746,7 @@ function pickFacadeUnderPoint(clientX, clientY) {
 function facadeFrontNormal() {
   const sum = new THREE.Vector3();
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.kind && params.kind !== 'wall') continue;
     const normal = new THREE.Vector3().fromArray(params.axisZ || []);
@@ -2904,6 +2958,7 @@ function applyFacadeVisibility() {
       mesh.visible = !sheet.hidden;
     }
   }
+  updateFacadeShowAllButton();
 }
 
 function rerenderFacadePanel() {
@@ -2920,6 +2975,39 @@ function invalidateFacadeRotationHandles() {
     delete row.group.userData.facadeRowBaseSize;
   }
   updateFacadeRotationHandles(state.facadeRotationRow);
+}
+
+function facadeHasHiddenSheets() {
+  return (state.facadeRows || []).some((row) => (
+    row?.params?.hidden === true
+    || (Array.isArray(row?.params?.hiddenSheets) && row.params.hiddenSheets.length > 0)
+  ));
+}
+
+function updateFacadeShowAllButton() {
+  if (!dom.btnShowAllFacadeElements) return;
+  dom.btnShowAllFacadeElements.disabled = !facadeHasHiddenSheets();
+}
+
+function showAllFacadeElements() {
+  let changed = false;
+  for (const row of state.facadeRows || []) {
+    if (!row?.params) continue;
+    const hidden = row.params.hidden === true;
+    const hiddenSheets = Array.isArray(row.params.hiddenSheets) ? row.params.hiddenSheets : [];
+    if (!hidden && !hiddenSheets.length) continue;
+    row.params = {
+      ...row.params,
+      hidden: false,
+      hiddenSheets: [],
+    };
+    changed = true;
+  }
+  if (!changed) return;
+  applyFacadeVisibility();
+  invalidateFacadeRotationHandles();
+  rerenderFacadePanel();
+  updateFacadeShowAllButton();
 }
 
 function setFacadeSheetHidden(row, sheet, hidden) {
@@ -3020,14 +3108,17 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     const sheet = state.facadeSheets.find((item) => (
       item.rowIndex === preserveSelection.rowIndex && item.index === preserveSelection.index
     ));
-    if (sheet) {
+    if (sheet && isFacadeSheetVisible(sheet)) {
       state.facadeSelected = sheet;
       buildFacadeSheetOutline(sheet);
     } else {
       state.facadeSelected = null;
       clearFacadeSheetOutline();
     }
-  } else if (state.facadeSelected && !state.facadeSheets.includes(state.facadeSelected)) {
+  } else if (state.facadeSelected && (
+    !state.facadeSheets.includes(state.facadeSelected)
+    || !isFacadeSheetVisible(state.facadeSelected)
+  )) {
     state.facadeSelected = null;
     clearFacadeSheetOutline();
   }

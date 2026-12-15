@@ -116,6 +116,7 @@ function applyFacadeRoughness(value) {
 
 function buildFacadeSheetOutline(sheet) {
   clearFacadeSheetOutline();
+  if (!isFacadeSheetVisible(sheet)) return;
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
 
@@ -146,6 +147,7 @@ function buildFacadeSheetOutline(sheet) {
 
 function facadeCornerSheetAccept(captured = new Map()) {
   return (candidate) => {
+    if (!isFacadeSheetVisible(candidate)) return false;
     if (!captured.has(candidate)) {
       captured.set(candidate, captureFacadeCornerWall(candidate));
     }
@@ -166,7 +168,7 @@ function updateFacadeCornerSheetHighlight(sheet) {
 
 function selectFacadeSheet(sheet) {
   if (state.facadeCutMode) return;
-  if (!sheet || !sheet.mesh?.parent) return;
+  if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
 
   if (state.facadeMode) {
     state.facadeStage = 'first';
@@ -458,6 +460,7 @@ function pickFacadeSheetAt(clientX, clientY, accept = null, options = {}) {
       const sheet = node?.userData?.facadeSheet;
       if (!sheet || seen.has(sheet)) continue;
       seen.add(sheet);
+      if (!isFacadeSheetVisible(sheet)) continue;
       if (accept && !accept(sheet)) continue;
       return sheet;
     }
@@ -514,6 +517,7 @@ function clearFacadeRows() {
   hideFacadeRotationHandles();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(false);
+  updateFacadeShowAllButton();
 }
 
 function buildFacadeRow(params) {
@@ -1334,7 +1338,7 @@ function updateFacadeBaseHandle(rowIndex = state.facadeBaseHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || row.params?.kind !== 'base') {
+  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'base') {
     facadeBaseHandleGroup.visible = false;
     state.facadeBaseHandleRow = null;
     state.facadeBaseHoverSide = null;
@@ -1472,7 +1476,7 @@ function updateFacadeWallHandle(rowIndex = state.facadeWallHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  const frame = facadeWallRowFrame(row);
+  const frame = facadeRowHasVisibleSheet(row) ? facadeWallRowFrame(row) : null;
   if (!frame) {
     facadeWallHandleGroup.visible = false;
     state.facadeWallHandleRow = null;
@@ -1653,7 +1657,8 @@ function updateFacadeRoofHandle(rowIndex = state.facadeRoofHandleRow) {
     return false;
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
-  const frame = facadeRoofRowFrame(state.facadeRows[index]);
+  const row = state.facadeRows[index];
+  const frame = facadeRowHasVisibleSheet(row) ? facadeRoofRowFrame(row) : null;
   if (!frame) {
     facadeRoofHandleGroup.visible = false;
     state.facadeRoofHandleRow = null;
@@ -1852,7 +1857,9 @@ function updateFacadeElevationHandleAnimation(delta, time) {
 }
 
 function updateFacadeEditHandles() {
-  if (!Number.isInteger(state.facadeEditRow) || !state.facadeRows[state.facadeEditRow]) {
+  if (!Number.isInteger(state.facadeEditRow)
+    || !state.facadeRows[state.facadeEditRow]
+    || !facadeRowHasVisibleSheet(state.facadeRows[state.facadeEditRow])) {
     hideFacadeElevationHandles();
     hideFacadeRotationHandles();
     if (state.facadeEditMode === 'move' || state.facadeEditMode === 'rotate' || state.facadeCutMode) {
@@ -2738,7 +2745,7 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || row.params?.kind !== 'blende' || row.params?.strip) {
+  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'blende' || row.params?.strip) {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
     state.facadeBlendeHoverSide = null;
@@ -4222,6 +4229,7 @@ async function enterFacadeMode() {
   if (state.facadeBaseMode) {
     let lastBase = null;
     state.facadeRows.forEach((row, index) => {
+      if (!facadeRowHasVisibleSheet(row)) return;
       if (row.params?.kind === 'base') lastBase = index;
     });
     state.facadeBaseHandleRow = lastBase;
@@ -4229,6 +4237,7 @@ async function enterFacadeMode() {
   if (state.facadeBlendeMode) {
     let lastBlende = null;
     state.facadeRows.forEach((row, index) => {
+      if (!facadeRowHasVisibleSheet(row)) return;
       if (row.params?.kind === 'blende' && !row.params.strip) lastBlende = index;
     });
     state.facadeBlendeHandleRow = lastBlende;
@@ -7242,6 +7251,7 @@ function facadeDetailFrameExists(box) {
   if (!box || box.isEmpty()) return false;
   const area = box.clone().expandByScalar(0.02);
   for (const row of state.facadeRows) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params;
     if (!params || params.elementId !== 'detail1-blende') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
@@ -7259,6 +7269,7 @@ function facadeDetailSpanExists(startBox, minWidth, maxWidth, widthAxis, frontNo
   const newMax = Math.max(minWidth, maxWidth);
   const front = facadeBoxProjection(startBox, frontNormal).max;
   for (const row of state.facadeRows) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params;
     if (!params || params.elementId !== 'detail1-span') continue;
     const origin = new THREE.Vector3().fromArray(params.origin || []);
@@ -7413,7 +7424,7 @@ function facadeDetail4RowMatches(row, box, normal) {
 
 function facadeDetail4Exists(box, normal) {
   return (state.facadeRows || [])
-    .some((row) => facadeDetail4RowMatches(row, box, normal));
+    .some((row) => facadeRowHasVisibleSheet(row) && facadeDetail4RowMatches(row, box, normal));
 }
 
 /**
@@ -7428,6 +7439,7 @@ function facadeDetail4OutwardHint(box, widthAxis) {
   let nearest = null;
   let upSlope = null;
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.elementId === 'detail4' || params.detail === true) continue;
     if (params.elementId === 'torblechkappe' || params.elementId === 'torblende-senkrecht') {
@@ -7815,7 +7827,7 @@ function facadeTorblendeParams(box, normal, element = state.facadeElement) {
 }
 
 function captureFacadeCornerWall(sheet) {
-  if (!sheet || !Number.isInteger(sheet.rowIndex)) return null;
+  if (!sheet || !isFacadeSheetVisible(sheet) || !Number.isInteger(sheet.rowIndex)) return null;
   const row = state.facadeRows?.[sheet.rowIndex];
   const params = row?.params;
   if (!params) return null;
@@ -7903,7 +7915,8 @@ function facadeCornerWallTopAt(wall, t) {
   let best = null;
   for (const child of wall.row.group.children) {
     const sheet = child.userData?.facadeSheet;
-    if (!sheet || !Number.isFinite(sheet.visibleWidth) || !Number.isFinite(sheet.leftOffset)) {
+    if (!sheet || child.visible === false || sheet.hidden === true) continue;
+    if (!Number.isFinite(sheet.visibleWidth) || !Number.isFinite(sheet.leftOffset)) {
       continue;
     }
     const local = t - sheet.leftOffset;
@@ -7927,6 +7940,9 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
   const silent = options.silent === true;
   const commit = options.commit !== false;
   if (!startWall || !endWall || startWall.row === endWall.row) return null;
+  if (!facadeRowHasVisibleSheet(startWall.row) || !facadeRowHasVisibleSheet(endWall.row)) {
+    return null;
+  }
   const nA = startWall.normal;
   const nB = endWall.normal;
   const det = nA.x * nB.z - nA.z * nB.x;
@@ -8051,11 +8067,13 @@ function createFacadeOuterCornerRow(startWall, endWall, options = {}) {
 }
 
 function facadeCornerWallFromRow(row, rowIndex) {
+  if (!facadeRowHasVisibleSheet(row)) return null;
   for (const mesh of row.group.children) {
     const sheet = mesh.userData?.facadeSheet;
     if (!sheet || mesh.userData?.facadeProxy) continue;
     sheet.rowIndex = rowIndex;
-    return captureFacadeCornerWall(sheet);
+    const wall = captureFacadeCornerWall(sheet);
+    if (wall) return wall;
   }
   return null;
 }
@@ -8064,6 +8082,7 @@ function facadeCornerExists(params) {
   const [x, y, z] = params.origin;
   const [ax, ay, az] = params.axisX;
   return state.facadeRows.some((row) => {
+    if (!facadeRowHasVisibleSheet(row)) return false;
     const existing = row.params;
     if (existing?.elementId !== 'profil-aussenecke') return false;
     if (!Array.isArray(existing.origin) || !Array.isArray(existing.axisX)) return false;
@@ -8104,6 +8123,7 @@ async function autoPlaceOuterCorner(element = state.facadeElement) {
   refreshFacadeSheets(false);
   const candidates = [];
   state.facadeRows.forEach((row, rowIndex) => {
+    if (!facadeRowHasVisibleSheet(row)) return;
     const elementId = row.params?.elementId;
     if (elementId !== 'wandtrapezblech' && elementId !== 'bsh3' && elementId !== 'bsh4') return;
     const wall = facadeCornerWallFromRow(row, rowIndex);
@@ -8602,6 +8622,7 @@ function facadeDetail1FrontHint(box, shortAxis) {
   let best = null;
   let upSlope = null;
   for (const row of state.facadeRows || []) {
+    if (!facadeRowHasVisibleSheet(row)) continue;
     const params = row.params || {};
     if (params.elementId === 'detail1-blende'
       || params.elementId === 'detail1-span'
@@ -8786,7 +8807,9 @@ async function autoPlaceDetail1(element = state.facadeElement) {
   }
 
   if (!paramsList.length) {
-    const existing = state.facadeRows.some((row) => row.params?.detail === true);
+    const existing = state.facadeRows.some((row) => (
+      facadeRowHasVisibleSheet(row) && row.params?.detail === true
+    ));
     toast(
       existing ? t('facadeDetailAutoAlready') : t('facadeDetailAutoNothing'),
       'info',
@@ -8903,7 +8926,7 @@ async function autoPlaceDetail4(element = state.facadeElement) {
 
   if (!hits.length) {
     const existing = state.facadeRows
-      .some((row) => row.params?.elementId === 'detail4');
+      .some((row) => facadeRowHasVisibleSheet(row) && row.params?.elementId === 'detail4');
     toast(
       existing ? t('facadeDetail4AutoAlready') : t('facadeDetail4AutoNothing'),
       'info',
@@ -9747,6 +9770,7 @@ function registerFacadeEvents() {
     setFacadePanelOpen(!state.facadePanelOpen);
   });
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
+  dom.btnShowAllFacadeElements.addEventListener('click', showAllFacadeElements);
   dom.btnFacadePanelChip.addEventListener('click', () => setFacadePanelOpen(true));
 
   for (const [button, mode] of [
