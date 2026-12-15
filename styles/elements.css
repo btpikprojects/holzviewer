@@ -328,6 +328,153 @@
     text-align: center;
   }
 
+  .group-shader-btn {
+    flex: none;
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--dim);
+    font-family: var(--font);
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    cursor: pointer;
+    transition: color .16s, border-color .16s, background .16s;
+  }
+
+  .group-shader-btn:hover {
+    color: var(--text);
+    border-color: rgba(255, 255, 255, .22);
+    background: rgba(255, 255, 255, .07);
+  }
+
+  .group-shader-btn.is-active {
+    color: var(--accent);
+    border-color: rgba(215, 255, 99, .32);
+    background: var(--accent-soft);
+  }
+
+  .group-shader-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 5px 6px 27px;
+    padding: 8px 9px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, .16);
+  }
+
+  .group-shader-panel [hidden] { display: none !important; }
+  .element-group.collapsed .group-shader-panel { display: none; }
+
+  .group-shader-preview-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .group-shader-preview {
+    flex: none;
+    width: 54px;
+    height: 36px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 3px;
+    background: #1b1f27;
+    object-fit: cover;
+  }
+
+  .group-shader-preview-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 9.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-shader-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    color: var(--muted);
+    font-size: 9.5px;
+  }
+
+  .group-shader-row > span:first-child {
+    flex: none;
+    min-width: 74px;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+  }
+
+  .group-shader-select {
+    flex: 1;
+    min-width: 0;
+    height: 25px;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, .13);
+    border-radius: 3px;
+    background: #12161d;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 9.5px;
+    outline: none;
+  }
+
+  .group-shader-select:focus {
+    border-color: rgba(215, 255, 99, .42);
+  }
+
+  .group-shader-row input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    height: 18px;
+    accent-color: var(--accent);
+  }
+
+  .group-shader-value {
+    flex: none;
+    width: 30px;
+    text-align: right;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 8px;
+  }
+
+  .group-shader-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .group-shader-action {
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 3px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+  }
+
+  .group-shader-action:hover {
+    color: var(--text);
+    border-color: rgba(255, 154, 47, .4);
+    background: rgba(255, 154, 47, .09);
+  }
+
   .eye-btn {
     flex: none;
     width: 25px;

@@ -1,6 +1,7 @@
 ﻿/* ---------- facade mode ---------- */
 
 const facadeRaycaster = new THREE.Raycaster();
+let facadeCornerHoverSheet = null;
 const facadeDown = new THREE.Vector3(0, -1, 0);
 const facadeUp = new THREE.Vector3(0, 1, 0);
 const facadePickMaterial = new THREE.MeshBasicMaterial({
@@ -283,7 +284,7 @@ function facadePointerRay(clientX, clientY) {
   return facadeRaycaster.ray.clone();
 }
 
-function pickFacadePoint(clientX, clientY) {
+function pickFacadePoint(clientX, clientY, options = {}) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
 
@@ -318,6 +319,13 @@ function pickFacadePoint(clientX, clientY) {
     }
     return null;
   };
+
+  // Manual wall placement can start on any visible non-concrete element,
+  // including beams and boards in front of a wall, not only wall groups.
+  if (options?.anyElementFirst === true) {
+    const anyHit = hitFrom(elementPickTargets());
+    if (anyHit) return anyHit;
+  }
 
   const wallTargets = (state.facadeWallTargets || [])
     .filter((element) => element.object && isEffectivelyVisible(element.object))
@@ -1995,6 +2003,7 @@ const FACADE_GROUP_LABEL = 'wandtrapezblezh';
 const FACADE_DETAIL_TYPE_KEY = 'detail1';
 
 function clearFacadeSheetOutline() {
+  facadeCornerHoverSheet = null;
   for (const child of [...facadeSelectionGroup.children]) {
     facadeSelectionGroup.remove(child);
     child.geometry?.dispose?.();

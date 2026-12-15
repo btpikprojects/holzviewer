@@ -144,6 +144,26 @@ function buildFacadeSheetOutline(sheet) {
   facadeSelectionGroup.visible = true;
 }
 
+function facadeCornerSheetAccept(captured = new Map()) {
+  return (candidate) => {
+    if (!captured.has(candidate)) {
+      captured.set(candidate, captureFacadeCornerWall(candidate));
+    }
+    return Boolean(captured.get(candidate));
+  };
+}
+
+function updateFacadeCornerSheetHighlight(sheet) {
+  const target = sheet || state.facadeCornerStart?.sheet || null;
+  if (target === facadeCornerHoverSheet) return;
+  if (target) {
+    buildFacadeSheetOutline(target);
+    facadeCornerHoverSheet = target;
+  } else {
+    clearFacadeSheetOutline();
+  }
+}
+
 function selectFacadeSheet(sheet) {
   if (state.facadeCutMode) return;
   if (!sheet || !sheet.mesh?.parent) return;
@@ -4179,6 +4199,7 @@ async function enterFacadeMode() {
   state.facadeTorblendeMode = facadeDetailPlacement && facadeDetailMode === 'torblende-senkrecht';
   state.facadeOuterCornerMode = facadeDetailPlacement && facadeDetailMode === 'outer-corner';
   state.facadeCornerStart = null;
+  if (state.facadeOuterCornerMode) clearFacadeSheetOutline();
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -4240,8 +4261,10 @@ function exitFacadeMode() {
   state.facadeDetail4Mode = false;
   state.facadeTorblechMode = false;
   state.facadeTorblendeMode = false;
+  const wasCornerPlacement = state.facadeOuterCornerMode || Boolean(state.facadeCornerStart);
   state.facadeOuterCornerMode = false;
   state.facadeCornerStart = null;
+  if (wasCornerPlacement) clearFacadeSheetOutline();
   state.facadeBaseDrag = null;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -4363,7 +4386,8 @@ function updateFacadeManualRoofPreview(eaveFrame, roofFrame, force = false) {
 }
 
 function pickFacadeManualWallPoint(clientX, clientY) {
-  return pickFacadePoint(clientX, clientY) || pickFacadeBasePoint(clientX, clientY);
+  return pickFacadePoint(clientX, clientY, { anyElementFirst: true })
+    || pickFacadeBasePoint(clientX, clientY);
 }
 
 function pickFacadeManualRoofPoint(clientX, clientY) {
@@ -5506,12 +5530,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
 
   if (state.facadeOuterCornerMode) {
     const captured = new Map();
-    const acceptCornerSheet = (candidate) => {
-      if (!captured.has(candidate)) {
-        captured.set(candidate, captureFacadeCornerWall(candidate));
-      }
-      return Boolean(captured.get(candidate));
-    };
+    const acceptCornerSheet = facadeCornerSheetAccept(captured);
     const sheet = pickFacadeSheetAt(
       clientX,
       clientY,
@@ -5533,6 +5552,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       const marker = new THREE.Vector3();
       sheet.mesh?.getWorldPosition?.(marker);
       setFacadeMarker(marker);
+      updateFacadeCornerSheetHighlight(sheet);
       updateFacadeHud();
       return;
     }
@@ -5542,6 +5562,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     }
     createFacadeOuterCornerRow(state.facadeCornerStart, wall);
     state.facadeCornerStart = null;
+    clearFacadeSheetOutline();
     resetFacadeRoofPlacement();
     return;
   }
@@ -9102,6 +9123,19 @@ function updateFacadeCursor(clientX, clientY) {
     return;
   }
 
+  if (state.facadeOuterCornerMode) {
+    clearHoverHighlight();
+    hideRulerCursor();
+    const sheet = pickFacadeSheetAt(
+      clientX,
+      clientY,
+      facadeCornerSheetAccept(),
+      { ignoreModelOcclusion: true },
+    );
+    updateFacadeCornerSheetHighlight(sheet);
+    return;
+  }
+
   if (state.facadeRoofManualMode) {
     const hit = pickFacadeManualRoofPoint(clientX, clientY);
     if (!hit) {
@@ -9452,7 +9486,7 @@ function renderFacadeElements() {
       name.append(auto);
     }
 
-    if (element.id === 'wandtrapezblech') {
+    if (element.id === 'wandtrapezblech' || element.id === 'bsh4') {
       const manual = document.createElement('button');
       manual.type = 'button';
       manual.className = 'facade-manual-wall-btn';

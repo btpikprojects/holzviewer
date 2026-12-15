@@ -173,6 +173,8 @@ function buildElementsPanel(root, panelMode = 'obj') {
 
   state.elements = [];
   state.elementGroups = [];
+  resetMeshBaseMaterials();
+  rememberMeshBaseMaterials(root);
 
   let panelGroups = panelMode === 'dae' ? collectDaeGroups(root) : collectObjGroups(root);
   dom.elementsGroupNote.textContent = panelMode === 'dae' ? t('byDae') : t('byMaterial');
@@ -247,7 +249,15 @@ function buildElementsPanel(root, panelMode = 'obj') {
     const groupEye = makeEyeControl();
     groupEye.button.classList.add('group-eye');
 
-    head.append(caret, dot, groupName, count, groupEye.button);
+    const shaderButton = document.createElement('button');
+    shaderButton.type = 'button';
+    shaderButton.className = 'group-shader-btn';
+    shaderButton.textContent = t('groupShader');
+    shaderButton.title = `${t('groupShaderHint')}: ${group.label}`;
+    shaderButton.setAttribute('aria-label', `${t('groupShaderHint')}: ${group.label}`);
+    shaderButton.setAttribute('aria-expanded', 'false');
+
+    head.append(caret, dot, groupName, count, shaderButton, groupEye.button);
 
     const items = document.createElement('div');
     items.className = 'element-items';
@@ -261,7 +271,10 @@ function buildElementsPanel(root, panelMode = 'obj') {
       eye: groupEye.button,
       eyeUse: groupEye.use,
       itemsEl: items,
+      shaderButton,
     };
+    const shaderPanel = createGroupShaderPanel(groupState);
+    groupState.shaderButton = shaderButton;
 
     group.elements.forEach((element) => {
       const index = state.elements.length;
@@ -303,9 +316,10 @@ function buildElementsPanel(root, panelMode = 'obj') {
       state.elements.push(element);
     });
 
-    groupEl.append(head, items);
+    groupEl.append(head, shaderPanel, items);
     fragment.append(groupEl);
     if (groupState.collapsed) setGroupCollapsed(groupState, true);
+    syncGroupShaderUi(groupState);
     state.elementGroups.push(groupState);
   });
 
@@ -505,6 +519,7 @@ function disposeObject(root) {
 }
 
 function clearModel() {
+  disposeAllGroupShaderResources();
   const batchTextures = new Set();
   for (const batch of state.batches) {
     const material = batch.material;

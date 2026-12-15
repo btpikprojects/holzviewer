@@ -323,6 +323,7 @@ function applyLanguage() {
   document.querySelector('.drop-inner span').textContent = t('dropSub');
 
   updateFileSub();
+  for (const group of state.elementGroups) syncGroupShaderUi(group);
   if (dom.elementsSearch.value.trim()) applyElementSearch();
   else updatePanelMeta();
   updateSelectionBar();

@@ -295,6 +295,18 @@ function redoHistory() {
 }
 
 function onElementsListClick(event) {
+  const shaderButton = event.target.closest?.('.group-shader-btn');
+  if (shaderButton) {
+    const groupEl = shaderButton.closest('.element-group');
+    const group = groupEl ? state.elementGroups[Number(groupEl.dataset.group)] : null;
+    if (!group) return;
+    if (group.collapsed) setGroupCollapsed(group, false);
+    group.shaderOpen = !group.shaderOpen;
+    syncGroupShaderPanel(group);
+    return;
+  }
+  if (event.target.closest?.('.group-shader-panel')) return;
+
   const eye = event.target.closest?.('.eye-btn');
   if (eye) {
     const item = eye.closest('.element-item');
