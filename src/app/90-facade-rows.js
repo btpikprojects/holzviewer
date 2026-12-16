@@ -1989,6 +1989,27 @@ function updateFacadeModePanel() {
       ? t('facadeModeCutTitle')
       : t('facadeModeCutUnavailable');
   }
+  if (dom.btnFacadeModeOpeningCut) {
+    const label = dom.btnFacadeModeOpeningCut.querySelector('.facade-mode-label');
+    if (label) label.textContent = t('facadeOpeningCutButton');
+    const supported = Boolean(row) && facadeRowSupportsOpeningCut(row);
+    dom.btnFacadeModeOpeningCut.disabled = !supported;
+    dom.btnFacadeModeOpeningCut.title = supported
+      ? t('facadeOpeningCutTitle')
+      : t('facadeOpeningCutUnavailable');
+    const active = Boolean(state.facadeCutMode && state.facadeCutKind === 'opening');
+    dom.btnFacadeModeOpeningCut.setAttribute('aria-pressed', String(active));
+    dom.btnFacadeModeOpeningCut.classList.toggle('active', active);
+  }
+  if (dom.btnFacadeModeTwoPlaneCut) {
+    const label = dom.btnFacadeModeTwoPlaneCut.querySelector('.facade-mode-label');
+    if (label) label.textContent = t('facadeTwoPlaneCutButton');
+    dom.btnFacadeModeTwoPlaneCut.disabled = !row;
+    dom.btnFacadeModeTwoPlaneCut.title = t('facadeTwoPlaneCutTitle');
+    const active = Boolean(state.facadeCutMode && state.facadeCutKind === 'two-plane');
+    dom.btnFacadeModeTwoPlaneCut.setAttribute('aria-pressed', String(active));
+    dom.btnFacadeModeTwoPlaneCut.classList.toggle('active', active);
+  }
 }
 
 function updateFacadeHud() {
@@ -1996,10 +2017,25 @@ function updateFacadeHud() {
   updateFacadeModePanel();
 
   if (state.facadeCutMode) {
-    dom.facadeHudText.textContent = state.facadeCutStage === 'side'
-      ? t('facadeWallCutHintSide')
-      : t('facadeWallCutHintPlane');
-    dom.facadeHudMeta.textContent = t('facadeWallCutMeta');
+    if (state.facadeCutKind === 'opening') {
+      const count = Array.isArray(state.facadeOpeningCutPoints)
+        ? state.facadeOpeningCutPoints.length
+        : 0;
+      dom.facadeHudText.textContent = t('facadeOpeningCutHint', { n: count });
+      dom.facadeHudMeta.textContent = t('facadeOpeningCutMeta');
+    } else if (state.facadeCutKind === 'two-plane') {
+      dom.facadeHudText.textContent = state.facadeCutStage === 'first-plane'
+        ? t('facadeTwoPlaneCutHintFirst')
+        : (state.facadeCutStage === 'second-plane'
+          ? t('facadeTwoPlaneCutHintSecond')
+          : t('facadeTwoPlaneCutHintSide'));
+      dom.facadeHudMeta.textContent = t('facadeTwoPlaneCutMeta');
+    } else {
+      dom.facadeHudText.textContent = state.facadeCutStage === 'side'
+        ? t('facadeWallCutHintSide')
+        : t('facadeWallCutHintPlane');
+      dom.facadeHudMeta.textContent = t('facadeWallCutMeta');
+    }
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }
@@ -2590,9 +2626,17 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeRowHidden(rowIndex, rowParams.hidden !== true);
     });
 
-    const cutCount = Array.isArray(rowParams.cutPlanes)
+    const cutPlaneCount = Array.isArray(rowParams.cutPlanes)
       ? rowParams.cutPlanes.length
       : (rowParams.cutPlane ? 1 : 0);
+    const cutWedgeCount = Array.isArray(rowParams.cutWedges)
+      ? rowParams.cutWedges.length * 2
+      : 0;
+    const cutCount = cutPlaneCount + cutWedgeCount;
+    const openingCount = Array.isArray(rowParams.openingCuts)
+      ? rowParams.openingCuts.length
+      : 0;
+    const supportsOpeningCut = facadeRowSupportsOpeningCut(row);
     let rowCut = null;
     if (rowParams.manualWall === true || rowParams.manualRoof === true) {
       rowCut = document.createElement('button');
@@ -2613,6 +2657,26 @@ function renderFacadeSheetPanel(openPanel = false) {
       });
       rowCut.addEventListener('keydown', (event) => event.stopPropagation());
     }
+    let rowOpeningCut = null;
+    if (supportsOpeningCut) {
+      rowOpeningCut = document.createElement('button');
+      rowOpeningCut.type = 'button';
+      rowOpeningCut.className = 'facade-row-opening-cut';
+      rowOpeningCut.setAttribute('aria-label', `${t('facadeOpeningCutButton')}: ${name.textContent}`);
+      rowOpeningCut.title = t('facadeOpeningCutTitle');
+      rowOpeningCut.append(document.createTextNode(t('facadeOpeningCutShortButton')));
+      if (openingCount) {
+        const badge = document.createElement('span');
+        badge.className = 'facade-row-cut-count';
+        badge.textContent = `×${openingCount}`;
+        rowOpeningCut.append(badge);
+      }
+      rowOpeningCut.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startFacadeOpeningCut(rowIndex);
+      });
+      rowOpeningCut.addEventListener('keydown', (event) => event.stopPropagation());
+    }
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -2627,6 +2691,7 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     head.append(caret, dot, name, count, rowFocus);
     if (rowCut) head.append(rowCut);
+    if (rowOpeningCut) head.append(rowOpeningCut);
     head.append(rowEye.button, remove);
 
     const toggle = () => {
@@ -2741,6 +2806,55 @@ function renderFacadeSheetPanel(openPanel = false) {
         cutActions.append(cutClear);
       }
       settings.append(cutActions);
+
+      if (supportsOpeningCut) {
+        const openingActions = document.createElement('div');
+        openingActions.className = 'facade-cut-actions';
+        const openingButton = document.createElement('button');
+        openingButton.type = 'button';
+        openingButton.className = 'facade-color-btn facade-cut-btn facade-opening-cut-btn';
+        const openingLabel = document.createElement('span');
+        openingLabel.className = 'facade-setting-label';
+        openingLabel.textContent = t('facadeOpeningCutButton');
+        const openingState = document.createElement('span');
+        openingState.className = 'facade-color-name';
+        openingState.textContent = openingCount ? `× ${openingCount}` : '';
+        openingButton.append(openingLabel, openingState);
+        openingButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          startFacadeOpeningCut(rowIndex);
+        });
+        openingActions.append(openingButton);
+        if (openingCount) {
+          const openingClear = document.createElement('button');
+          openingClear.type = 'button';
+          openingClear.className = 'facade-cut-clear';
+          openingClear.textContent = t('facadeOpeningCutRemoveAll');
+          openingClear.addEventListener('click', (event) => {
+            event.stopPropagation();
+            removeFacadeOpeningCuts(rowIndex);
+          });
+          openingActions.append(openingClear);
+        }
+        settings.append(openingActions);
+      }
+
+      const twoPlaneActions = document.createElement('div');
+      twoPlaneActions.className = 'facade-cut-actions';
+      const twoPlaneButton = document.createElement('button');
+      twoPlaneButton.type = 'button';
+      twoPlaneButton.className = 'facade-color-btn facade-cut-btn facade-two-plane-cut-btn';
+      const twoPlaneLabel = document.createElement('span');
+      twoPlaneLabel.className = 'facade-setting-label';
+      twoPlaneLabel.textContent = t('facadeTwoPlaneCutButton');
+      twoPlaneButton.append(twoPlaneLabel);
+      twoPlaneButton.title = t('facadeTwoPlaneCutTitle');
+      twoPlaneButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startFacadeTwoPlaneCut(rowIndex);
+      });
+      twoPlaneActions.append(twoPlaneButton);
+      settings.append(twoPlaneActions);
     }
 
     const isGatesRow = rowParams.elementId === 'gates';
@@ -3241,11 +3355,8 @@ function facadeSheetLengthLocalAxis(params) {
 }
 
 function facadeSheetVisibleLength(mesh, localAxis, fallback) {
-  const planes = mesh?.material?.clippingPlanes;
-  if (!Array.isArray(planes) || !planes.length) return fallback;
-
   const points = facadeClippedMeshPoints(mesh);
-  if (!points.length) return 0;
+  if (!points.length) return fallback;
   const axis = localAxis.clone().transformDirection(mesh.matrixWorld).normalize();
   let min = Infinity;
   let max = -Infinity;
@@ -3268,7 +3379,10 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     const cutPlanes = Array.isArray(row.params?.cutPlanes)
       ? row.params.cutPlanes
       : (row.params?.cutPlane ? [row.params.cutPlane] : []);
-    const lengthAxis = cutPlanes.length ? facadeSheetLengthLocalAxis(row.params) : null;
+    const cutWedges = Array.isArray(row.params?.cutWedges) ? row.params.cutWedges : [];
+    const lengthAxis = cutPlanes.length || cutWedges.length
+      ? facadeSheetLengthLocalAxis(row.params)
+      : null;
     let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;

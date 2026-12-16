@@ -1183,7 +1183,8 @@
     font-size: 9px;
   }
 
-  .facade-row-cut {
+  .facade-row-cut,
+  .facade-row-opening-cut {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -1201,7 +1202,8 @@
     cursor: pointer;
   }
 
-  .facade-row-cut:hover {
+  .facade-row-cut:hover,
+  .facade-row-opening-cut:hover {
     background: rgba(127, 212, 255, .16);
     color: #e3f5ff;
   }

@@ -140,6 +140,14 @@ function normalizeRow(value, index) {
     }
     const roofCutPlanes = normalizeCutPlanes(value, `row ${index}`);
     if (roofCutPlanes.length) row.cutPlanes = roofCutPlanes;
+    const roofOpeningCuts = normalizeOpeningCuts(
+      value,
+      `row ${index}`,
+      value.elementId === 'trapezblech',
+    );
+    if (roofOpeningCuts.length) row.openingCuts = roofOpeningCuts;
+    const roofCutWedges = normalizeCutWedges(value, `row ${index}`, true);
+    if (roofCutWedges.length) row.cutWedges = roofCutWedges;
     return row;
   }
 
@@ -165,6 +173,8 @@ function normalizeRow(value, index) {
     if (bottomProfile) row.bottomProfile = bottomProfile;
     const baseCutPlanes = normalizeCutPlanes(value, `row ${index}`);
     if (baseCutPlanes.length) row.cutPlanes = baseCutPlanes;
+    normalizeOpeningCuts(value, `row ${index}`, false);
+    normalizeCutWedges(value, `row ${index}`, false);
     return row;
   }
 
@@ -198,6 +208,8 @@ function normalizeRow(value, index) {
     }
     const blendeCutPlanes = normalizeCutPlanes(value, `row ${index}`);
     if (blendeCutPlanes.length) row.cutPlanes = blendeCutPlanes;
+    normalizeOpeningCuts(value, `row ${index}`, false);
+    normalizeCutWedges(value, `row ${index}`, false);
     return row;
   }
 
@@ -220,6 +232,14 @@ function normalizeRow(value, index) {
   }
   const cutPlanes = normalizeCutPlanes(value, `row ${index}`);
   if (cutPlanes.length) row.cutPlanes = cutPlanes;
+  const openingCuts = normalizeOpeningCuts(
+    value,
+    `row ${index}`,
+    value.elementId === 'wandtrapezblech',
+  );
+  if (openingCuts.length) row.openingCuts = openingCuts;
+  const cutWedges = normalizeCutWedges(value, `row ${index}`, true);
+  if (cutWedges.length) row.cutWedges = cutWedges;
   return row;
 }
 
@@ -246,6 +266,80 @@ function normalizeRotationPivot(value, label) {
   return value.map((entry, component) => (
     normalizeFinite(entry, `${label} rotationPivot[${component}]`)
   ));
+}
+
+function normalizeOpeningCuts(value, label, supported) {
+  if (value.openingCuts == null) return [];
+  if (!Array.isArray(value.openingCuts)) {
+    throw invalid(`Facade ${label} openingCuts must be an array.`);
+  }
+  if (!value.openingCuts.length) return [];
+  if (!supported) {
+    throw invalid(`Facade ${label} does not support openingCuts.`);
+  }
+  if (value.openingCuts.length > 200) {
+    throw invalid(`Facade ${label} openingCuts has too many openings.`);
+  }
+  return value.openingCuts.map((opening, openingIndex) => {
+    const openingLabel = `${label} openingCuts[${openingIndex}]`;
+    if (!opening || typeof opening !== 'object' || Array.isArray(opening)) {
+      throw invalid(`Facade ${openingLabel} must be an object.`);
+    }
+    if (!Array.isArray(opening.points) || opening.points.length !== 4) {
+      throw invalid(`Facade ${openingLabel} must have four points.`);
+    }
+    return {
+      points: opening.points.map((point, pointIndex) => {
+        if (!Array.isArray(point) || point.length !== 2) {
+          throw invalid(`Facade ${openingLabel} point ${pointIndex} must have two coordinates.`);
+        }
+        return [
+          normalizeFinite(point[0], `${openingLabel} point ${pointIndex} t`),
+          normalizeFinite(point[1], `${openingLabel} point ${pointIndex} y`),
+        ];
+      }),
+    };
+  });
+}
+
+function normalizeCutWedges(value, label, supported) {
+  if (value.cutWedges == null) return [];
+  if (!Array.isArray(value.cutWedges)) {
+    throw invalid(`Facade ${label} cutWedges must be an array.`);
+  }
+  if (!value.cutWedges.length) return [];
+  if (!supported) throw invalid(`Facade ${label} does not support cutWedges.`);
+  if (value.cutWedges.length > 200) {
+    throw invalid(`Facade ${label} cutWedges has too many wedges.`);
+  }
+  return value.cutWedges.map((wedge, wedgeIndex) => {
+    const wedgeLabel = `${label} cutWedges[${wedgeIndex}]`;
+    if (!wedge || typeof wedge !== 'object' || Array.isArray(wedge)) {
+      throw invalid(`Facade ${wedgeLabel} must be an object.`);
+    }
+    if (!Array.isArray(wedge.points) || wedge.points.length < 3 || wedge.points.length > 16) {
+      throw invalid(`Facade ${wedgeLabel} must have 3 to 16 points.`);
+    }
+    const points = wedge.points.map((point, pointIndex) => {
+      if (!Array.isArray(point) || point.length !== 2) {
+        throw invalid(`Facade ${wedgeLabel} point ${pointIndex} must have two coordinates.`);
+      }
+      return [
+        normalizeFinite(point[0], `${wedgeLabel} point ${pointIndex} t`),
+        normalizeFinite(point[1], `${wedgeLabel} point ${pointIndex} y`),
+      ];
+    });
+    let area = 0;
+    for (let index = 0; index < points.length; index += 1) {
+      const a = points[index];
+      const b = points[(index + 1) % points.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    if (Math.abs(area) < 1e-8) {
+      throw invalid(`Facade ${wedgeLabel} must have a non-zero area.`);
+    }
+    return { points };
+  });
 }
 
 function normalizeCutPlanes(value, label) {

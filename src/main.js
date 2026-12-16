@@ -12032,6 +12032,27 @@ function updateFacadeModePanel() {
       ? t('facadeModeCutTitle')
       : t('facadeModeCutUnavailable');
   }
+  if (dom.btnFacadeModeOpeningCut) {
+    const label = dom.btnFacadeModeOpeningCut.querySelector('.facade-mode-label');
+    if (label) label.textContent = t('facadeOpeningCutButton');
+    const supported = Boolean(row) && facadeRowSupportsOpeningCut(row);
+    dom.btnFacadeModeOpeningCut.disabled = !supported;
+    dom.btnFacadeModeOpeningCut.title = supported
+      ? t('facadeOpeningCutTitle')
+      : t('facadeOpeningCutUnavailable');
+    const active = Boolean(state.facadeCutMode && state.facadeCutKind === 'opening');
+    dom.btnFacadeModeOpeningCut.setAttribute('aria-pressed', String(active));
+    dom.btnFacadeModeOpeningCut.classList.toggle('active', active);
+  }
+  if (dom.btnFacadeModeTwoPlaneCut) {
+    const label = dom.btnFacadeModeTwoPlaneCut.querySelector('.facade-mode-label');
+    if (label) label.textContent = t('facadeTwoPlaneCutButton');
+    dom.btnFacadeModeTwoPlaneCut.disabled = !row;
+    dom.btnFacadeModeTwoPlaneCut.title = t('facadeTwoPlaneCutTitle');
+    const active = Boolean(state.facadeCutMode && state.facadeCutKind === 'two-plane');
+    dom.btnFacadeModeTwoPlaneCut.setAttribute('aria-pressed', String(active));
+    dom.btnFacadeModeTwoPlaneCut.classList.toggle('active', active);
+  }
 }
 
 function updateFacadeHud() {
@@ -12039,10 +12060,25 @@ function updateFacadeHud() {
   updateFacadeModePanel();
 
   if (state.facadeCutMode) {
-    dom.facadeHudText.textContent = state.facadeCutStage === 'side'
-      ? t('facadeWallCutHintSide')
-      : t('facadeWallCutHintPlane');
-    dom.facadeHudMeta.textContent = t('facadeWallCutMeta');
+    if (state.facadeCutKind === 'opening') {
+      const count = Array.isArray(state.facadeOpeningCutPoints)
+        ? state.facadeOpeningCutPoints.length
+        : 0;
+      dom.facadeHudText.textContent = t('facadeOpeningCutHint', { n: count });
+      dom.facadeHudMeta.textContent = t('facadeOpeningCutMeta');
+    } else if (state.facadeCutKind === 'two-plane') {
+      dom.facadeHudText.textContent = state.facadeCutStage === 'first-plane'
+        ? t('facadeTwoPlaneCutHintFirst')
+        : (state.facadeCutStage === 'second-plane'
+          ? t('facadeTwoPlaneCutHintSecond')
+          : t('facadeTwoPlaneCutHintSide'));
+      dom.facadeHudMeta.textContent = t('facadeTwoPlaneCutMeta');
+    } else {
+      dom.facadeHudText.textContent = state.facadeCutStage === 'side'
+        ? t('facadeWallCutHintSide')
+        : t('facadeWallCutHintPlane');
+      dom.facadeHudMeta.textContent = t('facadeWallCutMeta');
+    }
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }
@@ -12633,9 +12669,17 @@ function renderFacadeSheetPanel(openPanel = false) {
       setFacadeRowHidden(rowIndex, rowParams.hidden !== true);
     });
 
-    const cutCount = Array.isArray(rowParams.cutPlanes)
+    const cutPlaneCount = Array.isArray(rowParams.cutPlanes)
       ? rowParams.cutPlanes.length
       : (rowParams.cutPlane ? 1 : 0);
+    const cutWedgeCount = Array.isArray(rowParams.cutWedges)
+      ? rowParams.cutWedges.length * 2
+      : 0;
+    const cutCount = cutPlaneCount + cutWedgeCount;
+    const openingCount = Array.isArray(rowParams.openingCuts)
+      ? rowParams.openingCuts.length
+      : 0;
+    const supportsOpeningCut = facadeRowSupportsOpeningCut(row);
     let rowCut = null;
     if (rowParams.manualWall === true || rowParams.manualRoof === true) {
       rowCut = document.createElement('button');
@@ -12656,6 +12700,26 @@ function renderFacadeSheetPanel(openPanel = false) {
       });
       rowCut.addEventListener('keydown', (event) => event.stopPropagation());
     }
+    let rowOpeningCut = null;
+    if (supportsOpeningCut) {
+      rowOpeningCut = document.createElement('button');
+      rowOpeningCut.type = 'button';
+      rowOpeningCut.className = 'facade-row-opening-cut';
+      rowOpeningCut.setAttribute('aria-label', `${t('facadeOpeningCutButton')}: ${name.textContent}`);
+      rowOpeningCut.title = t('facadeOpeningCutTitle');
+      rowOpeningCut.append(document.createTextNode(t('facadeOpeningCutShortButton')));
+      if (openingCount) {
+        const badge = document.createElement('span');
+        badge.className = 'facade-row-cut-count';
+        badge.textContent = `×${openingCount}`;
+        rowOpeningCut.append(badge);
+      }
+      rowOpeningCut.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startFacadeOpeningCut(rowIndex);
+      });
+      rowOpeningCut.addEventListener('keydown', (event) => event.stopPropagation());
+    }
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -12670,6 +12734,7 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     head.append(caret, dot, name, count, rowFocus);
     if (rowCut) head.append(rowCut);
+    if (rowOpeningCut) head.append(rowOpeningCut);
     head.append(rowEye.button, remove);
 
     const toggle = () => {
@@ -12784,6 +12849,55 @@ function renderFacadeSheetPanel(openPanel = false) {
         cutActions.append(cutClear);
       }
       settings.append(cutActions);
+
+      if (supportsOpeningCut) {
+        const openingActions = document.createElement('div');
+        openingActions.className = 'facade-cut-actions';
+        const openingButton = document.createElement('button');
+        openingButton.type = 'button';
+        openingButton.className = 'facade-color-btn facade-cut-btn facade-opening-cut-btn';
+        const openingLabel = document.createElement('span');
+        openingLabel.className = 'facade-setting-label';
+        openingLabel.textContent = t('facadeOpeningCutButton');
+        const openingState = document.createElement('span');
+        openingState.className = 'facade-color-name';
+        openingState.textContent = openingCount ? `× ${openingCount}` : '';
+        openingButton.append(openingLabel, openingState);
+        openingButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          startFacadeOpeningCut(rowIndex);
+        });
+        openingActions.append(openingButton);
+        if (openingCount) {
+          const openingClear = document.createElement('button');
+          openingClear.type = 'button';
+          openingClear.className = 'facade-cut-clear';
+          openingClear.textContent = t('facadeOpeningCutRemoveAll');
+          openingClear.addEventListener('click', (event) => {
+            event.stopPropagation();
+            removeFacadeOpeningCuts(rowIndex);
+          });
+          openingActions.append(openingClear);
+        }
+        settings.append(openingActions);
+      }
+
+      const twoPlaneActions = document.createElement('div');
+      twoPlaneActions.className = 'facade-cut-actions';
+      const twoPlaneButton = document.createElement('button');
+      twoPlaneButton.type = 'button';
+      twoPlaneButton.className = 'facade-color-btn facade-cut-btn facade-two-plane-cut-btn';
+      const twoPlaneLabel = document.createElement('span');
+      twoPlaneLabel.className = 'facade-setting-label';
+      twoPlaneLabel.textContent = t('facadeTwoPlaneCutButton');
+      twoPlaneButton.append(twoPlaneLabel);
+      twoPlaneButton.title = t('facadeTwoPlaneCutTitle');
+      twoPlaneButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startFacadeTwoPlaneCut(rowIndex);
+      });
+      twoPlaneActions.append(twoPlaneButton);
+      settings.append(twoPlaneActions);
     }
 
     const isGatesRow = rowParams.elementId === 'gates';
@@ -13284,11 +13398,8 @@ function facadeSheetLengthLocalAxis(params) {
 }
 
 function facadeSheetVisibleLength(mesh, localAxis, fallback) {
-  const planes = mesh?.material?.clippingPlanes;
-  if (!Array.isArray(planes) || !planes.length) return fallback;
-
   const points = facadeClippedMeshPoints(mesh);
-  if (!points.length) return 0;
+  if (!points.length) return fallback;
   const axis = localAxis.clone().transformDirection(mesh.matrixWorld).normalize();
   let min = Infinity;
   let max = -Infinity;
@@ -13311,7 +13422,10 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     const cutPlanes = Array.isArray(row.params?.cutPlanes)
       ? row.params.cutPlanes
       : (row.params?.cutPlane ? [row.params.cutPlane] : []);
-    const lengthAxis = cutPlanes.length ? facadeSheetLengthLocalAxis(row.params) : null;
+    const cutWedges = Array.isArray(row.params?.cutWedges) ? row.params.cutWedges : [];
+    const lengthAxis = cutPlanes.length || cutWedges.length
+      ? facadeSheetLengthLocalAxis(row.params)
+      : null;
     let sheetIndex = 0;
     for (const mesh of row.group.children) {
       const sheet = mesh.userData.facadeSheet;
@@ -14011,6 +14125,382 @@ function clearFacadeRows() {
   updateFacadeCollapseAllButton();
 }
 
+function normalizeFacadeOpeningPolygon(points) {
+  if (!Array.isArray(points) || points.length !== 4) return null;
+  const parsed = [];
+  for (const point of points) {
+    const x = Array.isArray(point) ? Number(point[0]) : Number(point?.x);
+    const y = Array.isArray(point) ? Number(point[1]) : Number(point?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    parsed.push(new THREE.Vector2(x, y));
+  }
+  for (let i = 0; i < parsed.length; i += 1) {
+    for (let j = i + 1; j < parsed.length; j += 1) {
+      if (parsed[i].distanceToSquared(parsed[j]) < 1e-8) return null;
+    }
+  }
+  const centroid = new THREE.Vector2();
+  for (const point of parsed) centroid.add(point);
+  centroid.multiplyScalar(1 / parsed.length);
+  parsed.sort((a, b) => (
+    Math.atan2(a.y - centroid.y, a.x - centroid.x)
+      - Math.atan2(b.y - centroid.y, b.x - centroid.x)
+  ));
+  let area2 = 0;
+  for (let i = 0; i < parsed.length; i += 1) {
+    const a = parsed[i];
+    const b = parsed[(i + 1) % parsed.length];
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  if (Math.abs(area2) < 2e-4) return null;
+  if (area2 < 0) parsed.reverse();
+  for (let i = 0; i < parsed.length; i += 1) {
+    const a = parsed[i];
+    const b = parsed[(i + 1) % parsed.length];
+    const c = parsed[(i + 2) % parsed.length];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (cross < -1e-6) return null;
+  }
+  return parsed;
+}
+
+function normalizeFacadeCutWedgePolygon(points) {
+  if (!Array.isArray(points) || points.length < 3 || points.length > 16) return null;
+  const parsed = [];
+  for (const point of points) {
+    const x = Array.isArray(point) ? Number(point[0]) : Number(point?.x);
+    const y = Array.isArray(point) ? Number(point[1]) : Number(point?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    parsed.push(new THREE.Vector2(x, y));
+  }
+  const cleaned = [];
+  for (const point of parsed) {
+    const previous = cleaned[cleaned.length - 1];
+    if (!previous || previous.distanceToSquared(point) > 1e-8) cleaned.push(point);
+  }
+  if (cleaned.length > 1 && cleaned[0].distanceToSquared(cleaned[cleaned.length - 1]) <= 1e-8) {
+    cleaned.pop();
+  }
+  if (cleaned.length < 3) return null;
+  const centroid = new THREE.Vector2();
+  for (const point of cleaned) centroid.add(point);
+  centroid.multiplyScalar(1 / cleaned.length);
+  cleaned.sort((a, b) => (
+    Math.atan2(a.y - centroid.y, a.x - centroid.x)
+      - Math.atan2(b.y - centroid.y, b.x - centroid.x)
+  ));
+  let area2 = 0;
+  for (let index = 0; index < cleaned.length; index += 1) {
+    const a = cleaned[index];
+    const b = cleaned[(index + 1) % cleaned.length];
+    area2 += a.x * b.y - b.x * a.y;
+  }
+  if (Math.abs(area2) < 1e-6) return null;
+  if (area2 < 0) cleaned.reverse();
+  for (let index = 0; index < cleaned.length; index += 1) {
+    const a = cleaned[index];
+    const b = cleaned[(index + 1) % cleaned.length];
+    const c = cleaned[(index + 2) % cleaned.length];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (cross < -1e-4) return null;
+  }
+  return cleaned;
+}
+
+function facadeCutWedgePolygons(params) {
+  const values = Array.isArray(params?.cutWedges) ? params.cutWedges : [];
+  const polygons = [];
+  for (const value of values) {
+    const polygon = normalizeFacadeCutWedgePolygon(value?.points);
+    if (polygon) polygons.push(polygon);
+  }
+  return polygons;
+}
+
+function facadeClipCutPolygonHalfPlane(poly, a, b, c) {
+  if (!poly.length) return [];
+  if (Math.hypot(a, b) < 1e-10) return c >= 0 ? poly : [];
+  const result = [];
+  const eps = 1e-9;
+  for (let index = 0; index < poly.length; index += 1) {
+    const current = poly[index];
+    const previous = poly[(index + poly.length - 1) % poly.length];
+    const currentDistance = a * current.x + b * current.y + c;
+    const previousDistance = a * previous.x + b * previous.y + c;
+    const currentInside = currentDistance >= -eps;
+    const previousInside = previousDistance >= -eps;
+    if (currentInside) {
+      if (!previousInside) {
+        const t = previousDistance / (previousDistance - currentDistance);
+        result.push(previous.clone().lerp(current, t));
+      }
+      result.push(current);
+    } else if (previousInside) {
+      const t = previousDistance / (previousDistance - currentDistance);
+      result.push(previous.clone().lerp(current, t));
+    }
+  }
+  return result;
+}
+
+function facadeCutWedgeLocalPolygon(row, wedgePlanes) {
+  if (!row?.params || !Array.isArray(wedgePlanes) || wedgePlanes.length !== 2) return null;
+  const origin = new THREE.Vector3().fromArray(row.params.origin || []);
+  const axisX = new THREE.Vector3().fromArray(row.params.axisX || [1, 0, 0]);
+  const axisY = new THREE.Vector3().fromArray(row.params.axisY || [0, 1, 0]);
+  if (axisX.lengthSq() < 1e-8 || axisY.lengthSq() < 1e-8) return null;
+  axisX.normalize();
+  axisY.normalize();
+  const p0 = facadeRowTransformPoint(row, origin.clone());
+  const px = facadeRowTransformPoint(row, origin.clone().add(axisX));
+  const py = facadeRowTransformPoint(row, origin.clone().add(axisY));
+  const bound = 1000;
+  let polygon = [
+    new THREE.Vector2(-bound, -bound),
+    new THREE.Vector2(bound, -bound),
+    new THREE.Vector2(bound, bound),
+    new THREE.Vector2(-bound, bound),
+  ];
+  for (const plane of wedgePlanes) {
+    if (!plane?.normal || !plane?.point) return null;
+    const normal = plane.normal.clone();
+    if (normal.lengthSq() < 1e-8) return null;
+    normal.normalize();
+    const point = plane.point.clone();
+    const d0 = normal.dot(p0.clone().sub(point));
+    const dx = normal.dot(px.clone().sub(point));
+    const dy = normal.dot(py.clone().sub(point));
+    polygon = facadeClipCutPolygonHalfPlane(polygon, dx - d0, dy - d0, d0);
+    if (polygon.length < 3) return null;
+  }
+  return normalizeFacadeCutWedgePolygon(polygon);
+}
+
+function facadeRowSupportsCutWedge(row) {
+  const params = row?.params || {};
+  if (params.elementId === 'gates') return false;
+  if (params.kind === 'base' || params.kind === 'blende') return false;
+  return true;
+}
+
+function facadeOpeningCutPolygons(params) {
+  const values = Array.isArray(params?.openingCuts) ? params.openingCuts : [];
+  const polygons = [];
+  for (const value of values) {
+    const polygon = normalizeFacadeOpeningPolygon(value?.points);
+    if (polygon) polygons.push(polygon);
+  }
+  return polygons;
+}
+
+function facadeOpeningVertexLerp(a, b, t) {
+  const vertex = {
+    p: [
+      a.p[0] + (b.p[0] - a.p[0]) * t,
+      a.p[1] + (b.p[1] - a.p[1]) * t,
+      a.p[2] + (b.p[2] - a.p[2]) * t,
+    ],
+  };
+  if (a.n && b.n) {
+    vertex.n = [
+      a.n[0] + (b.n[0] - a.n[0]) * t,
+      a.n[1] + (b.n[1] - a.n[1]) * t,
+      a.n[2] + (b.n[2] - a.n[2]) * t,
+    ];
+  }
+  if (a.uv && b.uv) {
+    vertex.uv = [
+      a.uv[0] + (b.uv[0] - a.uv[0]) * t,
+      a.uv[1] + (b.uv[1] - a.uv[1]) * t,
+    ];
+  }
+  return vertex;
+}
+
+function facadeClipOpeningPiece(piece, ax, ay, bx, by, sign) {
+  if (piece.length < 3) return [];
+  const result = [];
+  const eps = 1e-9;
+  const distance = (vertex) => (
+    sign * ((bx - ax) * (vertex.p[1] - ay) - (by - ay) * (vertex.p[0] - ax))
+  );
+  for (let index = 0; index < piece.length; index += 1) {
+    const current = piece[index];
+    const previous = piece[(index + piece.length - 1) % piece.length];
+    const currentDistance = distance(current);
+    const previousDistance = distance(previous);
+    const currentInside = currentDistance >= -eps;
+    const previousInside = previousDistance >= -eps;
+    if (currentInside) {
+      if (!previousInside) {
+        const t = previousDistance / (previousDistance - currentDistance);
+        result.push(facadeOpeningVertexLerp(previous, current, t));
+      }
+      result.push(current);
+    } else if (previousInside) {
+      const t = previousDistance / (previousDistance - currentDistance);
+      result.push(facadeOpeningVertexLerp(previous, current, t));
+    }
+  }
+  return result;
+}
+
+function facadeSubtractOpeningPolygon(polygons, hole) {
+  const result = [];
+  const edges = hole.map((point, index) => [point, hole[(index + 1) % hole.length]]);
+  for (const polygon of polygons) {
+    let remaining = [polygon];
+    for (const [a, b] of edges) {
+      const next = [];
+      for (const piece of remaining) {
+        const outside = facadeClipOpeningPiece(piece, a.x, a.y, b.x, b.y, -1);
+        if (outside.length >= 3) result.push(outside);
+        const inside = facadeClipOpeningPiece(piece, a.x, a.y, b.x, b.y, 1);
+        if (inside.length >= 3) next.push(inside);
+      }
+      remaining = next;
+      if (!remaining.length) break;
+    }
+  }
+  return result;
+}
+
+function facadeOpeningPolygonBounds(points) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    if (point.x < minX) minX = point.x;
+    if (point.y < minY) minY = point.y;
+    if (point.x > maxX) maxX = point.x;
+    if (point.y > maxY) maxY = point.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * Subtracts convex opening polygons from a sheet's XY projection while
+ * preserving every other triangle, its normals and its UVs.
+ */
+function facadeApplyOpeningCutsToGeometry(geometry, holes, { offsetX = 0, yScale = 1 } = {}) {
+  if (!geometry || !Array.isArray(holes) || !holes.length) return geometry;
+  const position = geometry.attributes?.position;
+  if (!position) return geometry;
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const localHoles = [];
+  for (const hole of holes) {
+    const local = hole.map((point) => ({
+      x: point.x - offsetX,
+      y: point.y / Math.max(yScale, 1e-8),
+    }));
+    const bounds = facadeOpeningPolygonBounds(local);
+    if (bounds.maxX < box.min.x || bounds.minX > box.max.x) continue;
+    if (bounds.maxY < box.min.y || bounds.minY > box.max.y) continue;
+    localHoles.push({ points: local, bounds });
+  }
+  if (!localHoles.length) return geometry;
+
+  const normalAttr = geometry.attributes.normal || null;
+  const uvAttr = geometry.attributes.uv || null;
+  const index = geometry.index;
+  const triangleCount = index ? index.count : position.count;
+  const outPos = [];
+  const outNorm = [];
+  const outUv = [];
+  const vertexRecord = (vertexIndex) => {
+    const vertex = {
+      p: [
+        position.getX(vertexIndex),
+        position.getY(vertexIndex),
+        position.getZ(vertexIndex),
+      ],
+    };
+    if (normalAttr) {
+      vertex.n = [
+        normalAttr.getX(vertexIndex),
+        normalAttr.getY(vertexIndex),
+        normalAttr.getZ(vertexIndex),
+      ];
+    }
+    if (uvAttr) {
+      vertex.uv = [uvAttr.getX(vertexIndex), uvAttr.getY(vertexIndex)];
+    }
+    return vertex;
+  };
+  const pushVertex = (vertex) => {
+    outPos.push(vertex.p[0], vertex.p[1], vertex.p[2]);
+    if (normalAttr && vertex.n) {
+      const length = Math.hypot(vertex.n[0], vertex.n[1], vertex.n[2]);
+      if (length > 1e-8) outNorm.push(vertex.n[0] / length, vertex.n[1] / length, vertex.n[2] / length);
+      else outNorm.push(vertex.n[0], vertex.n[1], vertex.n[2]);
+    }
+    if (uvAttr && vertex.uv) outUv.push(vertex.uv[0], vertex.uv[1]);
+  };
+
+  let changed = false;
+  for (let triangle = 0; triangle + 2 < triangleCount; triangle += 3) {
+    const ia = index ? index.getX(triangle) : triangle;
+    const ib = index ? index.getX(triangle + 1) : triangle + 1;
+    const ic = index ? index.getX(triangle + 2) : triangle + 2;
+    const ax = position.getX(ia);
+    const ay = position.getY(ia);
+    const bx = position.getX(ib);
+    const by = position.getY(ib);
+    const cx = position.getX(ic);
+    const cy = position.getY(ic);
+    const triMinX = Math.min(ax, bx, cx);
+    const triMaxX = Math.max(ax, bx, cx);
+    const triMinY = Math.min(ay, by, cy);
+    const triMaxY = Math.max(ay, by, cy);
+    const overlapping = localHoles.filter((hole) => (
+      hole.bounds.maxX >= triMinX && hole.bounds.minX <= triMaxX
+      && hole.bounds.maxY >= triMinY && hole.bounds.minY <= triMaxY
+    ));
+    if (!overlapping.length) {
+      for (const vertexIndex of [ia, ib, ic]) pushVertex(vertexRecord(vertexIndex));
+      continue;
+    }
+    changed = true;
+    let polygons = [[vertexRecord(ia), vertexRecord(ib), vertexRecord(ic)]];
+    for (const hole of overlapping) {
+      polygons = facadeSubtractOpeningPolygon(polygons, hole.points);
+      if (!polygons.length) break;
+    }
+    for (const polygon of polygons) {
+      for (let i = 1; i + 1 < polygon.length; i += 1) {
+        const a = polygon[0];
+        const b = polygon[i];
+        const c = polygon[i + 1];
+        const area2 = Math.abs(
+          (b.p[0] - a.p[0]) * (c.p[1] - a.p[1])
+            - (b.p[1] - a.p[1]) * (c.p[0] - a.p[0]),
+        );
+        if (area2 < 1e-12) continue;
+        pushVertex(a);
+        pushVertex(b);
+        pushVertex(c);
+      }
+    }
+  }
+  if (!changed) return geometry;
+
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  if (normalAttr) result.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+  if (uvAttr) result.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+  result.computeBoundingBox();
+  result.computeBoundingSphere();
+  return result;
+}
+
+function facadeRowSupportsOpeningCut(row) {
+  const params = row?.params || {};
+  if (params.elementId === 'wandtrapezblech') return true;
+  return params.kind === 'roof' && params.elementId === 'trapezblech';
+}
+
 function buildFacadeRow(params) {
   const info = state.facadeGeometries?.[params.elementId] || null;
   const base = info?.geometry || state.facadeGeometry;
@@ -14055,6 +14545,11 @@ function buildFacadeRow(params) {
     ? Number(params.manualHeight)
     : null;
   const wallCutPlanes = facadeWallCutPlanes(params);
+  const openingCuts = params.elementId === 'wandtrapezblech'
+    ? facadeOpeningCutPolygons(params)
+    : [];
+  const cutWedges = facadeCutWedgePolygons(params);
+  const sheetCutouts = [...openingCuts, ...cutWedges];
 
   const wallProfile = buildFacadeWallTopProfile(
     origin, axisX, rowLength, cutBottomY, 2.5, axisZ,
@@ -14268,6 +14763,19 @@ function buildFacadeRow(params) {
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
 
+      let sheetGeometry = geometry;
+      if (sheetCutouts.length) {
+        sheetGeometry = facadeApplyOpeningCutsToGeometry(geometry, sheetCutouts, {
+          offsetX: leftOffset,
+          yScale: 1,
+        });
+        if (sheetGeometry !== geometry) geometry.dispose();
+        if (!sheetGeometry.attributes?.position?.count) {
+          sheetGeometry.dispose();
+          continue;
+        }
+      }
+
       let visibleTop = -Infinity;
       let highLocalX = 0;
 
@@ -14350,7 +14858,7 @@ function buildFacadeRow(params) {
         width: params.width,
       };
 
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(sheetGeometry, material);
       mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
       mesh.quaternion.setFromRotationMatrix(basis);
       mesh.userData.ownsFacadeMaterial = ownsMaterial;
@@ -14379,19 +14887,32 @@ function buildFacadeRow(params) {
         proxyGeometry.computeBoundingBox();
         proxyGeometry.computeBoundingSphere();
 
-        const proxyMaterial = clippingPlanes.length ? facadePickMaterial.clone() : facadePickMaterial;
-        if (clippingPlanes.length) {
-          proxyMaterial.clippingPlanes = clippingPlanes;
-          proxyMaterial.clipShadows = true;
+        let proxyFinalGeometry = proxyGeometry;
+        if (sheetCutouts.length) {
+          proxyFinalGeometry = facadeApplyOpeningCutsToGeometry(proxyGeometry, sheetCutouts, {
+            offsetX: leftOffset,
+            yScale: 1,
+          });
+          if (proxyFinalGeometry !== proxyGeometry) proxyGeometry.dispose();
         }
 
-        const proxy = new THREE.Mesh(proxyGeometry, proxyMaterial);
-        proxy.position.copy(mesh.position);
-        proxy.quaternion.copy(mesh.quaternion);
-        proxy.userData.facadeSheet = sheetData;
-        proxy.userData.facadeProxy = true;
-        proxy.userData.ownsFacadeMaterial = clippingPlanes.length > 0;
-        group.add(proxy);
+        if (proxyFinalGeometry.attributes?.position?.count) {
+          const proxyMaterial = clippingPlanes.length ? facadePickMaterial.clone() : facadePickMaterial;
+          if (clippingPlanes.length) {
+            proxyMaterial.clippingPlanes = clippingPlanes;
+            proxyMaterial.clipShadows = true;
+          }
+
+          const proxy = new THREE.Mesh(proxyFinalGeometry, proxyMaterial);
+          proxy.position.copy(mesh.position);
+          proxy.quaternion.copy(mesh.quaternion);
+          proxy.userData.facadeSheet = sheetData;
+          proxy.userData.facadeProxy = true;
+          proxy.userData.ownsFacadeMaterial = clippingPlanes.length > 0;
+          group.add(proxy);
+        } else {
+          proxyFinalGeometry.dispose();
+        }
       }
     }
   }
@@ -17207,6 +17728,11 @@ function buildFacadeRoof(params) {
     origin.clone().addScaledVector(axisX, roofWidth),
   );
   const rowCutPlanes = facadeWallCutPlanes(params);
+  const openingCuts = params.elementId === 'trapezblech'
+    ? facadeOpeningCutPolygons(params)
+    : [];
+  const cutWedges = facadeCutWedgePolygons(params);
+  const sheetCutouts = [...openingCuts, ...cutWedges];
   const skipped = new Set(Array.isArray(params.skip) ? params.skip : []);
 
   for (let column = 0; column < columns; column += 1) {
@@ -17215,11 +17741,24 @@ function buildFacadeRoof(params) {
     const remainingWidth = roofWidth - left;
     if (remainingWidth <= 0.015) continue;
 
+    let geometry = base.clone();
+    if (sheetCutouts.length) {
+      const opened = facadeApplyOpeningCutsToGeometry(geometry, sheetCutouts, {
+        offsetX: left,
+        yScale: lengthScale,
+      });
+      if (opened !== geometry) geometry.dispose();
+      geometry = opened;
+      if (!geometry.attributes?.position?.count) {
+        geometry.dispose();
+        continue;
+      }
+    }
     const clippingPlanes = [...rowCutPlanes];
     if (remainingWidth < sheetWidth - 0.001) {
       clippingPlanes.push(clipWidth);
     }
-    const mesh = new THREE.Mesh(base.clone(), material);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(origin).addScaledVector(axisX, left);
     mesh.quaternion.setFromRotationMatrix(basis);
     mesh.scale.set(1, lengthScale, 1);
@@ -17817,9 +18356,12 @@ async function enterFacadeMode() {
   state.facadeRoofManual = null;
   clearFacadeManualRoofPreview();
   state.facadeCutMode = false;
+  state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
+  state.facadeOpeningCutPoints = [];
+  state.facadeTwoPlaneCutPlanes = [];
   clearFacadeWallCutPreview();
   state.facadeGatesMode = false;
   state.facadeGateFirst = null;
@@ -17892,9 +18434,12 @@ function exitFacadeMode() {
   state.facadeRoofManual = null;
   clearFacadeManualRoofPreview();
   state.facadeCutMode = false;
+  state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
+  state.facadeOpeningCutPoints = [];
+  state.facadeTwoPlaneCutPlanes = [];
   clearFacadeWallCutPreview();
   state.facadeMode = false;
   if (Number.isInteger(state.facadeWallHandleRow)) {
@@ -18960,6 +19505,12 @@ function pickFacadeCutPlaneAt(clientX, clientY) {
 let facadeCutPreviewGroup = null;
 let facadeCutPreviewPlane = null;
 let facadeCutPreviewLine = null;
+let facadeTwoPlanePreviewGroup = null;
+let facadeTwoPlanePreviewEntries = [];
+let facadeOpeningPreviewGroup = null;
+let facadeOpeningPreviewFill = null;
+let facadeOpeningPreviewLine = null;
+let facadeOpeningPreviewMarkers = [];
 
 function ensureFacadeCutPreview() {
   if (facadeCutPreviewGroup) return;
@@ -19092,6 +19643,610 @@ function facadeCutPreviewPoints(row, point, normal) {
   return points;
 }
 
+function ensureFacadeTwoPlaneCutPreview() {
+  if (facadeTwoPlanePreviewGroup) return;
+  const group = new THREE.Group();
+  group.name = 'Facade two-plane cut preview';
+  group.visible = false;
+  group.renderOrder = 1004;
+  const planeGeometry = new THREE.PlaneGeometry(1, 1);
+  const edgesGeometry = new THREE.EdgesGeometry(planeGeometry);
+  const colors = [0x7fd4ff, 0xff9f6b];
+  const outlineColors = [0x9be7ff, 0xffc49b];
+  for (let index = 0; index < 2; index += 1) {
+    const plane = new THREE.Mesh(
+      planeGeometry,
+      new THREE.MeshBasicMaterial({
+        color: colors[index],
+        transparent: true,
+        opacity: 0.15,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    plane.name = `Facade two-plane preview plane ${index + 1}`;
+    plane.renderOrder = 1004;
+    plane.frustumCulled = false;
+    const outline = new THREE.LineSegments(
+      edgesGeometry,
+      new THREE.LineBasicMaterial({
+        color: outlineColors[index],
+        transparent: true,
+        opacity: 0.72,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    outline.renderOrder = 1005;
+    outline.frustumCulled = false;
+    plane.add(outline);
+    const line = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({
+        color: index === 0 ? 0xffd166 : 0xff9f6b,
+        transparent: true,
+        opacity: 0.98,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    line.name = `Facade two-plane preview line ${index + 1}`;
+    line.renderOrder = 1006;
+    line.frustumCulled = false;
+    group.add(plane, line);
+    facadeTwoPlanePreviewEntries.push({ plane, line });
+  }
+  scene.add(group);
+  facadeTwoPlanePreviewGroup = group;
+}
+
+function updateFacadeTwoPlaneCutPreview(row, planes) {
+  const frame = row ? facadeManualCutFrame(row) : null;
+  if (!row || !frame || row.params?.hidden === true || !isEffectivelyVisible(row.group)) {
+    if (facadeTwoPlanePreviewGroup) facadeTwoPlanePreviewGroup.visible = false;
+    return false;
+  }
+  ensureFacadeTwoPlaneCutPreview();
+  const size = Math.max(1.5, Math.hypot(frame.length, frame.height || frame.width || 0) * 1.3);
+  let any = false;
+  for (let index = 0; index < 2; index += 1) {
+    const entry = facadeTwoPlanePreviewEntries[index];
+    const data = Array.isArray(planes) ? planes[index] : null;
+    const normal = data?.normal?.clone?.()?.normalize?.();
+    if (!entry || !data?.point || !normal || normal.lengthSq() < 1e-8) {
+      if (entry) {
+        entry.plane.visible = false;
+        entry.line.visible = false;
+      }
+      continue;
+    }
+    any = true;
+    entry.plane.visible = true;
+    entry.plane.position.copy(data.point);
+    entry.plane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    entry.plane.scale.set(size, size, 1);
+    const points = facadeCutPreviewPoints(row, data.point, normal);
+    entry.line.geometry.dispose();
+    entry.line.geometry = new THREE.BufferGeometry().setFromPoints(points);
+    entry.line.visible = points.length > 0;
+  }
+  facadeTwoPlanePreviewGroup.visible = any;
+  if (any) facadeTwoPlanePreviewGroup.updateMatrixWorld(true);
+  return any;
+}
+
+function ensureFacadeOpeningCutPreview() {
+  if (facadeOpeningPreviewGroup) return;
+  const group = new THREE.Group();
+  group.name = 'Facade opening cut preview';
+  group.visible = false;
+  group.renderOrder = 1004;
+  const fill = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial({
+      color: 0xffa94d,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  fill.name = 'Facade opening cut preview fill';
+  fill.renderOrder = 1004;
+  fill.frustumCulled = false;
+  const line = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({
+      color: 0xffc078,
+      transparent: true,
+      opacity: 0.98,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  line.name = 'Facade opening cut preview line';
+  line.renderOrder = 1006;
+  line.frustumCulled = false;
+  const markerGeometry = new THREE.SphereGeometry(0.055, 12, 8);
+  const markerMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffb25c,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  for (let index = 0; index < 4; index += 1) {
+    const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+    marker.name = `Facade opening cut point ${index + 1}`;
+    marker.renderOrder = 1007;
+    marker.frustumCulled = false;
+    marker.visible = false;
+    group.add(marker);
+    facadeOpeningPreviewMarkers.push(marker);
+  }
+  group.add(fill, line);
+  scene.add(group);
+  facadeOpeningPreviewGroup = group;
+  facadeOpeningPreviewFill = fill;
+  facadeOpeningPreviewLine = line;
+}
+
+function facadeOpeningBaseFrame(row) {
+  const origin = new THREE.Vector3().fromArray(row?.params?.origin || []);
+  const axisX = new THREE.Vector3().fromArray(row?.params?.axisX || [1, 0, 0]);
+  const axisY = new THREE.Vector3().fromArray(row?.params?.axisY || [0, 1, 0]);
+  const axisZ = new THREE.Vector3().fromArray(row?.params?.axisZ || [0, 0, 1]);
+  if (axisX.lengthSq() < 1e-8) axisX.set(1, 0, 0);
+  if (axisY.lengthSq() < 1e-8) axisY.set(0, 1, 0);
+  if (axisZ.lengthSq() < 1e-8) axisZ.set(0, 0, 1);
+  axisX.normalize();
+  axisY.normalize();
+  axisZ.normalize();
+  return { origin, axisX, axisY, axisZ };
+}
+
+function facadeOpeningLocalToWorld(row, point) {
+  const frame = facadeOpeningBaseFrame(row);
+  const base = frame.origin.clone()
+    .addScaledVector(frame.axisX, point.x)
+    .addScaledVector(frame.axisY, point.y);
+  return facadeRowTransformPoint(row, base);
+}
+
+function facadeRowSheetPointFromClient(row, clientX, clientY) {
+  if (!row?.group) return null;
+  const ray = facadePointerRay(clientX, clientY);
+  if (!ray) return null;
+  row.group.updateWorldMatrix(true, true);
+  facadeRaycaster.set(ray.origin, ray.direction);
+  facadeRaycaster.near = 0;
+  facadeRaycaster.far = 1e6;
+  const hits = facadeRaycaster.intersectObjects(row.group.children, true);
+  for (const hit of hits) {
+    const object = hit.object;
+    if (!object?.isMesh || !object.userData?.facadeSheet) continue;
+    if (!object.visible || !isEffectivelyVisible(object)) continue;
+    const planes = Array.isArray(object.material?.clippingPlanes)
+      ? object.material.clippingPlanes
+      : [];
+    if (planes.some((plane) => plane.distanceToPoint(hit.point) < -1e-5)) continue;
+    return hit.point.clone();
+  }
+  return null;
+}
+
+function facadeRowPlanePointFromClient(row, clientX, clientY) {
+  if (!row) return null;
+  const frame = facadeOpeningBaseFrame(row);
+  const ray = facadeRowBaseRay(row, clientX, clientY);
+  if (!ray) return null;
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(frame.axisZ, frame.origin);
+  const basePoint = ray.intersectPlane(plane, new THREE.Vector3());
+  if (!basePoint) return null;
+  return facadeRowTransformPoint(row, basePoint);
+}
+
+function facadeRowKeepSidePointFromClient(row, clientX, clientY) {
+  return facadeRowSheetPointFromClient(row, clientX, clientY)
+    || facadeRowPlanePointFromClient(row, clientX, clientY);
+}
+
+function updateFacadeOpeningCutPreview(row, points, hoverPoint = null) {
+  if (!row || row.params?.hidden === true || !isEffectivelyVisible(row.group)) {
+    if (facadeOpeningPreviewGroup) facadeOpeningPreviewGroup.visible = false;
+    return false;
+  }
+  ensureFacadeOpeningCutPreview();
+  const committed = Array.isArray(points)
+    ? points.filter((point) => point && Number.isFinite(point.x) && Number.isFinite(point.y))
+    : [];
+  const display = committed.map((point) => facadeOpeningLocalToWorld(row, point));
+  if (hoverPoint && committed.length < 4
+    && Number.isFinite(hoverPoint.x) && Number.isFinite(hoverPoint.y)) {
+    display.push(facadeOpeningLocalToWorld(row, hoverPoint));
+  }
+  for (let index = 0; index < facadeOpeningPreviewMarkers.length; index += 1) {
+    const marker = facadeOpeningPreviewMarkers[index];
+    const point = display[index];
+    marker.visible = Boolean(point);
+    if (point) marker.position.copy(point);
+  }
+  const linePositions = [];
+  for (let index = 0; index + 1 < display.length; index += 1) {
+    linePositions.push(...display[index].toArray(), ...display[index + 1].toArray());
+  }
+  if (committed.length >= 3 && display.length === 4) {
+    linePositions.push(...display[3].toArray(), ...display[0].toArray());
+  }
+  facadeOpeningPreviewLine.geometry.dispose();
+  const lineGeometry = new THREE.BufferGeometry();
+  if (linePositions.length) {
+    lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+  }
+  facadeOpeningPreviewLine.geometry = lineGeometry;
+  facadeOpeningPreviewLine.visible = linePositions.length > 0;
+
+  const fillPositions = [];
+  if (display.length >= 3) {
+    const center = new THREE.Vector3();
+    for (const point of display) center.add(point);
+    center.multiplyScalar(1 / display.length);
+    for (let index = 0; index < display.length; index += 1) {
+      const a = display[index];
+      const b = display[(index + 1) % display.length];
+      fillPositions.push(...center.toArray(), ...a.toArray(), ...b.toArray());
+    }
+  }
+  facadeOpeningPreviewFill.geometry.dispose();
+  const fillGeometry = new THREE.BufferGeometry();
+  if (fillPositions.length) {
+    fillGeometry.setAttribute('position', new THREE.Float32BufferAttribute(fillPositions, 3));
+  }
+  facadeOpeningPreviewFill.geometry = fillGeometry;
+  facadeOpeningPreviewFill.visible = fillPositions.length > 0;
+
+  const any = display.length > 0;
+  facadeOpeningPreviewGroup.visible = any;
+  if (any) facadeOpeningPreviewGroup.updateMatrixWorld(true);
+  return any;
+}
+
+function pickFacadeOpeningCutPointAt(clientX, clientY) {
+  const row = state.facadeRows[state.facadeCutRow];
+  if (!row) return null;
+  const frame = facadeOpeningBaseFrame(row);
+  const manualHit = row.params?.kind === 'roof'
+    ? pickFacadeManualRoofPoint(clientX, clientY)
+    : pickFacadeManualWallPoint(clientX, clientY);
+  let basePoint = null;
+  let worldPoint = null;
+  let hit = null;
+  let kind = 'plane';
+  if (manualHit?.point) {
+    basePoint = facadeRowBasePoint(row, manualHit.point);
+    worldPoint = manualHit.point.clone();
+    hit = manualHit.hit || null;
+    kind = manualHit.kind || 'surface';
+  } else {
+    const ray = facadeRowBaseRay(row, clientX, clientY);
+    if (!ray) return null;
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(frame.axisZ, frame.origin);
+    basePoint = ray.intersectPlane(plane, new THREE.Vector3());
+    if (!basePoint) return null;
+    worldPoint = facadeRowTransformPoint(row, basePoint);
+  }
+  const relative = basePoint.clone().sub(frame.origin);
+  const point = new THREE.Vector2(relative.dot(frame.axisX), relative.dot(frame.axisY));
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  return { point, worldPoint, hit, kind };
+}
+
+function handleFacadeOpeningCutClick(clientX, clientY) {
+  const row = state.facadeRows[state.facadeCutRow];
+  if (!row) return;
+  const hit = pickFacadeOpeningCutPointAt(clientX, clientY);
+  if (!hit) {
+    toast(t('facadeOpeningCutNoHit'), 'info', 2400);
+    return;
+  }
+  const points = Array.isArray(state.facadeOpeningCutPoints)
+    ? state.facadeOpeningCutPoints
+    : [];
+  if (points.some((point) => point.distanceTo(hit.point) < 0.01)) {
+    toast(t('facadeOpeningCutDuplicate'), 'info', 2200);
+    return;
+  }
+  points.push(hit.point.clone());
+  state.facadeOpeningCutPoints = points;
+  setFacadeMarker(hit.worldPoint);
+  if (points.length < 4) {
+    updateFacadeOpeningCutPreview(row, points, null);
+    updateFacadeHud();
+    return;
+  }
+  const polygon = normalizeFacadeOpeningPolygon(points);
+  if (!polygon) {
+    points.pop();
+    updateFacadeOpeningCutPreview(row, points, null);
+    updateFacadeHud();
+    toast(t('facadeOpeningCutBadShape'), 'warn', 2800);
+    return;
+  }
+  applyFacadeOpeningCut(state.facadeCutRow, polygon);
+}
+
+function applyFacadeOpeningCut(rowIndex, points) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !facadeRowSupportsOpeningCut(row)) return false;
+  const polygon = normalizeFacadeOpeningPolygon(points);
+  if (!polygon) return false;
+  const before = cloneFacadeParams(row.params);
+  const finalParams = cloneFacadeParams(row.params);
+  const current = Array.isArray(finalParams.openingCuts) ? finalParams.openingCuts : [];
+  const nextPoints = polygon.map((point) => [point.x, point.y]);
+  const duplicate = current.some((value) => {
+    const existing = normalizeFacadeOpeningPolygon(value?.points);
+    if (!existing) return false;
+    return existing.every((point, index) => (
+      Math.hypot(point.x - nextPoints[index][0], point.y - nextPoints[index][1]) < 1e-4
+    ));
+  });
+  if (!duplicate) current.push({ points: nextPoints });
+  finalParams.openingCuts = current;
+  replaceFacadeManualCutRow(rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeManualCutRow(rowIndex, finalParams);
+  });
+  if (state.facadeCutMode && state.facadeCutKind === 'opening') {
+    state.facadeCutStage = 'points';
+    state.facadeCutRow = rowIndex;
+    state.facadeOpeningCutPoints = [];
+    state.facadeCutPlane = null;
+    state.facadeTwoPlaneCutPlanes = [];
+    clearFacadeMarker();
+    clearFacadeWallCutPreview();
+    hideRulerCursor();
+    updateFacadeHud();
+  } else {
+    updateFacadeEditHandles();
+  }
+  toast(`${t('facadeOpeningCutApplied')} · ${current.length}`, 'info', 2600);
+  return true;
+}
+
+function removeFacadeOpeningCuts(rowIndex) {
+  const row = state.facadeRows[rowIndex];
+  const hasOpenings = Array.isArray(row?.params?.openingCuts)
+    && row.params.openingCuts.length > 0;
+  if (!row || !hasOpenings) return;
+  const before = cloneFacadeParams(row.params);
+  const finalParams = cloneFacadeParams(row.params);
+  delete finalParams.openingCuts;
+  replaceFacadeManualCutRow(rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeManualCutRow(rowIndex, finalParams);
+  });
+  if (state.facadeCutMode && state.facadeCutKind === 'opening') {
+    state.facadeOpeningCutPoints = [];
+    clearFacadeWallCutPreview();
+    hideRulerCursor();
+    updateFacadeHud();
+  } else {
+    updateFacadeEditHandles();
+  }
+  toast(t('facadeOpeningCutRemoved'), 'info', 2400);
+}
+
+function facadeTwoPlaneCutNormals(first, second) {
+  if (!first?.normal || !first?.point || !second?.normal || !second?.point) return null;
+  const firstNormal = first.normal.clone();
+  const secondNormal = second.normal.clone();
+  if (firstNormal.lengthSq() < 1e-8 || secondNormal.lengthSq() < 1e-8) return null;
+  firstNormal.normalize();
+  secondNormal.normalize();
+  // Two roof slopes meet at the ridge; parallel slopes cannot form a triangle.
+  if (Math.abs(firstNormal.dot(secondNormal)) > 0.9995) return null;
+  if (Math.abs(firstNormal.y) < 1e-4 || Math.abs(secondNormal.y) < 1e-4) return null;
+  return [firstNormal, secondNormal];
+}
+
+function facadeTwoPlaneGableCutPlanes(first, second) {
+  const normals = facadeTwoPlaneCutNormals(first, second);
+  if (!normals) return null;
+  const [firstNormal, secondNormal] = normals;
+  if (firstNormal.y > 0) firstNormal.negate();
+  if (secondNormal.y > 0) secondNormal.negate();
+  return [
+    { normal: firstNormal, point: first.point.clone() },
+    { normal: secondNormal, point: second.point.clone() },
+  ];
+}
+
+function handleFacadeTwoPlaneCutClick(clientX, clientY) {
+  const row = state.facadeRows[state.facadeCutRow];
+  if (!row) return;
+  if (!['first-plane', 'second-plane', 'side'].includes(state.facadeCutStage)) {
+    state.facadeCutStage = 'first-plane';
+    state.facadeTwoPlaneCutPlanes = [];
+  }
+  if (state.facadeCutStage === 'side') {
+    const locked = state.facadeTwoPlaneCutPlanes || [];
+    if (locked.length < 2) {
+      state.facadeCutStage = 'first-plane';
+      state.facadeTwoPlaneCutPlanes = [];
+      updateFacadeHud();
+      return;
+    }
+    const normals = facadeTwoPlaneCutNormals(locked[0], locked[1]);
+    if (!normals) {
+      toast(t('facadeTwoPlaneCutBadSlopes'), 'info', 2800);
+      state.facadeCutStage = 'first-plane';
+      state.facadeTwoPlaneCutPlanes = [];
+      updateFacadeHud();
+      return;
+    }
+    // Pick the kept side on the actual visible row sheet first (its corrugated
+    // face can sit several centimetres in front of the row plane and shift far
+    // along the wall at a grazing viewing angle), then fall back to the row plane.
+    const keepPoint = facadeRowKeepSidePointFromClient(row, clientX, clientY)
+      || pickFacadeCutPlaneAt(clientX, clientY)?.point
+      || null;
+    if (!keepPoint) {
+      toast(t('facadeWallCutNoSide'), 'info', 2400);
+      return;
+    }
+    const distances = locked.map((plane, index) => (
+      normals[index].dot(keepPoint.clone().sub(plane.point))
+    ));
+    if (distances.some((distance) => Math.abs(distance) < 0.02)) {
+      toast(t('facadeWallCutNoSide'), 'info', 2400);
+      return;
+    }
+    const wedgePlanes = facadeTwoPlaneGableCutPlanes(locked[0], locked[1]);
+    if (!wedgePlanes) {
+      toast(t('facadeTwoPlaneCutBadSlopes'), 'info', 2800);
+      return;
+    }
+    // Downward-oriented planes define the roof gable wedge: below both slopes.
+    // Clicking inside that wedge keeps it; clicking outside (for example on a
+    // wall row above the roof) removes the wedge and keeps everything outside.
+    const insideGableWedge = wedgePlanes.every((plane) => (
+      plane.normal.dot(keepPoint.clone().sub(plane.point)) > 0
+    ));
+    if (insideGableWedge || !facadeRowSupportsCutWedge(row)) {
+      const planes = locked.map((plane, index) => ({
+        normal: normals[index].multiplyScalar(Math.sign(distances[index])),
+        point: plane.point.clone(),
+      }));
+      applyFacadeTwoPlaneCut(state.facadeCutRow, planes[0], planes[1]);
+      return;
+    }
+    if (!applyFacadeTwoPlaneExclusionCut(state.facadeCutRow, wedgePlanes)) {
+      toast(t('facadeTwoPlaneCutBadSlopes'), 'info', 2800);
+    }
+    return;
+  }
+
+  const hit = pickFacadeCutPlaneAt(clientX, clientY);
+  if (!hit) {
+    toast(t('facadeWallCutNoHit'), 'info', 2400);
+    return;
+  }
+  if (state.facadeCutStage === 'first-plane') {
+    state.facadeTwoPlaneCutPlanes = [{
+      normal: hit.normal.clone().normalize(),
+      point: hit.point.clone(),
+    }];
+    state.facadeCutStage = 'second-plane';
+    setFacadeMarker(hit.point);
+    updateFacadeTwoPlaneCutPreview(row, state.facadeTwoPlaneCutPlanes);
+    updateFacadeHud();
+    return;
+  }
+
+  const first = state.facadeTwoPlaneCutPlanes?.[0] || null;
+  if (!first) {
+    state.facadeCutStage = 'first-plane';
+    state.facadeTwoPlaneCutPlanes = [];
+    updateFacadeHud();
+    return;
+  }
+  const next = {
+    normal: hit.normal.clone().normalize(),
+    point: hit.point.clone(),
+  };
+  if (!facadeTwoPlaneCutNormals(first, next)) {
+    toast(t('facadeTwoPlaneCutBadSlopes'), 'info', 2800);
+    updateFacadeTwoPlaneCutPreview(row, [first, null]);
+    updateFacadeHud();
+    return;
+  }
+  state.facadeTwoPlaneCutPlanes = [first, next];
+  state.facadeCutStage = 'side';
+  setFacadeMarker(hit.point);
+  updateFacadeTwoPlaneCutPreview(row, state.facadeTwoPlaneCutPlanes);
+  updateFacadeHud();
+}
+
+function applyFacadeTwoPlaneCut(rowIndex, firstPlane, secondPlane) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return false;
+  const before = cloneFacadeParams(row.params);
+  const finalParams = cloneFacadeParams(row.params);
+  const current = Array.isArray(finalParams.cutPlanes)
+    ? finalParams.cutPlanes
+    : (finalParams.cutPlane ? [finalParams.cutPlane] : []);
+  for (const plane of [firstPlane, secondPlane]) {
+    if (!plane?.normal || !plane?.point) continue;
+    const next = facadeWallCutPlaneData(plane);
+    if (!facadeWallCutPlaneIsDuplicate(current, next)) current.push(next);
+  }
+  finalParams.cutPlanes = current;
+  delete finalParams.cutPlane;
+  replaceFacadeManualCutRow(rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeManualCutRow(rowIndex, finalParams);
+  });
+  state.facadeCutMode = true;
+  state.facadeCutKind = 'two-plane';
+  state.facadeCutStage = 'first-plane';
+  state.facadeCutRow = rowIndex;
+  state.facadeCutPlane = null;
+  state.facadeTwoPlaneCutPlanes = [];
+  state.facadeOpeningCutPoints = [];
+  clearFacadeMarker();
+  clearFacadeWallCutPreview();
+  hideRulerCursor();
+  updateFacadeHud();
+  toast(`${t('facadeWallCutApplied')} · ${current.length}`, 'info', 2600);
+  return true;
+}
+
+function applyFacadeTwoPlaneExclusionCut(rowIndex, wedgePlanes) {
+  const row = state.facadeRows[rowIndex];
+  if (!row || !facadeRowSupportsCutWedge(row)) return false;
+  const polygon = facadeCutWedgeLocalPolygon(row, wedgePlanes);
+  if (!polygon) return false;
+  const before = cloneFacadeParams(row.params);
+  const finalParams = cloneFacadeParams(row.params);
+  const current = Array.isArray(finalParams.cutWedges) ? finalParams.cutWedges : [];
+  const nextPoints = polygon.map((point) => [point.x, point.y]);
+  const duplicate = current.some((value) => {
+    const existing = normalizeFacadeCutWedgePolygon(value?.points);
+    if (!existing || existing.length !== polygon.length) return false;
+    return existing.every((point, index) => (
+      Math.hypot(point.x - nextPoints[index][0], point.y - nextPoints[index][1]) < 1e-4
+    ));
+  });
+  if (!duplicate) current.push({ points: nextPoints });
+  finalParams.cutWedges = current;
+  replaceFacadeManualCutRow(rowIndex, before);
+  recordHistoryAction(t('historyFacade'), () => {
+    replaceFacadeManualCutRow(rowIndex, finalParams);
+  });
+  state.facadeCutMode = true;
+  state.facadeCutKind = 'two-plane';
+  state.facadeCutStage = 'first-plane';
+  state.facadeCutRow = rowIndex;
+  state.facadeCutPlane = null;
+  state.facadeTwoPlaneCutPlanes = [];
+  state.facadeOpeningCutPoints = [];
+  clearFacadeMarker();
+  clearFacadeWallCutPreview();
+  hideRulerCursor();
+  updateFacadeHud();
+  const planeCount = (Array.isArray(finalParams.cutPlanes) ? finalParams.cutPlanes.length : 0)
+    + current.length * 2;
+  toast(`${t('facadeWallCutApplied')} · ${planeCount}`, 'info', 2600);
+  return true;
+}
+
 function facadeManualCutFrame(row) {
   if (row?.params?.manualWall === true) return facadeWallRowFrame(row);
   if (row?.params?.manualRoof === true) return facadeRoofRowFrame(row);
@@ -19139,20 +20294,109 @@ function showFacadeWallCutPreview(point, normal) {
 
 function clearFacadeWallCutPreview() {
   clearHoverHighlight();
-  if (!facadeCutPreviewGroup) return;
-  facadeCutPreviewGroup.visible = false;
-  if (facadeCutPreviewLine) {
-    facadeCutPreviewLine.geometry.dispose();
-    facadeCutPreviewLine.geometry = new THREE.BufferGeometry();
-    facadeCutPreviewLine.visible = false;
+  if (facadeCutPreviewGroup) {
+    facadeCutPreviewGroup.visible = false;
+    if (facadeCutPreviewLine) {
+      facadeCutPreviewLine.geometry.dispose();
+      facadeCutPreviewLine.geometry = new THREE.BufferGeometry();
+      facadeCutPreviewLine.visible = false;
+    }
   }
+  if (facadeTwoPlanePreviewGroup) facadeTwoPlanePreviewGroup.visible = false;
+  if (facadeOpeningPreviewGroup) {
+    facadeOpeningPreviewGroup.visible = false;
+    if (facadeOpeningPreviewFill) {
+      facadeOpeningPreviewFill.geometry.dispose();
+      facadeOpeningPreviewFill.geometry = new THREE.BufferGeometry();
+      facadeOpeningPreviewFill.visible = false;
+    }
+    if (facadeOpeningPreviewLine) {
+      facadeOpeningPreviewLine.geometry.dispose();
+      facadeOpeningPreviewLine.geometry = new THREE.BufferGeometry();
+      facadeOpeningPreviewLine.visible = false;
+    }
+    for (const marker of facadeOpeningPreviewMarkers) marker.visible = false;
+  }
+}
+
+function updateFacadeOpeningCutCursor(clientX, clientY) {
+  const row = state.facadeRows[state.facadeCutRow];
+  if (!row) return;
+  const points = Array.isArray(state.facadeOpeningCutPoints)
+    ? state.facadeOpeningCutPoints
+    : [];
+  const hit = pickFacadeOpeningCutPointAt(clientX, clientY);
+  if (!hit) {
+    clearHoverHighlight();
+    hideRulerCursor();
+    updateFacadeOpeningCutPreview(row, points, null);
+    return;
+  }
+  if (hit.hit) highlightHitFace(hit.hit);
+  else clearHoverHighlight();
+  positionRulerCursor(hit.worldPoint);
+  rulerCursor.material = hit.kind === 'vertex'
+    ? rulerVertexCursorMaterial
+    : hit.kind === 'edge'
+      ? rulerEdgeCursorMaterial
+      : rulerSurfaceCursorMaterial;
+  rulerCursor.visible = true;
+  updateFacadeOpeningCutPreview(row, points, hit.point);
+}
+
+function updateFacadeTwoPlaneCutCursor(clientX, clientY) {
+  const row = state.facadeRows[state.facadeCutRow];
+  if (!row) return;
+  const locked = Array.isArray(state.facadeTwoPlaneCutPlanes)
+    ? state.facadeTwoPlaneCutPlanes
+    : [];
+  if (state.facadeCutStage === 'side') {
+    const hit = pickFacadeCutPlaneAt(clientX, clientY);
+    if (hit?.hit) highlightHitFace(hit.hit);
+    else clearHoverHighlight();
+    const rowPoint = facadeRowKeepSidePointFromClient(row, clientX, clientY);
+    if (rowPoint) {
+      positionRulerCursor(rowPoint);
+      rulerCursor.material = rulerSurfaceCursorMaterial;
+      rulerCursor.visible = true;
+    } else {
+      hideRulerCursor();
+    }
+    updateFacadeTwoPlaneCutPreview(row, [locked[0] || null, locked[1] || null]);
+    return;
+  }
+  const hit = pickFacadeCutPlaneAt(clientX, clientY);
+  if (!hit) {
+    clearHoverHighlight();
+    hideRulerCursor();
+    updateFacadeTwoPlaneCutPreview(row, [locked[0] || null, locked[1] || null]);
+    return;
+  }
+  highlightHitFace(hit.hit);
+  positionRulerCursor(hit.point);
+  rulerCursor.material = rulerSurfaceCursorMaterial;
+  rulerCursor.visible = true;
+  const entries = [locked[0] || null, locked[1] || null];
+  if (state.facadeCutStage === 'first-plane') entries[0] = { point: hit.point, normal: hit.normal };
+  else if (state.facadeCutStage === 'second-plane') entries[1] = { point: hit.point, normal: hit.normal };
+  updateFacadeTwoPlaneCutPreview(row, entries);
 }
 
 function updateFacadeWallCutCursor(clientX, clientY) {
   if (!state.facadeCutMode) return;
+  if (state.facadeCutKind === 'opening') {
+    updateFacadeOpeningCutCursor(clientX, clientY);
+    return;
+  }
+  if (state.facadeCutKind === 'two-plane') {
+    updateFacadeTwoPlaneCutCursor(clientX, clientY);
+    return;
+  }
   const hit = pickFacadeCutPlaneAt(clientX, clientY);
   if (!hit) {
-    if (state.facadeCutStage === 'plane') clearFacadeWallCutPreview();
+    if (state.facadeCutStage === 'plane' || state.facadeCutStage === 'side') {
+      clearFacadeWallCutPreview();
+    }
     clearHoverHighlight();
     hideRulerCursor();
     return;
@@ -19166,9 +20410,9 @@ function updateFacadeWallCutCursor(clientX, clientY) {
   }
 }
 
-function startFacadeWallCut(rowIndex) {
+function startFacadeCutSession(rowIndex, kind, stage) {
   const row = state.facadeRows[rowIndex];
-  if (!row) return;
+  if (!row) return false;
   clearFacadeManualWallPreview();
   hideFacadeManualHeightPanel();
   clearFacadeMarker();
@@ -19189,9 +20433,12 @@ function startFacadeWallCut(rowIndex) {
   state.facadeOuterCornerMode = false;
   state.facadeCornerStart = null;
   state.facadeCutMode = true;
-  state.facadeCutStage = 'plane';
+  state.facadeCutKind = kind;
+  state.facadeCutStage = stage;
   state.facadeCutRow = rowIndex;
   state.facadeCutPlane = null;
+  state.facadeOpeningCutPoints = [];
+  state.facadeTwoPlaneCutPlanes = [];
   state.facadeMode = true;
   state.facadeStage = 'first';
   state.facadeStart = null;
@@ -19200,9 +20447,38 @@ function startFacadeWallCut(rowIndex) {
   updateFacadeEditHandles();
   setFacadePanelOpen(false);
   updateFacadeHud();
+  return true;
+}
+
+function startFacadeWallCut(rowIndex) {
+  if (!state.facadeRows[rowIndex]) return;
+  startFacadeCutSession(rowIndex, 'plane', 'plane');
+}
+
+function startFacadeOpeningCut(rowIndex) {
+  const row = state.facadeRows[rowIndex];
+  if (!row) return;
+  if (!facadeRowSupportsOpeningCut(row)) {
+    toast(t('facadeOpeningCutUnavailable'), 'warn', 3000);
+    return;
+  }
+  startFacadeCutSession(rowIndex, 'opening', 'points');
+}
+
+function startFacadeTwoPlaneCut(rowIndex) {
+  if (!state.facadeRows[rowIndex]) return;
+  startFacadeCutSession(rowIndex, 'two-plane', 'first-plane');
 }
 
 function handleFacadeWallCutClick(clientX, clientY) {
+  if (state.facadeCutKind === 'opening') {
+    handleFacadeOpeningCutClick(clientX, clientY);
+    return;
+  }
+  if (state.facadeCutKind === 'two-plane') {
+    handleFacadeTwoPlaneCutClick(clientX, clientY);
+    return;
+  }
   const hit = pickFacadeCutPlaneAt(clientX, clientY);
   if (!hit) {
     toast(t('facadeWallCutNoHit'), 'info', 2400);
@@ -19275,9 +20551,12 @@ function applyFacadeWallCut(rowIndex, plane) {
     replaceFacadeManualCutRow(rowIndex, finalParams);
   });
   state.facadeCutMode = true;
+  state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
   state.facadeCutRow = rowIndex;
   state.facadeCutPlane = null;
+  state.facadeOpeningCutPoints = [];
+  state.facadeTwoPlaneCutPlanes = [];
   clearFacadeMarker();
   clearFacadeWallCutPreview();
   hideRulerCursor();
@@ -19287,14 +20566,16 @@ function applyFacadeWallCut(rowIndex, plane) {
 
 function removeFacadeWallCuts(rowIndex) {
   const row = state.facadeRows[rowIndex];
-  const hasCuts = Array.isArray(row?.params?.cutPlanes)
+  const hasCuts = (Array.isArray(row?.params?.cutPlanes)
     ? row.params.cutPlanes.length > 0
-    : Boolean(row?.params?.cutPlane);
+    : Boolean(row?.params?.cutPlane))
+    || (Array.isArray(row?.params?.cutWedges) && row.params.cutWedges.length > 0);
   if (!row || !hasCuts) return;
   const before = cloneFacadeParams(row.params);
   const finalParams = cloneFacadeParams(row.params);
   delete finalParams.cutPlanes;
   delete finalParams.cutPlane;
+  delete finalParams.cutWedges;
   replaceFacadeManualCutRow(rowIndex, before);
   recordHistoryAction(t('historyFacade'), () => {
     replaceFacadeManualCutRow(rowIndex, finalParams);
@@ -19316,9 +20597,12 @@ function cancelFacadeWallCut() {
   if (!state.facadeCutMode) return;
   const rowIndex = state.facadeCutRow;
   state.facadeCutMode = false;
+  state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
   state.facadeCutRow = null;
   state.facadeCutPlane = null;
+  state.facadeOpeningCutPoints = [];
+  state.facadeTwoPlaneCutPlanes = [];
   clearFacadeMarker();
   clearFacadeWallCutPreview();
   hideRulerCursor();
@@ -23713,6 +24997,14 @@ function registerFacadeEvents() {
       setFacadeEditMode(mode);
     });
   }
+  dom.btnFacadeModeOpeningCut?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    startFacadeOpeningCut(state.facadeEditRow);
+  });
+  dom.btnFacadeModeTwoPlaneCut?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    startFacadeTwoPlaneCut(state.facadeEditRow);
+  });
 
   dom.btnFacadeColorClose.addEventListener('click', () => setFacadeColorOpen(false));
   dom.facadeColorOverlay.addEventListener('click', (event) => {
@@ -24440,7 +25732,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
 }
 
 let lastViewKey = '';

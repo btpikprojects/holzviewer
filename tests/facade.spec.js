@@ -10260,3 +10260,1003 @@ test('facade card color applies only to future rows of that element', async ({ p
   const newColor = await page.evaluate(() => globalThis.__holzDebug.state.facadeRows[0].params.color);
   expect(newColor).toBe('#383e42');
 });
+
+test('opening cut and two-plane cut work on Wandtrapezblech rows while the classic cut stays', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const state = d.state;
+    state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.selectFacadeSheet(state.facadeSheets[0]);
+    d.state.facadeExpandedRows.add(0);
+    d.refreshFacadeSheets(true);
+
+    const coverage = (rowIndex, t, v) => {
+      const row = state.facadeRows[rowIndex];
+      row.group.updateMatrixWorld(true);
+      const origin = new THREE.Vector3().fromArray(row.params.origin);
+      const axisX = new THREE.Vector3().fromArray(row.params.axisX).normalize();
+      const axisY = new THREE.Vector3().fromArray(row.params.axisY).normalize();
+      const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
+      const target = origin.clone().addScaledVector(axisX, t).addScaledVector(axisY, v);
+      const ray = new THREE.Raycaster(target.clone().addScaledVector(axisZ, 2), axisZ.clone().negate());
+      const meshes = row.group.children.filter((child) => (
+        child.isMesh && child.userData.facadeSheet
+      ));
+      return ray.intersectObjects(meshes, false).length > 0;
+    };
+
+    const uiButtons = {
+      classic: Boolean(globalThis.document.querySelector('.facade-cut-btn:not(.facade-opening-cut-btn):not(.facade-two-plane-cut-btn)')),
+      opening: Boolean(globalThis.document.querySelector('.facade-opening-cut-btn')),
+      twoPlane: Boolean(globalThis.document.querySelector('.facade-two-plane-cut-btn')),
+      headerOpening: Boolean(globalThis.document.querySelector('.facade-row-opening-cut')),
+      modeClassic: Boolean(globalThis.document.querySelector('#btnFacadeModeCut')),
+      modeOpening: Boolean(globalThis.document.querySelector('#btnFacadeModeOpeningCut')),
+      modeTwoPlane: Boolean(globalThis.document.querySelector('#btnFacadeModeTwoPlaneCut')),
+    };
+
+    const before = {
+      center: coverage(0, 2, 1.6),
+      outsideLeft: coverage(0, 0.5, 1.5),
+      outsideTop: coverage(0, 2, 2.7),
+      sheetClipCounts: group.children
+        .filter((child) => child.isMesh && child.userData.facadeSheet && !child.userData.facadeProxy)
+        .map((child) => (child.material.clippingPlanes || []).length),
+    };
+
+    // Opening preview
+    d.startFacadeOpeningCut(0);
+    const openingStart = {
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      panelOpen: globalThis.document.querySelector('#facadeElementsPanel').classList.contains('open'),
+    };
+    d.updateFacadeOpeningCutPreview(state.facadeRows[0], [
+      { x: 1.4, y: 1 },
+      { x: 2.6, y: 1 },
+    ], { x: 2.6, y: 2.2 });
+    const preview = d.scene.getObjectByName('Facade opening cut preview');
+    const previewVisible = preview?.visible === true;
+    const previewLineCount = preview?.getObjectByName('Facade opening cut preview line')?.geometry?.attributes?.position?.count || 0;
+    d.clearFacadeWallCutPreview();
+
+    const openingApplied = d.applyFacadeOpeningCut(0, [
+      [1.4, 1.0], [2.6, 1.0], [2.6, 2.2], [1.4, 2.2],
+    ]);
+    const afterOpening = {
+      applied: openingApplied,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0, 2, 1.6),
+      outsideLeft: coverage(0, 0.5, 1.5),
+      outsideTop: coverage(0, 2, 2.7),
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      points: state.facadeOpeningCutPoints.length,
+    };
+
+    // Classic cut still works and stays independent from the opening cut.
+    d.startFacadeWallCut(0);
+    d.applyFacadeWallCut(0, {
+      normal: new THREE.Vector3(0, 1, 0),
+      point: new THREE.Vector3(0, 2.5, 0),
+    });
+    const clipCountsAfterClassic = state.facadeRows[0].group.children
+      .filter((child) => child.isMesh && child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => (child.material.clippingPlanes || []).length);
+    const afterClassic = {
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0, 2, 1.6),
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      clipCountsAfterClassic,
+    };
+
+    // Two-plane cut appends both planes in one action.
+    d.startFacadeTwoPlaneCut(0);
+    const twoPlaneStart = {
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+    };
+    d.updateFacadeTwoPlaneCutPreview(state.facadeRows[0], [
+      { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(1, 0, 0) },
+      { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 2.8, 0) },
+    ]);
+    const twoPlanePreview = d.scene.getObjectByName('Facade two-plane cut preview');
+    const twoPlanePreviewVisible = twoPlanePreview?.visible === true;
+    const twoPlanePreviewLineCount = twoPlanePreview?.getObjectByName('Facade two-plane preview line 2')?.geometry?.attributes?.position?.count || 0;
+    d.clearFacadeWallCutPreview();
+    const twoPlaneApplied = d.applyFacadeTwoPlaneCut(
+      0,
+      { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(1, 0, 0) },
+      { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 2.8, 0) },
+    );
+    const afterTwoPlane = {
+      applied: twoPlaneApplied,
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      center: coverage(0, 2, 1.6),
+    };
+
+    d.removeFacadeWallCuts(0);
+    const afterRemoveClassic = {
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0, 2, 1.6),
+    };
+    d.removeFacadeOpeningCuts(0);
+    const afterRemoveOpenings = {
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0, 2, 1.6),
+      outsideLeft: coverage(0, 0.5, 1.5),
+    };
+
+    // Persistence of both cut kinds together.
+    d.cancelFacadeWallCut();
+    d.applyFacadeOpeningCut(0, [[1.4, 1.0], [2.6, 1.0], [2.6, 2.2], [1.4, 2.2]]);
+    d.applyFacadeTwoPlaneCut(
+      0,
+      { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(1, 0, 0) },
+      { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 2.8, 0) },
+    );
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    const restored = await d.restoreFacadeProject(snapshot);
+    const restoredRow = state.facadeRows[0];
+    const afterRestore = {
+      rows: restored.rows,
+      openingCount: restoredRow?.params?.openingCuts?.length || 0,
+      cutPlanes: restoredRow?.params?.cutPlanes?.length || 0,
+      center: restoredRow ? coverage(0, 2, 1.6) : null,
+      outsideLeft: restoredRow ? coverage(0, 0.5, 1.5) : null,
+    };
+
+    // Click flow for four-point opening cut (fallback plane picking without model hit).
+    d.cancelFacadeWallCut();
+    d.removeFacadeOpeningCuts(0);
+    const visibility = state.elements.map((element) => ({ element, visible: element.object.visible }));
+    for (const item of visibility) item.element.object.visible = false;
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    d.camera.position.set(2, 2.5, 8);
+    d.camera.lookAt(2, 2.5, 0);
+    d.camera.updateMatrixWorld();
+    d.camera.updateProjectionMatrix();
+    const screenOf = (t, v) => {
+      const point = new THREE.Vector3(t, 1 + v, 0).project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    d.startFacadeOpeningCut(0);
+    const clickTrace = [];
+    for (const [t, v] of [[3.0, 0.4], [3.8, 0.4], [3.8, 1.2], [3.0, 1.2]]) {
+      const screen = screenOf(t, v);
+      d.handleFacadeWallCutClick(screen.x, screen.y);
+      clickTrace.push({
+        points: state.facadeOpeningCutPoints.length,
+        openings: state.facadeRows[0].params.openingCuts?.length || 0,
+      });
+    }
+    for (const item of visibility) item.element.object.visible = item.visible;
+    const afterClickFlow = {
+      trace: clickTrace,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      holeCovered: coverage(0, 3.4, 0.8),
+    };
+    d.cancelFacadeWallCut();
+
+    return {
+      uiButtons,
+      before,
+      openingStart,
+      previewVisible,
+      previewLineCount,
+      afterOpening,
+      afterClassic,
+      twoPlaneStart,
+      twoPlanePreviewVisible,
+      twoPlanePreviewLineCount,
+      afterTwoPlane,
+      afterRemoveClassic,
+      afterRemoveOpenings,
+      afterRestore,
+      afterClickFlow,
+    };
+  });
+
+  expect(result.uiButtons).toEqual({
+    classic: true,
+    opening: true,
+    twoPlane: true,
+    headerOpening: true,
+    modeClassic: true,
+    modeOpening: true,
+    modeTwoPlane: true,
+  });
+  expect(result.before.center).toBe(true);
+  expect(result.before.outsideLeft).toBe(true);
+  expect(result.before.outsideTop).toBe(true);
+  expect(result.openingStart).toEqual({ kind: 'opening', stage: 'points', panelOpen: false });
+  expect(result.previewVisible).toBe(true);
+  expect(result.previewLineCount).toBeGreaterThan(0);
+  expect(result.afterOpening).toMatchObject({
+    applied: true,
+    openingCount: 1,
+    center: false,
+    outsideLeft: true,
+    outsideTop: true,
+    cutPlanes: 0,
+    kind: 'opening',
+    stage: 'points',
+    points: 0,
+  });
+  expect(result.afterClassic.cutPlanes).toBe(1);
+  expect(result.afterClassic.openingCount).toBe(1);
+  expect(result.afterClassic.center).toBe(false);
+  expect(result.afterClassic.kind).toBe('plane');
+  expect(result.afterClassic.stage).toBe('plane');
+  for (let index = 0; index < result.before.sheetClipCounts.length; index += 1) {
+    expect(result.afterClassic.clipCountsAfterClassic[index]).toBe(result.before.sheetClipCounts[index] + 1);
+  }
+  expect(result.twoPlaneStart).toEqual({ kind: 'two-plane', stage: 'first-plane' });
+  expect(result.twoPlanePreviewVisible).toBe(true);
+  expect(result.twoPlanePreviewLineCount).toBeGreaterThan(0);
+  expect(result.afterTwoPlane).toMatchObject({
+    applied: true,
+    cutPlanes: 3,
+    openingCount: 1,
+    kind: 'two-plane',
+    stage: 'first-plane',
+    center: false,
+  });
+  expect(result.afterRemoveClassic).toEqual({
+    cutPlanes: 0,
+    openingCount: 1,
+    center: false,
+  });
+  expect(result.afterRemoveOpenings).toEqual({
+    openingCount: 0,
+    center: true,
+    outsideLeft: true,
+  });
+  expect(result.afterRestore).toEqual({
+    rows: 1,
+    openingCount: 1,
+    cutPlanes: 2,
+    center: false,
+    outsideLeft: true,
+  });
+  expect(result.afterClickFlow.trace).toEqual([
+    { points: 1, openings: 0 },
+    { points: 2, openings: 0 },
+    { points: 3, openings: 0 },
+    { points: 0, openings: 1 },
+  ]);
+  expect(result.afterClickFlow.openingCount).toBe(1);
+  expect(result.afterClickFlow.kind).toBe('opening');
+  expect(result.afterClickFlow.stage).toBe('points');
+  expect(result.afterClickFlow.holeCovered).toBe(false);
+});
+
+test('opening cut and two-plane cut work on Trapezblech Dach rows', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' }).first().click();
+  await page.waitForTimeout(600);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const state = d.state;
+    state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      kind: 'roof',
+      elementId: 'trapezblech',
+      origin: [0, 4, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 0.2, 0.98],
+      axisZ: [0, -0.98, 0.2],
+      width: 2.16,
+      length: 5,
+      sheetWidth: 1.08,
+      sheetHeight: 1,
+      effectiveWidth: 1.08,
+      color: '#c7d0da',
+      offset: 0,
+      bottomY: 4,
+      gable: false,
+      manualRoof: true,
+      manualOffset: 0,
+    };
+    const group = d.buildFacadeRoof(params);
+    const row = { group, params };
+    state.facadeRows.push(row);
+    d.refreshFacadeSheets(false);
+
+    const coverage = (t, v) => {
+      const currentRow = state.facadeRows[0];
+      currentRow.group.updateMatrixWorld(true);
+      const origin = new THREE.Vector3().fromArray(currentRow.params.origin);
+      const axisX = new THREE.Vector3().fromArray(currentRow.params.axisX).normalize();
+      const axisY = new THREE.Vector3().fromArray(currentRow.params.axisY).normalize();
+      const axisZ = new THREE.Vector3().fromArray(currentRow.params.axisZ).normalize();
+      const target = origin.clone().addScaledVector(axisX, t).addScaledVector(axisY, v);
+      const ray = new THREE.Raycaster(target.clone().addScaledVector(axisZ, 2), axisZ.clone().negate());
+      const meshes = currentRow.group.children.filter((child) => (
+        child.isMesh && child.userData.facadeSheet
+      ));
+      return ray.intersectObjects(meshes, false).length > 0;
+    };
+    const sheetClipCounts = () => state.facadeRows[0].group.children
+      .filter((child) => child.isMesh && child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => (child.material.clippingPlanes || []).length);
+
+    const before = {
+      center: coverage(0.8, 2.3),
+      outside: coverage(0.15, 0.9),
+      clipCounts: sheetClipCounts(),
+    };
+    const applied = d.applyFacadeOpeningCut(0, [
+      [0.3, 1.5], [1.7, 1.5], [1.7, 3.1], [0.3, 3.1],
+    ]);
+    const afterOpening = {
+      applied,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0.8, 2.3),
+      outside: coverage(0.15, 0.9),
+      clipCounts: sheetClipCounts(),
+    };
+    const twoApplied = d.applyFacadeTwoPlaneCut(
+      0,
+      { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(1, 0, 0) },
+      { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 4.5, 0) },
+    );
+    const afterTwoPlane = {
+      applied: twoApplied,
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      clipCounts: sheetClipCounts(),
+      center: coverage(0.8, 2.3),
+    };
+    d.removeFacadeWallCuts(0);
+    const afterRemovePlanes = {
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      openingCount: state.facadeRows[0].params.openingCuts?.length || 0,
+      center: coverage(0.8, 2.3),
+      clipCounts: sheetClipCounts(),
+    };
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    const restored = await d.restoreFacadeProject(snapshot);
+    const restoredRow = state.facadeRows[0];
+    const restoredCenter = restoredRow
+      ? (() => {
+        restoredRow.group.updateMatrixWorld(true);
+        const origin = new THREE.Vector3().fromArray(restoredRow.params.origin);
+        const axisX = new THREE.Vector3().fromArray(restoredRow.params.axisX).normalize();
+        const axisY = new THREE.Vector3().fromArray(restoredRow.params.axisY).normalize();
+        const axisZ = new THREE.Vector3().fromArray(restoredRow.params.axisZ).normalize();
+        const target = origin.clone().addScaledVector(axisX, 0.8).addScaledVector(axisY, 2.3);
+        const ray = new THREE.Raycaster(target.clone().addScaledVector(axisZ, 2), axisZ.clone().negate());
+        const meshes = restoredRow.group.children.filter((child) => (
+          child.isMesh && child.userData.facadeSheet && !child.userData.facadeProxy
+        ));
+        return ray.intersectObjects(meshes, false).length > 0;
+      })()
+      : null;
+    return {
+      before,
+      afterOpening,
+      afterTwoPlane,
+      afterRemovePlanes,
+      afterRestore: {
+        rows: restored.rows,
+        openingCount: restoredRow?.params?.openingCuts?.length || 0,
+        cutPlanes: restoredRow?.params?.cutPlanes?.length || 0,
+        center: restoredCenter,
+      },
+    };
+  });
+
+  expect(result.before.center).toBe(true);
+  expect(result.before.outside).toBe(true);
+  expect(result.before.clipCounts).toEqual([0, 0]);
+  expect(result.afterOpening).toEqual({
+    applied: true,
+    openingCount: 1,
+    center: false,
+    outside: true,
+    clipCounts: [0, 0],
+  });
+  expect(result.afterTwoPlane).toEqual({
+    applied: true,
+    cutPlanes: 2,
+    clipCounts: [2, 2],
+    center: false,
+  });
+  expect(result.afterRemovePlanes).toEqual({
+    cutPlanes: 0,
+    openingCount: 1,
+    center: false,
+    clipCounts: [0, 0],
+  });
+  expect(result.afterRestore).toEqual({
+    rows: 1,
+    openingCount: 1,
+    cutPlanes: 0,
+    center: false,
+  });
+});
+
+test('two-plane cut picks two roof slopes and cuts a triangular gable top', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const state = d.state;
+    state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.camera.position.set(6, 7, 12);
+    d.camera.lookAt(0, 3, 0);
+    d.camera.updateMatrixWorld(true);
+    d.camera.updateProjectionMatrix();
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const hits = [];
+    for (let gy = 0.08; gy <= 0.92; gy += 0.05) {
+      for (let gx = 0.08; gx <= 0.92; gx += 0.05) {
+        const x = rect.left + rect.width * gx;
+        const y = rect.top + rect.height * gy;
+        const hit = d.pickFacadeCutPlaneAt(x, y);
+        if (hit) hits.push({ x, y, point: hit.point, normal: hit.normal });
+      }
+    }
+    const slopeHits = hits.filter((hit) => Math.abs(hit.normal.y) > 0.2);
+    if (slopeHits.length < 2) return { hits: hits.length, slopeHits: slopeHits.length, created: false };
+
+    d.startFacadeTwoPlaneCut(0);
+    const first = slopeHits[0];
+    d.handleFacadeWallCutClick(first.x, first.y);
+    const afterFirst = {
+      stage: state.facadeCutStage,
+      locked: state.facadeTwoPlaneCutPlanes.length,
+      previewVisible: d.scene.getObjectByName('Facade two-plane cut preview')?.visible === true,
+    };
+    const second = slopeHits.find((candidate) => (
+      Math.abs(candidate.normal.dot(first.normal)) < 0.98
+      && candidate.point.distanceTo(first.point) > 0.1
+    ));
+    if (!second) return { hits: hits.length, slopeHits: slopeHits.length, created: false, afterFirst };
+    d.handleFacadeWallCutClick(second.x, second.y);
+    const afterSecond = {
+      stage: state.facadeCutStage,
+      locked: state.facadeTwoPlaneCutPlanes.length,
+      cuts: (state.facadeRows[0].params.cutPlanes || []).length,
+      previewVisible: d.scene.getObjectByName('Facade two-plane cut preview')?.visible === true,
+      kind: state.facadeCutKind,
+      cutMode: state.facadeCutMode,
+    };
+    // The kept side is chosen against the row plane, even without a model hit.
+    const keepWorld = new THREE.Vector3(2, 1.5, 0);
+    const visibility = state.elements.map((element) => ({
+      element,
+      visible: element.object.visible,
+    }));
+    for (const item of visibility) item.element.object.visible = false;
+    const view = keepWorld.clone().project(d.camera);
+    const keepScreen = {
+      x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+    };
+    const keepInView = view.x >= -1 && view.x <= 1 && view.y >= -1 && view.y <= 1;
+    d.handleFacadeWallCutClick(keepScreen.x, keepScreen.y);
+    for (const item of visibility) item.element.object.visible = item.visible;
+    const cuts = state.facadeRows[0].params.cutPlanes || [];
+    const afterSide = {
+      keepInView,
+      stage: state.facadeCutStage,
+      locked: state.facadeTwoPlaneCutPlanes.length,
+      cuts: cuts.length,
+      kind: state.facadeCutKind,
+      cutMode: state.facadeCutMode,
+      oriented: cuts.length === 2 && cuts.every((plane) => {
+        const normal = new THREE.Vector3().fromArray(plane.normal);
+        const point = new THREE.Vector3().fromArray(plane.point);
+        return normal.dot(keepWorld.clone().sub(point)) > 0;
+      }),
+      downward: cuts.length === 2 && cuts.every((plane) => Number(plane.normal[1]) < -1e-4),
+      nonParallel: cuts.length === 2 && Math.abs(
+        new THREE.Vector3().fromArray(cuts[0].normal).dot(new THREE.Vector3().fromArray(cuts[1].normal)),
+      ) < 0.9995,
+    };
+
+    const helper = d.facadeTwoPlaneGableCutPlanes(
+      { normal: new THREE.Vector3(0, 1, 1), point: new THREE.Vector3(0, 4, 0) },
+      { normal: new THREE.Vector3(0, 1, -1), point: new THREE.Vector3(0, 4, 0) },
+    );
+    const helperDownward = helper?.length === 2 && helper.every((plane) => plane.normal.y < 0);
+    const parallelRejected = d.facadeTwoPlaneGableCutPlanes(
+      { normal: new THREE.Vector3(0, 1, 1), point: new THREE.Vector3(0, 4, 0) },
+      { normal: new THREE.Vector3(0, 1, 1), point: new THREE.Vector3(0, 5, 0) },
+    ) === null;
+
+    d.cancelFacadeWallCut();
+    d.removeFacadeWallCuts(0);
+
+    // Two slopes meeting at x=2, y=4 cut a triangular top on the 0..4 wall row.
+    d.applyFacadeTwoPlaneCut(
+      0,
+      { normal: new THREE.Vector3(1, -1, 0), point: new THREE.Vector3(0, 2, 0) },
+      { normal: new THREE.Vector3(-1, -1, 0), point: new THREE.Vector3(2, 4, 0) },
+    );
+    d.cancelFacadeWallCut();
+    const clippedPoints = [];
+    for (const child of state.facadeRows[0].group.children) {
+      if (!child.isMesh || !child.userData.facadeSheet || child.userData.facadeProxy) continue;
+      clippedPoints.push(...d.facadeClippedMeshPoints(child));
+    }
+    const maxYNear = (test) => {
+      let max = -Infinity;
+      for (const point of clippedPoints) {
+        if (test(point.x, point.y)) max = Math.max(max, point.y);
+      }
+      return Number.isFinite(max) ? max : null;
+    };
+    const triangle = {
+      edgeLeft: maxYNear((x) => x >= -0.1 && x <= 0.25),
+      edgeRight: maxYNear((x) => x >= 3.75 && x <= 4.1),
+      center: maxYNear((x) => Math.abs(x - 2) <= 0.55),
+    };
+
+    // Grazing view: the corrugated sheet face sits ~34 mm in front of the row
+    // plane, so the kept side must be read from the visible sheet, not the plane.
+    d.cancelFacadeWallCut();
+    d.removeFacadeWallCuts(0);
+    d.startFacadeTwoPlaneCut(0);
+    d.controls.enabled = false;
+    state.autoRotate = false;
+    d.camera.position.set(20, 2.5, 1.0);
+    d.camera.lookAt(2, 2.5, 0);
+    d.camera.updateMatrixWorld(true);
+    d.camera.updateProjectionMatrix();
+    state.facadeTwoPlaneCutPlanes = [
+      { normal: new THREE.Vector3(1, -1, 0), point: new THREE.Vector3(0, 2, 0) },
+      { normal: new THREE.Vector3(-1, -1, 0), point: new THREE.Vector3(2, 4, 0) },
+    ];
+    state.facadeCutStage = 'side';
+    const visiblePoint = new THREE.Vector3(0.8, 2.2, 0.034);
+    const grazingView = visiblePoint.clone().project(d.camera);
+    const grazingClick = {
+      x: rect.left + (grazingView.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-grazingView.y * 0.5 + 0.5) * rect.height,
+    };
+    const grazingInView = grazingView.x >= -1 && grazingView.x <= 1
+      && grazingView.y >= -1 && grazingView.y <= 1;
+    d.handleFacadeWallCutClick(grazingClick.x, grazingClick.y);
+    const grazingCuts = state.facadeRows[0].params.cutPlanes || [];
+    const grazing = {
+      inView: grazingInView,
+      count: grazingCuts.length,
+      downward: grazingCuts.length === 2
+        && grazingCuts.every((plane) => Number(plane.normal[1]) < -1e-4),
+    };
+    d.cancelFacadeWallCut();
+    return {
+      hits: hits.length,
+      slopeHits: slopeHits.length,
+      created: cuts.length === 2,
+      afterFirst,
+      afterSecond,
+      afterSide,
+      helperDownward,
+      parallelRejected,
+      triangle,
+      grazing,
+    };
+  });
+
+  expect(result.hits).toBeGreaterThan(2);
+  expect(result.slopeHits).toBeGreaterThan(1);
+  expect(result.created).toBe(true);
+  expect(result.afterFirst).toEqual({ stage: 'second-plane', locked: 1, previewVisible: true });
+  expect(result.afterSecond).toEqual({
+    stage: 'side',
+    locked: 2,
+    cuts: 0,
+    previewVisible: true,
+    kind: 'two-plane',
+    cutMode: true,
+  });
+  expect(result.afterSide).toEqual({
+    keepInView: true,
+    stage: 'first-plane',
+    locked: 0,
+    cuts: 2,
+    kind: 'two-plane',
+    cutMode: true,
+    oriented: true,
+    downward: true,
+    nonParallel: true,
+  });
+  expect(result.helperDownward).toBe(true);
+  expect(result.parallelRejected).toBe(true);
+  expect(result.triangle.edgeLeft).toBeLessThan(2.25);
+  expect(result.triangle.edgeRight).toBeLessThan(2.25);
+  expect(result.triangle.center).toBeGreaterThan(3.6);
+  expect(result.triangle.center).toBeGreaterThan(result.triangle.edgeLeft + 1.5);
+  expect(result.grazing).toEqual({ inView: true, count: 2, downward: true });
+});
+
+test('opening cut snaps to model vertices and edges with ruler indicators', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const state = d.state;
+    state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.startFacadeOpeningCut(0);
+
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    d.camera.updateMatrixWorld(true);
+    d.camera.updateProjectionMatrix();
+    const toScreen = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+        inView: view.x >= -1 && view.x <= 1 && view.y >= -1 && view.y <= 1 && view.z <= 1,
+      };
+    };
+
+    let vertexProbe = null;
+    let edgeProbe = null;
+    for (const element of state.elements) {
+      if (!element?.object) continue;
+      element.object.updateWorldMatrix(true, true);
+      element.object.traverse((mesh) => {
+        if ((!vertexProbe || !edgeProbe) && mesh.isMesh && mesh.geometry?.attributes?.position) {
+          const position = mesh.geometry.attributes.position;
+          const index = mesh.geometry.index;
+          const triangleCount = index ? index.count : position.count;
+          const vertex = (slot) => new THREE.Vector3().fromBufferAttribute(
+            position,
+            index ? index.getX(slot) : slot,
+          ).applyMatrix4(mesh.matrixWorld);
+          for (let i = 0; i + 2 < triangleCount; i += 3) {
+            const a = vertex(i);
+            const b = vertex(i + 1);
+            const c = vertex(i + 2);
+            if (!vertexProbe) {
+              for (const world of [a, b, c]) {
+                const screen = toScreen(world);
+                if (!screen.inView) continue;
+                const hit = d.pickFacadeOpeningCutPointAt(screen.x, screen.y);
+                if (hit?.kind === 'vertex' && hit.worldPoint.distanceTo(world) < 0.12) {
+                  vertexProbe = { x: screen.x, y: screen.y, world };
+                  break;
+                }
+              }
+            }
+            if (!edgeProbe) {
+              for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+                const mid = p.clone().lerp(q, 0.5);
+                if (vertexProbe && mid.distanceTo(vertexProbe.world) < 0.8) continue;
+                const screen = toScreen(mid);
+                if (!screen.inView) continue;
+                const hit = d.pickFacadeOpeningCutPointAt(screen.x, screen.y);
+                if (hit?.kind === 'edge' && hit.worldPoint.distanceTo(mid) < 0.12) {
+                  edgeProbe = { x: screen.x, y: screen.y, world: hit.worldPoint };
+                  break;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    if (!vertexProbe || !edgeProbe) {
+      d.cancelFacadeWallCut();
+      return { vertexFound: Boolean(vertexProbe), edgeFound: Boolean(edgeProbe) };
+    }
+
+    d.updateFacadeWallCutCursor(vertexProbe.x, vertexProbe.y);
+    const vertexCursor = {
+      visible: d.rulerCursor.visible,
+      color: d.rulerCursor.material?.color?.getHex?.() ?? null,
+    };
+    d.handleFacadeWallCutClick(vertexProbe.x, vertexProbe.y);
+    const afterVertex = {
+      points: state.facadeOpeningCutPoints.length,
+      marker: Boolean(state.facadeMarker),
+    };
+
+    d.updateFacadeWallCutCursor(edgeProbe.x, edgeProbe.y);
+    const edgeCursor = {
+      visible: d.rulerCursor.visible,
+      color: d.rulerCursor.material?.color?.getHex?.() ?? null,
+    };
+    d.handleFacadeWallCutClick(edgeProbe.x, edgeProbe.y);
+    const afterEdge = {
+      points: state.facadeOpeningCutPoints.length,
+      marker: Boolean(state.facadeMarker),
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+    };
+    d.cancelFacadeWallCut();
+    return {
+      vertexFound: true,
+      edgeFound: true,
+      vertexCursor,
+      edgeCursor,
+      afterVertex,
+      afterEdge,
+    };
+  });
+
+  expect(result.vertexFound).toBe(true);
+  expect(result.edgeFound).toBe(true);
+  expect(result.vertexCursor).toEqual({ visible: true, color: 0xa5f3ff });
+  expect(result.edgeCursor).toEqual({ visible: true, color: 0xffd166 });
+  expect(result.afterVertex).toEqual({ points: 1, marker: true });
+  expect(result.afterEdge).toEqual({
+    points: 2,
+    marker: true,
+    kind: 'opening',
+    stage: 'points',
+  });
+});
+
+test('two-plane cut above a gable roof removes the gable wedge and keeps the wall above', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.goto('/?debug');
+  await loadGableFixture(page);
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const THREE = d.THREE;
+    const state = d.state;
+    state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 5, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 5,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 4,
+      bottomProfile: [{ t: 0, y: 5 }, { t: 4, y: 5 }],
+    };
+    const group = d.buildFacadeRow(params);
+    state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.controls.enabled = false;
+    state.autoRotate = false;
+    d.camera.position.set(2, 7, 12);
+    d.camera.lookAt(2, 7, 0);
+    d.camera.updateMatrixWorld(true);
+    d.camera.updateProjectionMatrix();
+    const rect = d.renderer.domElement.getBoundingClientRect();
+
+    const coverage = (x, y) => {
+      const row = state.facadeRows[0];
+      row.group.updateMatrixWorld(true);
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, -1));
+      const meshes = row.group.children.filter((child) => (
+        child.isMesh && child.userData.facadeSheet
+      ));
+      return ray.intersectObjects(meshes, false).length > 0;
+    };
+    const before = {
+      centerLow: coverage(2, 5.5),
+      centerHigh: coverage(2, 7),
+      leftEdge: coverage(0.5, 5.5),
+    };
+
+    // Roof slopes: y <= 4 + x (left) and y <= 8 - x (right), apex (2, 6).
+    d.startFacadeTwoPlaneCut(0);
+    state.facadeTwoPlaneCutPlanes = [
+      { normal: new THREE.Vector3(1, -1, 0), point: new THREE.Vector3(0, 4, 0) },
+      { normal: new THREE.Vector3(-1, -1, 0), point: new THREE.Vector3(2, 6, 0) },
+    ];
+    state.facadeCutStage = 'side';
+    const keepAbove = new THREE.Vector3(2, 7.5, 0.034);
+    const view = keepAbove.clone().project(d.camera);
+    const click = {
+      x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+    };
+    d.handleFacadeWallCutClick(click.x, click.y);
+    const after = {
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      cutWedges: state.facadeRows[0].params.cutWedges?.length || 0,
+      centerLow: coverage(2, 5.5),
+      centerMid: coverage(2, 5.3),
+      centerHigh: coverage(2, 7),
+      leftEdge: coverage(0.5, 5.5),
+      leftTop: coverage(0.5, 8),
+      rightEdge: coverage(3.5, 5.5),
+      rightTop: coverage(3.5, 8),
+      kind: state.facadeCutKind,
+      stage: state.facadeCutStage,
+      cutMode: state.facadeCutMode,
+    };
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    const restored = await d.restoreFacadeProject(snapshot);
+    const restoredRow = state.facadeRows[0];
+    const restoredGroup = restoredRow?.group;
+    let restoredCenterLow = null;
+    if (restoredGroup) {
+      restoredGroup.updateMatrixWorld(true);
+      const ray = new THREE.Raycaster(new THREE.Vector3(2, 5.5, 2), new THREE.Vector3(0, 0, -1));
+      const meshes = restoredGroup.children.filter((child) => (
+        child.isMesh && child.userData.facadeSheet
+      ));
+      restoredCenterLow = ray.intersectObjects(meshes, false).length > 0;
+    }
+    const afterRestore = {
+      rows: restored.rows,
+      cutWedges: restoredRow?.params?.cutWedges?.length || 0,
+      centerLow: restoredCenterLow,
+      centerHigh: restoredGroup
+        ? (() => {
+          const ray = new THREE.Raycaster(new THREE.Vector3(2, 7, 2), new THREE.Vector3(0, 0, -1));
+          const meshes = restoredGroup.children.filter((child) => (
+            child.isMesh && child.userData.facadeSheet
+          ));
+          return ray.intersectObjects(meshes, false).length > 0;
+        })()
+        : null,
+    };
+    d.removeFacadeWallCuts(0);
+    const removed = {
+      cutWedges: state.facadeRows[0].params.cutWedges?.length || 0,
+      cutPlanes: state.facadeRows[0].params.cutPlanes?.length || 0,
+      centerLow: coverage(2, 5.5),
+    };
+    d.cancelFacadeWallCut();
+    return { before, after, afterRestore, removed };
+  });
+
+  expect(result.before).toEqual({ centerLow: true, centerHigh: true, leftEdge: true });
+  expect(result.after).toEqual({
+    cutPlanes: 0,
+    cutWedges: 1,
+    centerLow: false,
+    centerMid: false,
+    centerHigh: true,
+    leftEdge: true,
+    leftTop: true,
+    rightEdge: true,
+    rightTop: true,
+    kind: 'two-plane',
+    stage: 'first-plane',
+    cutMode: true,
+  });
+  expect(result.afterRestore).toEqual({
+    rows: 1,
+    cutWedges: 1,
+    centerLow: false,
+    centerHigh: true,
+  });
+  expect(result.removed).toEqual({ cutWedges: 0, cutPlanes: 0, centerLow: true });
+});

@@ -280,6 +280,92 @@ test('rejects a cut plane with a zero normal', () => {
   );
 });
 
+test('keeps opening cuts on Wandtrapezblech and Trapezblech Dach rows', () => {
+  const openingCuts = [{
+    points: [[1, 1], [2.5, 1], [2.5, 2], [1, 2]],
+  }];
+  const wallPayload = createFacadePayload({
+    rows: [{ ...wall, openingCuts }],
+  });
+  const roofPayload = createFacadePayload({
+    rows: [{ ...roof, openingCuts }],
+  });
+  assert.deepEqual(wallPayload.rows[0].openingCuts, openingCuts);
+  assert.deepEqual(roofPayload.rows[0].openingCuts, openingCuts);
+});
+
+test('accepts an empty opening cut list and omits it', () => {
+  const payload = createFacadePayload({
+    rows: [{ ...wall, openingCuts: [] }],
+  });
+  assert.equal(payload.rows[0].openingCuts, undefined);
+});
+
+test('keeps cut-wedge polygons on wall and roof rows', () => {
+  const cutWedges = [{
+    points: [[0, 0], [4, 0], [2, 2]],
+  }];
+  const wallPayload = createFacadePayload({
+    rows: [{ ...wall, cutWedges }],
+  });
+  const roofPayload = createFacadePayload({
+    rows: [{ ...roof, cutWedges }],
+  });
+  assert.deepEqual(wallPayload.rows[0].cutWedges, cutWedges);
+  assert.deepEqual(roofPayload.rows[0].cutWedges, cutWedges);
+});
+
+test('rejects malformed cut-wedge polygons and unsupported rows', () => {
+  for (const cutWedges of [
+    [{ points: [[0, 0], [1, 0]] }],
+    [{ points: [[0, 0], [1, 0], [1, 1, 0]] }],
+    [{ points: [[0, 0], [1, 0], [1, Number.NaN]] }],
+    [{ points: [[0, 0], [1, 0], [2, 0]] }],
+    [null],
+    'invalid',
+  ]) {
+    const broken = clone(wall);
+    broken.cutWedges = cutWedges;
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+    );
+  }
+  assert.throws(
+    () => createFacadePayload({
+      rows: [{ ...bsh1RotatableRow, cutWedges: [{ points: [[0, 0], [1, 0], [1, 1]] }] }],
+    }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
+test('rejects malformed or unsupported opening cuts', () => {
+  const validPoints = [[1, 1], [2, 1], [2, 2], [1, 2]];
+  for (const openingCuts of [
+    [{ points: validPoints.slice(0, 3) }],
+    [{ points: [[1, 1, 0], [2, 1], [2, 2], [1, 2]] }],
+    [{ points: [[1, Number.NaN], [2, 1], [2, 2], [1, 2]] }],
+    [null],
+    'invalid',
+  ]) {
+    const broken = clone(wall);
+    broken.openingCuts = openingCuts;
+    assert.throws(
+      () => normalizeFacadePayload({ schema: 1, rows: [broken] }),
+      (error) => error.code === 'FACADE_INVALID',
+    );
+  }
+  const unsupported = {
+    ...clone(wall),
+    elementId: 'bsh4',
+    openingCuts: [{ points: validPoints }],
+  };
+  assert.throws(
+    () => normalizeFacadePayload({ schema: 1, rows: [unsupported] }),
+    (error) => error.code === 'FACADE_INVALID',
+  );
+});
+
 test('keeps manual roof offset and cut planes', () => {
   const cutPlanes = [
     { normal: [0, 1, 0], point: [0, 5, 0] },
