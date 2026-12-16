@@ -27,7 +27,10 @@ The clips are from [Mixamo](https://www.mixamo.com/) and are used as animation
 data in the viewer under Adobe's Mixamo terms (free for personal and commercial
 projects as part of a product). The source models and their meshes are not
 shipped here; only the retargeted keyframe tracks for this skeleton are stored
-in `mixamo-animations.json`.
+in `mixamo-animations.json`. The source `Soldier.glb` rig faces the opposite
+world direction from the businessman model, so its root is yaw-corrected to
+`+Z` before retargeting; this keeps left/right limb axes, shoulders and arm
+twist aligned with the target skeleton.
 
 The GLB and animation JSON are loaded locally by
 `src/app/03-walk-controller.js`; they are never fetched from a third-party host
