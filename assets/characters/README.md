@@ -9,7 +9,8 @@ tie and tan leather shoes.
 - **Download URL:** https://grab3d.com/dl/businessman-rigged/businessman-rigged.glb
 - **License:** [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (public domain; full text in `LICENSE.txt`)
 - **Origin note:** AI-assisted base mesh/textures (Meshy), cleaned up, rigged, textured and checked in Blender by Grab3D, as disclosed in `LICENSE.txt`.
-- **Geometry:** 233,099 triangles, one skinned mesh, ~12.5 MB GLB with 1K PBR textures.
+- **Geometry:** 233,099 triangles, one skinned mesh, ~12.5 MB GLB with 1K PBR textures. The bind-pose hand geometry is relaxed for the viewer: the four fingers are drawn together and curled toward the palm, and the thumb is tucked alongside the index finger; the hand vertices keep their original `Hand` bone weights.
+- **Grounding:** the `Hips` translation tracks in `mixamo-animations.json` are adjusted per keyframe so the lowest sole vertex touches `y = 0` during Idle and Walk (Run keeps its flight frames while contact frames touch `y = 0`).
 
 ## Animations
 
