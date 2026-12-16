@@ -35,10 +35,11 @@ Porsche crests and red rear lights.
   centred and grounded on its tyres (2.095 × 4.831 × 1.332 m, W × L × H).
 - Duplicate FBX vertices welded at 2 × 10⁻⁵ m: **1,618,238 → 362,142
   vertices**, and 100 degenerate triangles dropped (**464,400 → 464,300
-  polygons**: 224,958 quads, 239,302 triangles, 40 pentagons). Artist custom
-  normals from the source FBX are preserved through welding and splitting (a
-  60° angle-based smooth fallback is applied only if a mesh has no custom
-  normals), keeping UV maps intact.
+  polygons**: 224,958 quads, 239,302 triangles, 40 pentagons). Decoded artist
+  corner normals from the source FBX are re-applied as vector custom normals
+  after welding/splitting (a 60° angle-based smooth fallback is used only if a
+  mesh has no custom normals), keeping UV maps intact; welding with Blender's
+  encoded normal attribute directly is avoided because it skews normals.
 - The steering wheel (16 connected components, 27,853 polygons: rim trim,
   airbag pad, hub housing, spoke pods and buttons) is separated from the
   dashboard `Object388` into its own `Steering_Wheel` mesh node, pivoted at the
@@ -81,7 +82,7 @@ Porsche crests and red rear lights.
 
 ## Asset summary
 
-- **File:** `porsche-taycan-gts.glb`, 19,189,620 bytes, 689,338 triangles,
+- **File:** `porsche-taycan-gts.glb`, 20,479,308 bytes, 689,338 triangles,
   14 materials, 6 embedded texture images (PNG/JPEG), no external URIs and no
   decoders required (`extensionsRequired` unset; only
   `KHR_materials_clearcoat` and `KHR_materials_specular` used).

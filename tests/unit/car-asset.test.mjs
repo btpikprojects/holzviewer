@@ -40,10 +40,73 @@ function pngInfo(bytes) {
   };
 }
 
+function readFloatAccessor(json, bin, index) {
+  const accessor = json.accessors[index];
+  const view = json.bufferViews[accessor.bufferView];
+  const components = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[accessor.type];
+  assert.equal(accessor.componentType, 5126, 'expected float accessor');
+  const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const stride = view.byteStride ?? components * 4;
+  const rows = [];
+  for (let i = 0; i < accessor.count; i += 1) {
+    const row = [];
+    for (let c = 0; c < components; c += 1) row.push(bin.readFloatLE(start + i * stride + c * 4));
+    rows.push(row);
+  }
+  return rows;
+}
+
+function readIndexAccessor(json, bin, index) {
+  const accessor = json.accessors[index];
+  const view = json.bufferViews[accessor.bufferView];
+  assert.equal(accessor.type, 'SCALAR');
+  const sizes = { 5121: 1, 5123: 2, 5125: 4 };
+  const size = sizes[accessor.componentType];
+  assert.ok(size, 'index component type');
+  const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const stride = view.byteStride ?? size;
+  const read = { 5121: (offset) => bin.readUInt8(offset), 5123: (offset) => bin.readUInt16LE(offset), 5125: (offset) => bin.readUInt32LE(offset) }[accessor.componentType];
+  const out = new Array(accessor.count);
+  for (let i = 0; i < accessor.count; i += 1) out[i] = read(start + i * stride);
+  return out;
+}
+
+function primitiveNormalAlignment(json, bin, meshName, materialName) {
+  const mesh = json.meshes.find((item) => item.name === meshName);
+  const materialIndex = json.materials.findIndex((item) => item.name === materialName);
+  const primitive = mesh.primitives.find((item) => item.material === materialIndex);
+  assert.ok(primitive, `primitive ${meshName}/${materialName} exists`);
+  const positions = readFloatAccessor(json, bin, primitive.attributes.POSITION);
+  const normals = readFloatAccessor(json, bin, primitive.attributes.NORMAL);
+  const indices = readIndexAccessor(json, bin, primitive.indices);
+  let corners = 0;
+  let negative = 0;
+  let badUnit = 0;
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = positions[indices[t]];
+    const b = positions[indices[t + 1]];
+    const c = positions[indices[t + 2]];
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy; let ny = uz * vx - ux * vz; let nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-12) continue;
+    nx /= length; ny /= length; nz /= length;
+    for (const vertexIndex of [indices[t], indices[t + 1], indices[t + 2]]) {
+      const n = normals[vertexIndex];
+      const nLength = Math.hypot(n[0], n[1], n[2]);
+      if (Math.abs(nLength - 1) > 1e-3) badUnit += 1;
+      if (n[0] * nx + n[1] * ny + n[2] * nz < 0) negative += 1;
+      corners += 1;
+    }
+  }
+  return { corners, negative, badUnit };
+}
+
 test('Porsche Taycan GTS 2022 GLB has welded-model materials, textures, wheels, steering wheel and provenance metadata', () => {
   assert.ok(existsSync(assetUrl), 'porsche-taycan-gts.glb must exist');
   const { buffer, json, bin } = readGlb(assetUrl);
-  assert.equal(buffer.length, 19189620, 'asset should be the adapted 19,189,620-byte GLB');
+  assert.equal(buffer.length, 20479308, 'asset should be the adapted 20,479,308-byte GLB');
 
   assert.deepEqual(json.extensionsRequired ?? [], [], 'model must load without an external decoder');
   assert.ok(!(json.extensionsUsed || []).includes('EXT_meshopt_compression'));
@@ -221,6 +284,22 @@ test('Porsche Taycan GTS 2022 GLB has welded-model materials, textures, wheels, 
   assert.ok(JSON.stringify(steering.translation) !== JSON.stringify([0, 0, 0]));
 });
 
+test('car normals stay smooth and aligned with their faces after welding and export', () => {
+  const { json, bin } = readGlb(assetUrl);
+  const body = primitiveNormalAlignment(json, bin, 'Mesh_BODY', 'Body_Paint_Grey');
+  const steering = primitiveNormalAlignment(json, bin, 'Mesh_STEER', 'Interior_Dark');
+  assert.equal(body.badUnit, 0, 'body normals are unit length');
+  assert.equal(steering.badUnit, 0, 'steering wheel normals are unit length');
+  assert.ok(
+    body.negative / body.corners < 0.0005,
+    `body paint has too many flipped/corrupted normals (${body.negative}/${body.corners})`,
+  );
+  assert.ok(
+    steering.negative / steering.corners < 0.003,
+    `steering wheel has too many flipped/corrupted normals (${steering.negative}/${steering.corners})`,
+  );
+});
+
 test('car docs include the provenance, license caveat and adaptation notes', () => {
   assert.ok(existsSync(readmeUrl), 'assets/vehicles/README.md must exist');
   assert.ok(existsSync(licenseUrl), 'assets/vehicles/LICENSE.txt must exist');
@@ -237,6 +316,6 @@ test('car docs include the provenance, license caveat and adaptation notes', () 
   assert.match(readme, /metallic\s+grey/i);
   assert.match(readme, /welded|weld/i);
   assert.match(readme, /14 PBR materials/i);
-  assert.match(readme, /19,189,620 bytes|19189620/);
+  assert.match(readme, /20,479,308 bytes|20479308/);
   assert.match(readme, /wheelbase 2\.821/i);
 });
