@@ -53,6 +53,8 @@
   .walk-hud-copy b { color: #c8ced8; font-weight: 500; }
   .walk-lock-hint { color: #788291 !important; }
   .walk-lock-hint[hidden] { display: none; }
+  .walk-car-hint { color: #f1d397 !important; font-weight: 600; }
+  .walk-car-hint[hidden] { display: none; }
 
   .walk-hud-actions {
     flex: none;

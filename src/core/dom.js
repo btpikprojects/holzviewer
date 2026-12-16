@@ -61,6 +61,7 @@ export const dom = {
   walkTitle: $('#walkTitle'),
   walkHelp: $('#walkHelp'),
   walkLockHint: $('#walkLockHint'),
+  walkCarHint: $('#walkCarHint'),
   btnWalkView: $('#btnWalkView'),
   btnWalkExit: $('#btnWalkExit'),
   walkCrosshair: $('#walkCrosshair'),

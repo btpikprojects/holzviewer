@@ -725,9 +725,14 @@ window.addEventListener('keydown', (event) => {
       if (!event.repeat) toggleWalkPerspective();
       return;
     }
+    if (code === 'KeyE') {
+      event.preventDefault();
+      if (!event.repeat) toggleWalkCar();
+      return;
+    }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
       event.preventDefault();
-      state.walkKeys.add(code);
+      if (!event.repeat) state.walkKeys.add(code);
       state.walkRun = event.shiftKey;
     }
     return;

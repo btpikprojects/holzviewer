@@ -596,6 +596,8 @@ function walkSupportHeightAt(x, z, maxY) {
     );
     if (y > height) height = y;
   }
+  const carSupport = walkCarSupportHeightAt(x, z, maxY);
+  if (carSupport > height) height = carSupport;
   return height;
 }
 
@@ -616,7 +618,9 @@ function walkStepUpHeight(x, z, feetY) {
   const limit = feetY + WALK_STEP_UP;
   const surface = walkSupportHeightAt(x, z, limit);
   if (surface <= feetY + 0.02 || surface > limit + 1e-3) return null;
-  if (walkCollidesAt(x, z, surface)) return null;
+  // Ignore climbable steps within one step height of the landing surface so
+  // narrow stair treads do not block the raised cylinder as walls would.
+  if (walkCollidesAt(x, z, surface + WALK_STEP_UP)) return null;
   return surface;
 }
 
@@ -640,6 +644,10 @@ function walkCameraClearance(target, direction, maxDistance) {
 }
 
 function updateWalkCamera() {
+  if (state.walkCarOccupied) {
+    updateWalkCarCamera();
+    return;
+  }
   if (!state.walkThirdPerson) {
     camera.position.set(state.walkPlayerX, state.walkFeetY + WALK_EYE_HEIGHT, state.walkPlayerZ);
     camera.rotation.set(state.walkPitch, state.walkYaw, 0, 'YXZ');
@@ -672,11 +680,12 @@ function updateWalkCharacterTransform() {
   walkCharacterGroup.position.set(state.walkPlayerX, state.walkFeetY, state.walkPlayerZ);
   walkCharacterGroup.rotation.y = state.walkFacing + WALK_CHARACTER_FACING_OFFSET;
   walkCharacterGroup.visible = Boolean(
-    state.walkMode && state.walkThirdPerson && state.walkCharacterLoaded,
+    state.walkMode && state.walkThirdPerson && !state.walkCarOccupied && state.walkCharacterLoaded,
   );
 }
 
 function refreshWalkCharacterShadows() {
+  refreshWalkCarShadows();
   if (!walkCharacterModel) return;
   const active = shadowsActive();
   walkCharacterModel.traverse((child) => {
@@ -890,7 +899,7 @@ function ensureWalkCharacter() {
 }
 
 function requestWalkJump() {
-  if (!state.walkMode || !state.walkGrounded) return false;
+  if (!state.walkMode || state.walkCarOccupied || !state.walkGrounded) return false;
   state.walkGrounded = false;
   state.walkJumping = true;
   state.walkVelocityY = WALK_JUMP_SPEED;
@@ -923,6 +932,15 @@ function toggleWalkPerspective() {
 function updateWalk(delta) {
   const dt = Math.min(Math.max(delta, 0), 0.05);
 
+  if (state.walkCarOccupied) {
+    updateWalkCar(dt);
+    updateWalkCarUi();
+    updateWalkCamera();
+    updateWalkCharacterTransform();
+    if (walkCharacterMixer) walkCharacterMixer.update(dt);
+    return;
+  }
+
   let strafe = 0;
   let forwardMove = 0;
   const keys = state.walkKeys;
@@ -949,7 +967,7 @@ function updateWalk(delta) {
 
     const targetX = THREE.MathUtils.clamp(state.walkPlayerX + moveX * step, -limit, limit);
     if (targetX !== state.walkPlayerX) {
-      if (!walkCollidesAt(targetX, state.walkPlayerZ, state.walkFeetY)) {
+      if (!walkBlocksPlayerAt(targetX, state.walkPlayerZ, state.walkFeetY)) {
         state.walkPlayerX = targetX;
       } else {
         const stepY = state.walkGrounded
@@ -962,14 +980,14 @@ function updateWalk(delta) {
           state.walkPlayerX = resolveWalkAxis(
             state.walkPlayerX,
             targetX,
-            (value) => !walkCollidesAt(value, state.walkPlayerZ, state.walkFeetY),
+            (value) => !walkBlocksPlayerAt(value, state.walkPlayerZ, state.walkFeetY),
           );
         }
       }
     }
     const targetZ = THREE.MathUtils.clamp(state.walkPlayerZ + moveZ * step, -limit, limit);
     if (targetZ !== state.walkPlayerZ) {
-      if (!walkCollidesAt(state.walkPlayerX, targetZ, state.walkFeetY)) {
+      if (!walkBlocksPlayerAt(state.walkPlayerX, targetZ, state.walkFeetY)) {
         state.walkPlayerZ = targetZ;
       } else {
         const stepY = state.walkGrounded
@@ -982,7 +1000,7 @@ function updateWalk(delta) {
           state.walkPlayerZ = resolveWalkAxis(
             state.walkPlayerZ,
             targetZ,
-            (value) => !walkCollidesAt(state.walkPlayerX, value, state.walkFeetY),
+            (value) => !walkBlocksPlayerAt(state.walkPlayerX, value, state.walkFeetY),
           );
         }
       }
@@ -1016,12 +1034,14 @@ function updateWalk(delta) {
     velocityY -= WALK_GRAVITY * dt;
     if (velocityY > 0) {
       const nextY = feetY + velocityY * dt;
-      if (walkCollidesAt(state.walkPlayerX, state.walkPlayerZ, nextY)) {
+      const blockedUpward = (y) => walkCollidesAt(state.walkPlayerX, state.walkPlayerZ, y)
+        || walkCarBlocksPlayer(state.walkPlayerX, state.walkPlayerZ, y);
+      if (blockedUpward(nextY)) {
         let free = feetY;
         let blocked = nextY;
         for (let step = 0; step < 6; step += 1) {
           const middle = (free + blocked) * 0.5;
-          if (walkCollidesAt(state.walkPlayerX, state.walkPlayerZ, middle)) blocked = middle;
+          if (blockedUpward(middle)) blocked = middle;
           else free = middle;
         }
         feetY = free;
@@ -1055,6 +1075,8 @@ function updateWalk(delta) {
   state.walkVelocityY = velocityY;
   if (state.walkGrounded) state.walkJumping = false;
 
+  updateWalkCar(dt);
+  updateWalkCarUi();
   updateWalkCamera();
   updateWalkCharacterTransform();
   const jumping = !state.walkGrounded && state.walkJumping;
@@ -1094,6 +1116,7 @@ function enterWalkMode() {
   state.walkVelocityY = 0;
   state.walkGrounded = true;
   state.walkJumping = false;
+  state.walkThirdPerson = false;
   state.tween = null;
   state.customOrbit = null;
   clearZoomTracking();
@@ -1149,6 +1172,10 @@ function enterWalkMode() {
   map.repeat.set(groundSize / 2.4, groundSize / 2.4);
   state.walkBounds = Math.max(groundSize * 0.5 - 2, 5);
 
+  state.walkCarOccupied = false;
+  ensureWalkCar();
+  resetWalkCarForWalkMode();
+
   scene.fog.color.set(0x26323c);
   scene.fog.near = groundSize * 0.08;
   scene.fog.far = groundSize * 0.45;
@@ -1162,6 +1189,7 @@ function enterWalkMode() {
   refreshWalkCharacterShadows();
   ensureWalkCharacter();
   updateWalkCharacterTransform();
+  updateWalkCarUi();
   updateWalkCamera();
   setWalkAnimation('idle');
 
@@ -1181,6 +1209,14 @@ function exitWalkMode() {
   state.walkVelocityY = 0;
   state.walkGrounded = true;
   state.walkJumping = false;
+  state.walkThirdPerson = false;
+  state.walkCarOccupied = false;
+  state.walkCarSpeed = 0;
+  state.walkCarSteer = 0;
+  state.walkCarWheelSpin = 0;
+  state.walkCarNear = false;
+  updateWalkCarTransform();
+  updateWalkCarUi();
   walkCollisionWorld = null;
   state.walkCollisionInfo = null;
   state.walkColliderCount = 0;
