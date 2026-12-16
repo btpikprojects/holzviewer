@@ -135,14 +135,23 @@ export function createGitHubImportClient({
   async function getFile(path, ref) {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
     const data = await request(`${repository}/contents/${path}${query}`);
-    if (typeof data?.content !== 'string' || !data.content) {
-      throw new LibraryImportError(
-        'FILE_TOO_LARGE',
-        `The file "${path}" is too large for the GitHub contents API.`,
-        { path },
-      );
+    if (typeof data?.content === 'string' && data.content) {
+      return fromBase64(data.content.replace(/\s+/g, ''));
     }
-    return fromBase64(data.content.replace(/\s+/g, ''));
+    // The Contents API only inlines files up to 1 MB; larger files (such as
+    // library/catalog.bin once the library grows) return metadata with an
+    // empty content field, but the Git Blob API streams their bytes.
+    if (typeof data?.sha === 'string' && data.sha) {
+      const blob = await request(`${repository}/git/blobs/${data.sha}`);
+      if (typeof blob?.content === 'string' && blob.content) {
+        return fromBase64(blob.content.replace(/\s+/g, ''));
+      }
+    }
+    throw new LibraryImportError(
+      'FILE_TOO_LARGE',
+      `The file "${path}" is too large for the GitHub API.`,
+      { path },
+    );
   }
 
   async function createBlob(base64) {

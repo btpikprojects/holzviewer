@@ -1028,7 +1028,15 @@ const WALK_FLOOR_EPSILON = 0.08;
 const WALK_STEP_UP = 0.32;
 const WALK_CHARACTER_URL = 'assets/characters/business-man.glb';
 const WALK_ANIMATIONS_URL = 'assets/characters/mixamo-animations.json';
-const WALK_ANIMATION_TIME_SCALES = { idle: 1, walk: 1.45, run: 1.15 };
+const WALK_JUMP_CLIP_START = 0.8;
+const WALK_JUMP_CLIP_END = 1.2;
+const WALK_JUMP_AIRTIME = (2 * WALK_JUMP_SPEED) / WALK_GRAVITY;
+const WALK_ANIMATION_TIME_SCALES = {
+  idle: 1,
+  walk: 2,
+  run: 1.05,
+  jump: (WALK_JUMP_CLIP_END - WALK_JUMP_CLIP_START) / WALK_JUMP_AIRTIME,
+};
 const WALK_CHARACTER_HEIGHT = 1.8;
 // The rigged GLB faces +Z; the walk forward vector at yaw 0 is -Z.
 const WALK_CHARACTER_FACING_OFFSET = Math.PI;
@@ -1793,15 +1801,22 @@ function createWalkClipFromData(name, data) {
 }
 
 function setWalkAnimation(name) {
-  const nextName = name === 'walk' || name === 'run' ? name : 'idle';
+  const nextName = name === 'walk' || name === 'run' || name === 'jump' ? name : 'idle';
   state.walkAnimation = nextName;
   if (!walkCharacterMixer) return;
   const next = walkCharacterActions[nextName] || walkCharacterActions.idle;
   if (!next || next === walkCharacterActiveAction) return;
   const previous = walkCharacterActiveAction;
   const timeScale = WALK_ANIMATION_TIME_SCALES[nextName] || 1;
-  next.reset().setEffectiveTimeScale(timeScale).setEffectiveWeight(1);
+  if (nextName === 'jump') {
+    next.reset().setLoop(THREE.LoopOnce, 1).setEffectiveTimeScale(timeScale).setEffectiveWeight(1);
+    next.clampWhenFinished = true;
+    next.time = WALK_JUMP_CLIP_START;
+  } else {
+    next.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveTimeScale(timeScale).setEffectiveWeight(1);
+  }
   if (previous) {
+    previous.paused = false;
     next.fadeIn(0.16).play();
     previous.fadeOut(0.16);
   } else {
@@ -1849,23 +1864,28 @@ function ensureWalkCharacter() {
     const idleClip = createWalkClipFromData('Idle', dataClips.Idle)
       || findWalkAnimationClip(clips, ['Idle_Neutral', 'Idle'])
       || createWalkIdleClip(walkClip);
+    const jumpClip = createWalkClipFromData('Jump', dataClips.Jump)
+      || findWalkAnimationClip(clips, ['Jump']);
     const createAction = (clip) => (clip ? mixer.clipAction(clip) : null);
     walkCharacterActions.idle = createAction(idleClip);
     walkCharacterActions.walk = createAction(walkClip);
     walkCharacterActions.run = createAction(runClip);
+    walkCharacterActions.jump = createAction(jumpClip);
     walkCharacterActions.walk = walkCharacterActions.walk || walkCharacterActions.idle;
     walkCharacterActions.run = walkCharacterActions.run
       || walkCharacterActions.walk
       || walkCharacterActions.idle;
+    walkCharacterActions.jump = walkCharacterActions.jump || walkCharacterActions.idle;
     walkCharacterMixer = mixer;
     walkCharacterActiveAction = null;
-    state.walkCharacterClipNames = [idleClip, walkClip, runClip]
+    state.walkCharacterClipNames = [idleClip, walkClip, runClip, jumpClip]
       .filter(Boolean)
       .map((clip) => clip.name);
     state.walkCharacterClipDurations = {
       Idle: idleClip?.duration ?? 0,
       Walk: walkClip?.duration ?? 0,
       Run: runClip?.duration ?? 0,
+      Jump: jumpClip?.duration ?? 0,
     };
     state.walkCharacterAnimationSource = dataClips.Idle ? 'mixamo' : 'native';
     state.walkCharacterLoaded = true;
@@ -1885,7 +1905,9 @@ function ensureWalkCharacter() {
 function requestWalkJump() {
   if (!state.walkMode || !state.walkGrounded) return false;
   state.walkGrounded = false;
+  state.walkJumping = true;
   state.walkVelocityY = WALK_JUMP_SPEED;
+  setWalkAnimation('jump');
   return true;
 }
 
@@ -2044,10 +2066,12 @@ function updateWalk(delta) {
 
   state.walkFeetY = feetY;
   state.walkVelocityY = velocityY;
+  if (state.walkGrounded) state.walkJumping = false;
 
   updateWalkCamera();
   updateWalkCharacterTransform();
-  setWalkAnimation(moving ? (state.walkRun ? 'run' : 'walk') : 'idle');
+  const jumping = !state.walkGrounded && state.walkJumping;
+  setWalkAnimation(jumping ? 'jump' : (moving ? (state.walkRun ? 'run' : 'walk') : 'idle'));
   if (walkCharacterMixer) walkCharacterMixer.update(dt);
 }
 
@@ -2082,6 +2106,7 @@ function enterWalkMode() {
   state.walkRun = false;
   state.walkVelocityY = 0;
   state.walkGrounded = true;
+  state.walkJumping = false;
   state.tween = null;
   state.customOrbit = null;
   clearZoomTracking();
@@ -2168,6 +2193,7 @@ function exitWalkMode() {
   state.walkRun = false;
   state.walkVelocityY = 0;
   state.walkGrounded = true;
+  state.walkJumping = false;
   walkCollisionWorld = null;
   state.walkCollisionInfo = null;
   state.walkColliderCount = 0;

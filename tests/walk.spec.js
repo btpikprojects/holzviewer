@@ -248,6 +248,7 @@ test('Space jumps in walk mode and gravity lands the player back on the floor', 
     let maxCamera = -Infinity;
     let airborne = false;
     let earlyAirborne = null;
+    let midAnimation = null;
     for (let i = 0; i < 120; i += 1) {
       d.updateWalk(1 / 60);
       if (!d.state.walkGrounded) airborne = true;
@@ -256,13 +257,19 @@ test('Space jumps in walk mode and gravity lands the player back on the floor', 
           feetY: d.state.walkFeetY,
           grounded: d.state.walkGrounded,
           cameraY: d.camera.position.y,
+          animation: d.state.walkAnimation,
+          jumping: d.state.walkJumping,
         };
       }
+      if (i === 21) midAnimation = d.state.walkAnimation;
       maxFeet = Math.max(maxFeet, d.state.walkFeetY);
       maxCamera = Math.max(maxCamera, d.camera.position.y);
     }
     return {
       earlyAirborne,
+      midAnimation,
+      endAnimation: d.state.walkAnimation,
+      endJumping: d.state.walkJumping,
       airborne,
       maxFeet,
       maxCamera,
@@ -278,6 +285,11 @@ test('Space jumps in walk mode and gravity lands the player back on the floor', 
   expect(jump.earlyAirborne.feetY).toBeGreaterThan(ground + 0.25);
   expect(jump.earlyAirborne.grounded).toBe(false);
   expect(jump.earlyAirborne.cameraY).toBeGreaterThan(ground + 0.5);
+  expect(jump.earlyAirborne.animation).toBe('jump');
+  expect(jump.earlyAirborne.jumping).toBe(true);
+  expect(jump.midAnimation).toBe('jump');
+  expect(jump.endAnimation).toBe('idle');
+  expect(jump.endJumping).toBe(false);
   expect(jump.maxFeet).toBeGreaterThan(ground + 0.9);
   expect(jump.maxCamera).toBeGreaterThan(ground + 0.5);
   expect(jump.landed.feetY).toBeCloseTo(ground, 2);
@@ -343,11 +355,12 @@ test('walk mode renders an animated suited third-person character and V toggles 
   expect(thirdPerson.avatarVisible).toBe(true);
   expect(thirdPerson.meshes).toBeGreaterThan(0);
   expect(thirdPerson.skinned).toBeGreaterThan(0);
-  expect(thirdPerson.clipNames).toEqual(['idle', 'walk', 'run']);
+  expect(thirdPerson.clipNames).toEqual(['idle', 'walk', 'run', 'jump']);
   expect(thirdPerson.animationSource).toBe('mixamo');
-  expect(thirdPerson.clipDurations.Idle).toBeGreaterThan(5);
-  expect(thirdPerson.clipDurations.Walk).toBeGreaterThan(0.9);
+  expect(thirdPerson.clipDurations.Idle).toBeGreaterThan(8);
+  expect(thirdPerson.clipDurations.Walk).toBeGreaterThan(2.5);
   expect(thirdPerson.clipDurations.Run).toBeLessThan(0.8);
+  expect(thirdPerson.clipDurations.Jump).toBeGreaterThan(2);
   expect(thirdPerson.height).toBeGreaterThan(1.65);
   expect(thirdPerson.height).toBeLessThan(1.95);
   expect(Math.abs(thirdPerson.feetOffset)).toBeLessThan(0.08);

@@ -56,6 +56,7 @@ export const state = {
   walkFeetY: 0,
   walkVelocityY: 0,
   walkGrounded: true,
+  walkJumping: false,
   walkThirdPerson: true,
   walkCharacterLoaded: false,
   walkCharacterError: false,

@@ -47,10 +47,11 @@ export async function installSyntheticLibrary(page, projects = []) {
   }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT, projects });
 }
 
-export async function installLibraryRoutes(page, library) {
+export async function installLibraryRoutes(page, library, { largeCatalog = false } = {}) {
   const state = {
     commitSha: 'base-commit-0001',
     treeSha: 'base-tree-0001',
+    largeCatalog: Boolean(largeCatalog),
     sequence: 0,
     blobs: new Map(),
     blobPaths: new Map(),
@@ -162,6 +163,20 @@ export async function installLibraryRoutes(page, library) {
     }
 
     if (path === `${prefix}/contents/library/catalog.bin` && method === 'GET') {
+      if (state.largeCatalog) {
+        await json(route, 200, {
+          content: '',
+          encoding: 'none',
+          sha: 'catalog-blob-sha',
+          size: Buffer.from(library.catalogBase64, 'base64').length,
+        });
+      } else {
+        await json(route, 200, { content: library.catalogBase64, encoding: 'base64' });
+      }
+      return;
+    }
+
+    if (path === `${prefix}/git/blobs/catalog-blob-sha` && method === 'GET') {
       await json(route, 200, { content: library.catalogBase64, encoding: 'base64' });
       return;
     }

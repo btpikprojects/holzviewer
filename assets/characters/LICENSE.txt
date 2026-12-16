@@ -1,14 +1,20 @@
-CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+﻿Mixamo character and animation notice
 
-To the extent possible under law, Grab3D has waived all copyright and related or neighboring rights to the
-3D models, textures and images in this package. This work is published from: Germany.
+This directory ships runtime assets optimized for this viewer:
+- business-man.glb: Mixamo "Joe" (Ch33) character model, 65-joint Mixamo
+  skeleton with finger joints. Textures were resized/recompressed and the cloth
+  material was corrected for web rendering.
+- mixamo-animations.json: animation tracks baked from Mixamo clips
+  "Breathing Idle", "Walking With A Swagger" (Swagger Walk), "Run Forward" and
+  "Forward Jump", retargeted onto Joe's rig with foot grounding and horizontal
+  root motion removed.
 
-https://creativecommons.org/publicdomain/zero/1.0/legalcode
+Source: Adobe Mixamo library, obtained from the Hugging Face dataset
+"Linzhan/Mixamo-Animations-Characters" (character_refined_glb/Joe.glb and
+animation_motion/*.fbx).
 
-Origin / AI disclosure
-----------------------
-Method: AI-assisted (contains AI-generated content)
-Base mesh and textures generated with an AI image-to-3D tool (Meshy), then cleaned up, scaled, textured and
-checked in Blender.
-If your platform requires disclosure of AI-generated content (for example Steam), this asset counts as
-AI-assisted.
+License: Adobe Mixamo terms (https://www.mixamo.com/#/?page=faq). Mixamo
+characters and animations are free to use in personal and commercial projects
+as part of a product, but may not be redistributed as standalone assets. Only
+these optimized runtime assets for the viewer are included here; no warranty is
+provided.

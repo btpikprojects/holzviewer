@@ -147,8 +147,36 @@ test('getFile decodes base64 contents returned by the contents API', async () =>
   );
 });
 
-test('getFile throws FILE_TOO_LARGE when GitHub omits inline content', async () => {
-  const client = clientWith(async () => jsonResponse(200, { content: '', encoding: 'none' }));
+test('getFile falls back to the Git blob API when the contents API omits inline content', async () => {
+  const expected = new TextEncoder().encode('{"version":3,"projects":[{"id":"large"}]}');
+  const base64 = Buffer.from(expected).toString('base64');
+  const wrapped = `${base64.slice(0, 10)}\n${base64.slice(10)}`;
+  const { calls, fetchImpl } = createFetch(
+    jsonResponse(200, { content: '', encoding: 'none', sha: 'blob-large', size: expected.length }),
+    jsonResponse(200, { content: wrapped, encoding: 'base64', size: expected.length }),
+  );
+  const client = clientWith(fetchImpl);
+
+  assert.deepEqual(await client.getFile('library/catalog.bin', 'base-sha'), expected);
+  assert.equal(calls.length, 2);
+  assert.equal(
+    calls[0].url,
+    'https://api.github.com/repos/btpikprojects/holzviewer/contents/library/catalog.bin?ref=base-sha',
+  );
+  assert.equal(
+    calls[1].url,
+    'https://api.github.com/repos/btpikprojects/holzviewer/git/blobs/blob-large',
+  );
+  assert.equal(calls[1].options.method, 'GET');
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer secret');
+});
+
+test('getFile throws FILE_TOO_LARGE when blob content is also unavailable', async () => {
+  const client = clientWith(async (url) => (
+    url.includes('/contents/')
+      ? jsonResponse(200, { content: '', encoding: 'none', sha: 'blob-huge' })
+      : jsonResponse(200, { content: '', encoding: 'none', sha: 'blob-huge' })
+  ));
 
   await assert.rejects(client.getFile('library/catalog.bin', 'base-sha'), (error) => (
     error instanceof LibraryImportError && error.code === 'FILE_TOO_LARGE'

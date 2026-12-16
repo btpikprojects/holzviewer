@@ -75,10 +75,10 @@ async function adminTokenFixture() {
   return { key, record };
 }
 
-async function prepareFacadeSave(page) {
+async function prepareFacadeSave(page, options = {}) {
   test.setTimeout(180000);
   const library = await installSyntheticLibrary(page, [makeBaseProject()]);
-  const github = await installLibraryRoutes(page, library);
+  const github = await installLibraryRoutes(page, library, options);
   const { key, record } = await adminTokenFixture();
   github.adminTokenRecord = record;
 
@@ -229,6 +229,27 @@ test('creates a facade project from the base project', async ({ page }) => {
   await expect.poll(
     () => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length),
   ).toBe(1);
+});
+
+test('saves a facade project when the catalog exceeds the contents API inline limit', async ({ page }) => {
+  const { library, github, key } = await prepareFacadeSave(page, { largeCatalog: true });
+  const createdToast = await expectedLabel(page, 'facadeSaveCreated');
+
+  await openSaveDialog(page);
+  await page.locator('#facadeSaveName').fill('Large catalog facade');
+  await page.locator('#btnFacadeSaveSubmit').click();
+  await expect.poll(
+    () => page.locator('#toastText').textContent(),
+    { timeout: 30000 },
+  ).toBe(createdToast);
+
+  expect(github.requests.some((entry) => (
+    entry.method === 'GET' && entry.path.endsWith('/git/blobs/catalog-blob-sha')
+  ))).toBe(true);
+  const catalog = await readCommittedCatalog(library, key);
+  expect(catalog.projects.some((project) => (
+    project.baseProjectId === 'base-1' && project.name === 'Large catalog facade'
+  ))).toBe(true);
 });
 
 test('re-saving updates the same facade project', async ({ page }) => {

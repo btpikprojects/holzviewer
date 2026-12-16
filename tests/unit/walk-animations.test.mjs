@@ -18,7 +18,8 @@ function buildTargetSkeleton() {
   const json = readGlbJson('../../assets/characters/business-man.glb');
   const objects = json.nodes.map((node) => {
     const object = new THREE.Object3D();
-    object.name = node.name || '';
+    // GLTFLoader sanitizes node names (dropping the colon in mixamorig:Hips).
+    object.name = THREE.PropertyBinding.sanitizeNodeName(node.name || '');
     if (node.translation) object.position.fromArray(node.translation);
     if (node.rotation) object.quaternion.fromArray(node.rotation);
     if (node.scale) object.scale.fromArray(node.scale);
@@ -31,9 +32,10 @@ function buildTargetSkeleton() {
   for (const root of roots) root.updateMatrixWorld(true);
   const byName = new Map();
   for (const [index, node] of json.nodes.entries()) {
-    if (!byName.has(node.name)) byName.set(node.name, objects[index]);
+    const name = objects[index].name;
+    if (!byName.has(name)) byName.set(name, objects[index]);
   }
-  return { roots, byName };
+  return { json, roots, byName };
 }
 
 function sampleTrack(track, time) {
@@ -80,49 +82,96 @@ function worldPosition(skeleton, boneName) {
   return new THREE.Vector3().setFromMatrixPosition(skeleton.byName.get(boneName).matrixWorld);
 }
 
-test('Mixamo walk clips are present, loop cleanly and keep hands on anatomical sides', () => {
-  assert.equal(animations.source, 'mixamo');
-  assert.deepEqual(Object.keys(animations.clips), ['Idle', 'Walk', 'Run']);
-  assert.ok(animations.clips.Idle.duration > 5);
-  assert.ok(animations.clips.Walk.duration > 0.9);
-  assert.ok(animations.clips.Run.duration < 0.8);
+test('Mixamo character model exposes the full 65-joint Mixamo rig with fingers', () => {
+  const { json } = buildTargetSkeleton();
+  assert.equal(json.skins.length, 1);
+  const jointNames = json.skins[0].joints.map((index) => json.nodes[index].name);
+  assert.equal(jointNames.length, 65);
+  assert.ok(jointNames.includes('mixamorig:Hips'));
+  assert.ok(jointNames.includes('mixamorig:Head'));
+  for (const side of ['Left', 'Right']) {
+    for (const finger of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+      for (let joint = 1; joint <= 4; joint += 1) {
+        assert.ok(
+          jointNames.includes(`mixamorig:${side}Hand${finger}${joint}`),
+          `missing ${side} ${finger} joint ${joint}`,
+        );
+      }
+    }
+  }
+  const skinnedMeshes = json.nodes.filter((node) => node.skin !== undefined && node.mesh !== undefined);
+  assert.ok(skinnedMeshes.length >= 5, 'character should have skinned mesh parts');
+});
 
+test('Mixamo clips match requested sources, loop cleanly and keep hands on anatomical sides', () => {
+  assert.equal(animations.source, 'mixamo');
+  assert.deepEqual(Object.keys(animations.clips), ['Idle', 'Walk', 'Run', 'Jump']);
+  assert.equal(animations.clipSources.Idle.prompt, 'Breathing Idle');
+  assert.equal(animations.clipSources.Walk.prompt, 'Swagger Walk');
+  assert.equal(animations.clipSources.Walk.description, 'Walking With A Swagger');
+  assert.equal(animations.clipSources.Jump.prompt, 'Forward Jump');
+  assert.equal(animations.clipSources.Run.prompt, 'Run Forward');
+
+  const { Idle, Walk, Run, Jump } = animations.clips;
+  assert.ok(Math.abs(Idle.duration - 9.933333) < 0.01);
+  assert.ok(Math.abs(Walk.duration - 2.8) < 0.01);
+  assert.ok(Math.abs(Run.duration - 0.6) < 0.01);
+  assert.ok(Math.abs(Jump.duration - 2.433333) < 0.01);
+
+  const loopClips = new Set(['Idle', 'Walk', 'Run']);
   for (const [name, clip] of Object.entries(animations.clips)) {
-    assert.equal(clip.tracks.length, 23, `${name} should animate 22 bones + Hips position`);
+    assert.equal(clip.tracks.length, 53, `${name} should animate 52 bones + Hips position`);
+    const hipsPosition = clip.tracks.find((track) => track.name === 'mixamorigHips.position');
+    assert.ok(hipsPosition, `${name} Hips position track`);
     for (const track of clip.tracks) {
+      const isQuaternion = track.name.endsWith('.quaternion');
+      assert.ok(isQuaternion || track.name === 'mixamorigHips.position', `${name} ${track.name} type`);
+      assert.equal(track.type, isQuaternion ? 'quaternion' : 'vector');
       assert.ok(track.times.length >= 2, `${name} ${track.name} keyframes`);
       assert.ok(
         track.times.every((time, index) => index === 0 || time >= track.times[index - 1]),
         `${name} ${track.name} sorted times`,
       );
-      const size = track.type === 'quaternion' ? 4 : 3;
+      const size = isQuaternion ? 4 : 3;
       assert.equal(track.values.length, track.times.length * size, `${name} ${track.name} values`);
-      if (track.type === 'quaternion') {
+      assert.ok(track.values.every(Number.isFinite), `${name} ${track.name} finite values`);
+      if (isQuaternion) {
         for (let i = 0; i < track.values.length; i += 4) {
           const length = Math.hypot(
             track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3],
           );
           assert.ok(Math.abs(length - 1) < 1e-3, `${name} ${track.name} quaternion length`);
         }
-        const first = track.values.slice(0, 4);
-        const last = track.values.slice(track.values.length - 4);
-        const dot = Math.min(1, Math.abs(
-          first.reduce((sum, value, index) => sum + value * last[index], 0),
-        ));
-        const angleDegrees = (2 * Math.acos(dot) * 180) / Math.PI;
-        assert.ok(angleDegrees < 1.5, `${name} ${track.name} loop seam ${angleDegrees}`);
+        if (loopClips.has(name)) {
+          const first = track.values.slice(0, 4);
+          const last = track.values.slice(track.values.length - 4);
+          const dot = Math.min(1, Math.abs(
+            first.reduce((sum, value, index) => sum + value * last[index], 0),
+          ));
+          const angleDegrees = (2 * Math.acos(dot) * 180) / Math.PI;
+          assert.ok(angleDegrees < 0.5, `${name} ${track.name} loop seam ${angleDegrees}`);
+        }
       }
     }
   }
 
-  const walk = animations.clips.Walk;
-  for (const fraction of [0, 0.25, 0.5, 0.75]) {
-    const skeleton = poseTarget(walk, fraction * walk.duration);
-    const leftHand = worldPosition(skeleton, 'LeftHand');
-    const rightHand = worldPosition(skeleton, 'RightHand');
-    // A mismatched source skeleton orientation mirrors the arm axes across the torso,
-    // which twists the shoulders and swaps the hands to the opposite sides.
-    assert.ok(leftHand.x > 0, `Left hand must stay on the left side at ${fraction}`);
-    assert.ok(rightHand.x < 0, `Right hand must stay on the right side at ${fraction}`);
+  // Walk root motion must be stripped so the Hips stay near the player origin.
+  const walkHips = Walk.tracks.find((track) => track.name === 'mixamorigHips.position');
+  for (let i = 0; i < walkHips.values.length; i += 3) {
+    assert.ok(Math.abs(walkHips.values[i]) < 20, 'Walk lateral sway stays bounded');
+    assert.ok(Math.abs(walkHips.values[i + 1]) < 20, 'Walk forward root motion is stripped');
+  }
+
+  for (const name of ['Idle', 'Walk', 'Run', 'Jump']) {
+    const clip = animations.clips[name];
+    for (const fraction of [0, 0.25, 0.5, 0.75]) {
+      const skeleton = poseTarget(clip, fraction * clip.duration);
+      const leftHand = worldPosition(skeleton, 'mixamorigLeftHand');
+      const rightHand = worldPosition(skeleton, 'mixamorigRightHand');
+      // Real Mixamo clips on Joe's matching rig must keep arms on their own sides.
+      assert.ok(leftHand.x > 0, `${name} left hand must stay on the left side at ${fraction}`);
+      assert.ok(rightHand.x < 0, `${name} right hand must stay on the right side at ${fraction}`);
+      assert.ok(Number.isFinite(leftHand.y) && Number.isFinite(rightHand.y));
+    }
   }
 });
