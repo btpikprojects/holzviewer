@@ -241,6 +241,15 @@ test('all four gate materials can be changed with the RAL selector and card defa
     await page.locator(`.facade-gate-material-btn[data-material="${material}"]`).click();
     await expect(page.locator('#facadeColorOverlay')).toBeVisible();
     await expect(page.locator('#facadeColorSubtitle')).toContainText(material);
+    if (material === 'Elements') {
+      await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(219);
+      await expect(page.locator('#facadeColorGrid .facade-color-swatch[data-color="#cdba88"]')).toHaveCount(1);
+      await page.locator('#facadeColorSearch').fill('RAL 2000');
+      await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(1);
+      await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toContainText('RAL 2000');
+      await page.locator('#facadeColorSearch').fill('');
+      await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(219);
+    }
     await page.locator(`#facadeColorGrid .facade-color-swatch[data-color="${color}"]`).click();
     await expect(page.locator('#facadeColorOverlay')).toBeHidden();
   }

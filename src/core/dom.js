@@ -224,6 +224,7 @@ export const dom = {
   facadeGroups: $('#facadeGroups'),
   facadeColorOverlay: $('#facadeColorOverlay'),
   facadeColorGrid: $('#facadeColorGrid'),
+  facadeColorSearch: $('#facadeColorSearch'),
   facadeColorEyebrow: $('#facadeColorEyebrow'),
   facadeColorTitle: $('#facadeColorTitle'),
   facadeColorSubtitle: $('#facadeColorSubtitle'),

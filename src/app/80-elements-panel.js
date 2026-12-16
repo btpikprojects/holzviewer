@@ -902,7 +902,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   dom.dimensions.textContent =
     `${formatDimension(info.size.x)} × ${formatDimension(info.size.y)} × ${formatDimension(info.size.z)}`;
 
-  document.title = `${modelFile.name} — DAE Studio`;
+  document.title = `${modelFile.name} - ParkPlan Studio`;
   decoGroup.visible = false;
   document.body.classList.add('has-model');
   dom.emptyState.setAttribute('aria-hidden', 'true');

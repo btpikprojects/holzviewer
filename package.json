@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "DAE Studio - static 3D viewer and project library",
+  "description": "ParkPlan Studio - static 3D viewer and project library",
   "scripts": {
     "build": "npm run build:vendor && npm run build:app",
     "build:app": "node scripts/build-app.mjs",

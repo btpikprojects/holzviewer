@@ -19,6 +19,7 @@ import {
 
 import { state } from './core/state.js';
 import { $$, dom } from './core/dom.js';
+import { RAL_CLASSIC_COLORS } from './core/ral-colors.js';
 import {
   REDUCED_MOTION,
   SUPPORTED_FILE,

@@ -22,6 +22,7 @@ import {
 
 import { state } from './core/state.js';
 import { $$, dom } from './core/dom.js';
+import { RAL_CLASSIC_COLORS } from './core/ral-colors.js';
 import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
@@ -7557,6 +7558,10 @@ function applyLanguage() {
     ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
     : t('facadeColorSubtitle');
   dom.btnFacadeColorClose.setAttribute('aria-label', t('facadeColorClose'));
+  if (dom.facadeColorSearch) {
+    dom.facadeColorSearch.placeholder = t('facadeColorSearch');
+    dom.facadeColorSearch.setAttribute('aria-label', t('facadeColorSearch'));
+  }
   dom.facadeCustomLabel.textContent = t('facadeColorCustom');
   dom.btnFacadeCustomApply.textContent = t('facadeCustomApply');
   dom.facadeCustomColor.setAttribute('aria-label', t('facadeColorCustom'));
@@ -7568,7 +7573,7 @@ function applyLanguage() {
   dom.btnSettingsLabel.textContent = t('settings');
   dom.btnSettings.title = t('settings');
   dom.btnSettings.setAttribute('aria-label', t('settings'));
-  dom.settingsEyebrow.textContent = 'DAE Studio · Graphics';
+  dom.settingsEyebrow.textContent = 'ParkPlan Studio · Graphics';
   dom.settingsTitle.textContent = t('settingsTitle');
   dom.settingsHdrLabel.textContent = t('settingsHdr');
   dom.settingsHdrHint.textContent = t('settingsHdrHint');
@@ -11722,7 +11727,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   dom.dimensions.textContent =
     `${formatDimension(info.size.x)} × ${formatDimension(info.size.y)} × ${formatDimension(info.size.z)}`;
 
-  document.title = `${modelFile.name} — DAE Studio`;
+  document.title = `${modelFile.name} - ParkPlan Studio`;
   decoGroup.visible = false;
   document.body.classList.add('has-model');
   dom.emptyState.setAttribute('aria-hidden', 'true');
@@ -16683,7 +16688,7 @@ function deleteFacadeSheet(sheet) {
 }
 
 // ---- 91-facade-mode.js ----
-﻿import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
+import { createFacadePayload, normalizeFacadePayload } from './library/facade-payload.js';
 
 // The wall sheet geometry starts at its back face. Keep only a small
 // ventilation gap from the wood; the corrugation adds its own depth.
@@ -16898,14 +16903,21 @@ function selectFacadeSheet(sheet) {
 }
 
 const FACADE_COLORS = [
-  { id: 'ral9006', label: 'RAL 9006', color: '#c7d0da' },
-  { id: 'ral7016', label: 'RAL 7016', color: '#383e42' },
-  { id: 'ral7001', label: 'RAL 7001', color: '#8a8f8a' },
-  { id: 'ral9005', label: 'RAL 9005', color: '#0a0a0a' },
   { id: 'epoxy', labelKey: 'facadeColorEpoxy', color: '#4a5158' },
-  { id: 'ral7026', label: 'RAL 7026', color: '#374447' },
   { id: 'white', labelKey: 'facadeColorWhite', color: '#ffffff' },
+  ...RAL_CLASSIC_COLORS,
 ];
+let facadeColorQuery = '';
+
+function facadeColorOptionLabel(option) {
+  return option.labelKey ? t(option.labelKey) : option.label;
+}
+
+function facadeColorMatchesQuery(option, query) {
+  if (!query) return true;
+  const label = facadeColorOptionLabel(option);
+  return `${label} ${option.name || ''} ${option.id || ''}`.toLowerCase().includes(query);
+}
 
 // Colors chosen on a library card live only for this session. Existing rows
 // keep their own color; only rows created later read this value.
@@ -16962,24 +16974,36 @@ function markFacadeColorOptions() {
 
 function renderFacadeColorOptions() {
   if (!dom.facadeColorGrid) return;
+  const query = facadeColorQuery.trim().toLowerCase();
+  const options = FACADE_COLORS.filter((option) => facadeColorMatchesQuery(option, query));
   dom.facadeColorGrid.replaceChildren();
 
-  for (const option of FACADE_COLORS) {
+  for (const option of options) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'facade-color-swatch';
     button.dataset.color = option.color;
+    const labelText = facadeColorOptionLabel(option);
+    button.title = option.name ? `${labelText} — ${option.name}` : labelText;
+    button.setAttribute('aria-label', option.name ? `${labelText} — ${option.name}` : labelText);
 
     const dot = document.createElement('span');
     dot.className = 'facade-color-swatch-dot';
     dot.style.background = option.color;
 
     const label = document.createElement('span');
-    label.textContent = option.labelKey ? t(option.labelKey) : option.label;
+    label.textContent = labelText;
 
     button.append(dot, label);
     button.addEventListener('click', () => applyFacadeColor(option.color));
     dom.facadeColorGrid.append(button);
+  }
+
+  if (!options.length) {
+    const empty = document.createElement('p');
+    empty.className = 'facade-color-empty';
+    empty.textContent = t('facadeColorEmpty');
+    dom.facadeColorGrid.append(empty);
   }
 
   markFacadeColorOptions();
@@ -17004,6 +17028,8 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = nul
   dom.facadeColorOverlay.hidden = !state.facadeColorOpen;
   dom.facadeColorOverlay.setAttribute('aria-hidden', String(!state.facadeColorOpen));
   if (state.facadeColorOpen) {
+    facadeColorQuery = '';
+    if (dom.facadeColorSearch) dom.facadeColorSearch.value = '';
     const element = state.facadeColorElement
       ? (state.facadeElements || []).find((item) => item.id === state.facadeColorElement)
       : null;
@@ -17015,13 +17041,13 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = nul
       const gateElementId = row?.params?.elementId || gateTarget.elementId || 'gates';
       const gateElement = (state.facadeElements || [])
         .find((item) => item.id === gateElementId);
-      dom.facadeColorEyebrow.textContent = 'DAE Studio · RAL';
+      dom.facadeColorEyebrow.textContent = 'ParkPlan Studio · RAL';
       dom.facadeColorTitle.textContent = t('facadeGateMaterialTitle');
       dom.facadeColorSubtitle.textContent = gateElement
         ? `${gateElement.name}: ${gateTarget.materialId}`
         : gateTarget.materialId;
     } else {
-      dom.facadeColorEyebrow.textContent = hasGroup ? 'DAE Studio · RAL' : 'DAE Studio · Metal';
+      dom.facadeColorEyebrow.textContent = hasGroup ? 'ParkPlan Studio · RAL' : 'ParkPlan Studio · Metal';
       dom.facadeColorTitle.textContent = hasGroup
         ? t('groupShaderColorTitle')
         : t('facadeColorTitle');
@@ -17032,7 +17058,7 @@ function setFacadeColorOpen(open, rowIndex = null, elementId = null, group = nul
     renderFacadeColorOptions();
     dom.facadeCustomColor.value = activeFacadeColor();
   } else {
-    dom.facadeColorEyebrow.textContent = 'DAE Studio · Metal';
+    dom.facadeColorEyebrow.textContent = 'ParkPlan Studio · Metal';
     dom.facadeColorTitle.textContent = t('facadeColorTitle');
     dom.facadeColorSubtitle.textContent = t('facadeColorSubtitle');
   }
@@ -28147,6 +28173,10 @@ function registerFacadeEvents() {
     if (event.target === dom.facadeColorOverlay) setFacadeColorOpen(false);
   });
   dom.btnFacadeCustomApply.addEventListener('click', () => applyFacadeColor(dom.facadeCustomColor.value));
+  dom.facadeColorSearch?.addEventListener('input', () => {
+    facadeColorQuery = dom.facadeColorSearch.value || '';
+    renderFacadeColorOptions();
+  });
 
   dom.facadeBaseAdjustDelta.addEventListener('input', () => {
     applyFacadeChangeAdjustDelta(dom.facadeBaseAdjustDelta.value);

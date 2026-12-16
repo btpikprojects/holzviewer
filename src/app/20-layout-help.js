@@ -273,6 +273,10 @@ function applyLanguage() {
     ? (state.facadeColorGroup.label || t('groupShaderColorTitle'))
     : t('facadeColorSubtitle');
   dom.btnFacadeColorClose.setAttribute('aria-label', t('facadeColorClose'));
+  if (dom.facadeColorSearch) {
+    dom.facadeColorSearch.placeholder = t('facadeColorSearch');
+    dom.facadeColorSearch.setAttribute('aria-label', t('facadeColorSearch'));
+  }
   dom.facadeCustomLabel.textContent = t('facadeColorCustom');
   dom.btnFacadeCustomApply.textContent = t('facadeCustomApply');
   dom.facadeCustomColor.setAttribute('aria-label', t('facadeColorCustom'));
@@ -284,7 +288,7 @@ function applyLanguage() {
   dom.btnSettingsLabel.textContent = t('settings');
   dom.btnSettings.title = t('settings');
   dom.btnSettings.setAttribute('aria-label', t('settings'));
-  dom.settingsEyebrow.textContent = 'DAE Studio · Graphics';
+  dom.settingsEyebrow.textContent = 'ParkPlan Studio · Graphics';
   dom.settingsTitle.textContent = t('settingsTitle');
   dom.settingsHdrLabel.textContent = t('settingsHdr');
   dom.settingsHdrHint.textContent = t('settingsHdrHint');

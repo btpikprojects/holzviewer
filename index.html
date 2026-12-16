@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://cdn.jsdelivr.net https://api.github.com https://raw.githubusercontent.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e13'/%3E%3Cpath d='M16 6l8 4.5v11L16 26l-8-4.5v-11L16 6Z' fill='none' stroke='%23d7ff63' stroke-width='1.4'/%3E%3Cpath d='m8 10.5 8 4.5 8-4.5M16 15v11' fill='none' stroke='%23d7ff63' stroke-width='1.1' opacity='.6'/%3E%3C/svg%3E">
-<title>DAE Studio — 3D превью</title>
+<title>ParkPlan Studio — 3D превью</title>
 <link rel="stylesheet" href="styles/app.css">
 </head>
 <body>
@@ -162,7 +162,7 @@
 <div class="grain" aria-hidden="true"></div>
 
 <header class="topbar">
-  <div class="brand" aria-label="DAE Studio">
+  <div class="brand" aria-label="ParkPlan Studio">
     <span class="brand-mark">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
         <path d="M12 2.6 21 7.5v9l-9 4.9-9-4.9v-9L12 2.6Z"/>
@@ -170,7 +170,7 @@
       </svg>
     </span>
     <span class="brand-text">
-      <strong>DAE Studio</strong>
+      <strong>ParkPlan Studio</strong>
       <small>3D preview</small>
     </span>
   </div>
@@ -253,7 +253,7 @@
       <div class="settings-menu" id="settingsMenu" role="dialog" aria-hidden="true" aria-labelledby="settingsTitle">
         <header class="settings-head">
           <div>
-            <p class="settings-eyebrow" id="settingsEyebrow">DAE Studio · Graphics</p>
+            <p class="settings-eyebrow" id="settingsEyebrow">ParkPlan Studio · Graphics</p>
             <h2 id="settingsTitle">Настройки графики</h2>
           </div>
         </header>
@@ -324,7 +324,7 @@
   <div class="library-window" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
     <header class="library-head">
       <div class="library-heading">
-        <p class="library-eyebrow">DAE Studio · Projects</p>
+        <p class="library-eyebrow">ParkPlan Studio · Projects</p>
         <h2 id="libraryTitle">Библиотека проектов</h2>
         <p class="library-subtitle" id="librarySubtitle">Выберите проект — модель загрузится в просмотрщик.</p>
       </div>
@@ -367,7 +367,7 @@
   <div class="facade-window" role="dialog" aria-modal="true" aria-labelledby="facadeTitle">
     <header class="library-head">
       <div class="library-heading">
-        <p class="library-eyebrow">DAE Studio · Facade</p>
+        <p class="library-eyebrow">ParkPlan Studio · Facade</p>
         <h2 id="facadeTitle">Библиотека фасада</h2>
         <p class="library-subtitle" id="facadeSubtitle">Выберите элемент, затем укажите ряд на стене.</p>
       </div>
@@ -381,7 +381,7 @@
 
 <div class="facade-offset-overlay" id="facadeOffsetOverlay" hidden>
   <form class="facade-offset-window" id="facadeOffsetForm">
-    <p class="library-eyebrow" id="facadeOffsetEyebrow">DAE Studio · Facade</p>
+    <p class="library-eyebrow" id="facadeOffsetEyebrow">ParkPlan Studio · Facade</p>
     <h3 id="facadeOffsetTitle">Отступ от бетона</h3>
     <p id="facadeOffsetText">Нижняя кромка листов поднимется на этот отступ от ближайшей бетонной поверхности.</p>
     <div class="facade-offset-row">
@@ -399,7 +399,7 @@
   <div class="help-window" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <header class="help-head">
       <div>
-        <p class="library-eyebrow" id="helpEyebrow">DAE Studio · Help</p>
+        <p class="library-eyebrow" id="helpEyebrow">ParkPlan Studio · Help</p>
         <h2 id="helpTitle">Управление</h2>
         <p class="help-subtitle" id="helpSubtitle">Жесты, клавиши и режимы просмотрщика.</p>
       </div>
@@ -648,7 +648,7 @@
   <div class="facade-color-window" role="dialog" aria-modal="true" aria-labelledby="facadeColorTitle">
     <header class="facade-color-head">
       <div>
-        <p class="library-eyebrow" id="facadeColorEyebrow">DAE Studio · Metal</p>
+        <p class="library-eyebrow" id="facadeColorEyebrow">ParkPlan Studio · Metal</p>
         <h3 id="facadeColorTitle">Цвет металла</h3>
         <p class="facade-color-subtitle" id="facadeColorSubtitle">Стандартные цвета RAL или свой оттенок.</p>
       </div>
@@ -656,6 +656,9 @@
         <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
       </button>
     </header>
+    <div class="facade-color-search-row">
+      <input class="facade-color-search" id="facadeColorSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Поиск RAL по номеру или названию" aria-label="Поиск RAL по номеру или названию">
+    </div>
     <div class="facade-color-grid" id="facadeColorGrid"></div>
     <div class="facade-custom-row">
       <span class="facade-custom-label" id="facadeCustomLabel">Свой цвет</span>
@@ -667,7 +670,7 @@
 
 <section class="facade-offset-overlay" id="facadeSaveOverlay" hidden aria-hidden="true">
   <form class="facade-offset-window facade-save-window" id="facadeSaveForm" autocomplete="off">
-    <p class="library-eyebrow">DAE Studio · Library</p>
+    <p class="library-eyebrow">ParkPlan Studio · Library</p>
     <h3 id="facadeSaveTitle">Новый проект с фасадом</h3>
     <p id="facadeSaveSubtitle">Модель не копируется.</p>
     <label class="facade-save-label" id="facadeSaveNameLabel" for="facadeSaveName">Название проекта</label>
@@ -684,7 +687,7 @@
   <div class="camera-window library-window" role="dialog" aria-modal="true" aria-labelledby="cameraTitle">
     <header class="library-head camera-head">
       <div class="library-heading">
-        <p class="library-eyebrow" id="cameraEyebrow">DAE Studio · Cameras</p>
+        <p class="library-eyebrow" id="cameraEyebrow">ParkPlan Studio · Cameras</p>
         <h2 id="cameraTitle">Библиотека камер</h2>
         <p class="library-subtitle" id="cameraSubtitle">Выберите камеру или кронштейн и укажите место установки в 3D-сцене.</p>
       </div>
@@ -714,7 +717,7 @@
   <div class="camera-view-window" role="dialog" aria-modal="true" aria-labelledby="cameraViewTitle">
     <header class="camera-view-head">
       <div class="camera-view-heading">
-        <p class="library-eyebrow" id="cameraViewEyebrow">DAE Studio · CCTV</p>
+        <p class="library-eyebrow" id="cameraViewEyebrow">ParkPlan Studio · CCTV</p>
         <h2 id="cameraViewTitle">Виды с камер</h2>
         <p class="camera-view-subtitle" id="cameraViewSubtitle">Живые изображения с установленных камер с реальными углами обзора.</p>
       </div>
@@ -919,6 +922,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=7b7d173dc5"></script>
+<script type="module" src="src/main.js?v=edb3900238"></script>
 </body>
 </html>

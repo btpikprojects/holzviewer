@@ -1026,11 +1026,50 @@
     line-height: 1.5;
   }
 
+  .facade-color-search-row {
+    padding: 12px 22px 0;
+  }
+
+  .facade-color-search {
+    width: 100%;
+    height: 34px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 10.5px;
+    outline: none;
+  }
+
+  .facade-color-search:focus {
+    border-color: rgba(215, 255, 99, .45);
+    background: rgba(255, 255, 255, .06);
+  }
+
+  .facade-color-search::placeholder {
+    color: var(--muted);
+  }
+
   .facade-color-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
     gap: 8px;
-    padding: 16px 22px 12px;
+    max-height: min(56vh, 520px);
+    overflow-y: auto;
+    padding: 12px 22px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, .14) transparent;
+  }
+
+  .facade-color-empty {
+    grid-column: 1 / -1;
+    margin: 8px 0;
+    color: var(--muted);
+    font-size: 10.5px;
+    text-align: center;
   }
 
   .facade-color-swatch {

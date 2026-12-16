@@ -223,7 +223,13 @@ test('group texture control applies ready PBR maps, procedural wood, solid color
   await colorButton.click();
   await expect(page.locator('#facadeColorOverlay')).toBeVisible();
   await expect(page.locator('#facadeColorSubtitle')).toHaveText('RoofPanel');
-  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(7);
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(219);
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch[data-color="#cdba88"]')).toHaveCount(1);
+  await page.locator('#facadeColorSearch').fill('1000');
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(1);
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toContainText('RAL 1000');
+  await page.locator('#facadeColorSearch').fill('');
+  await expect(page.locator('#facadeColorGrid .facade-color-swatch')).toHaveCount(219);
   await expect(page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]')).toBeVisible();
   await page.locator('#facadeColorGrid .facade-color-swatch[data-color="#383e42"]').click();
   await expect(page.locator('#facadeColorOverlay')).toBeHidden();
