@@ -1,10 +1,10 @@
 /* ---------- walk mode car ---------- */
 
-const WALK_CAR_URL = 'assets/vehicles/executive-sedan.glb';
+const WALK_CAR_URL = 'assets/vehicles/porsche-taycan-gts.glb';
 const WALK_CAR_RADIUS = 1.05;
-const WALK_CAR_HEIGHT = 1.5;
-const WALK_CAR_WHEEL_RADIUS = 0.345;
-const WALK_CAR_WHEELBASE = 2.98;
+const WALK_CAR_HEIGHT = 1.33;
+const WALK_CAR_WHEEL_RADIUS = 0.348;
+const WALK_CAR_WHEELBASE = 2.821;
 const WALK_CAR_ENTER_DISTANCE = 4.2;
 const WALK_CAR_MAX_FORWARD = 12;
 const WALK_CAR_MAX_REVERSE = 4;
@@ -17,13 +17,13 @@ const WALK_CAR_STEER_RATE = 2.4;
 const WALK_CAR_STEER_RETURN = 3.2;
 const WALK_CAR_CHASE_DISTANCE = 5.4;
 const WALK_CAR_CHASE_ELEVATION = 0.14;
-const WALK_CAR_CHASE_TARGET_HEIGHT = 1.05;
+const WALK_CAR_CHASE_TARGET_HEIGHT = 0.9;
 const WALK_CAR_TERRAIN_LOOKAHEAD = 1.9;
 const WALK_CAR_BODY_CLEARANCE = 0.26;
 const WALK_CAR_MAX_CLIMB = 0.34;
 const WALK_CAR_DRIVABLE_NORMAL_Y = 0.55;
 const WALK_CAR_STEER_WHEEL_RATIO = 4;
-const WALK_CAR_DRIVER_CAMERA = new THREE.Vector3(0.37, 1.08, -0.12);
+const WALK_CAR_DRIVER_CAMERA = new THREE.Vector3(0.42, 1.04, -0.05);
 const WALK_CAR_FOOTPRINT_OFFSETS = [-1.55, 0, 1.55];
 const WALK_CAR_TERRAIN_PROBES = [
   [-0.45, -1.49], [0, -1.49], [0.45, -1.49],
@@ -85,7 +85,6 @@ function ensureWalkCar() {
           node,
           baseY: node.rotation.y,
           front: suffix.startsWith('F'),
-          sideSign: suffix.endsWith('L') ? 1 : -1,
         };
       }).filter(Boolean);
       const steering = model.getObjectByName('Steering_Wheel');
@@ -535,7 +534,7 @@ function applyWalkCarWheelPose() {
   const steer = state.walkCarSteer;
   for (const wheel of walkCarWheels) {
     wheel.node.rotation.set(
-      wheel.sideSign * spin,
+      spin,
       wheel.baseY + (wheel.front ? steer : 0),
       0,
       'YXZ',

@@ -314,7 +314,7 @@ test('Space jumps in walk mode and gravity lands the player back on the floor', 
   expect(jump.landed.velocityY).toBe(0);
 });
 
-test('walk mode spawns the Executive Sedan and E enters/exits it', async ({ page }) => {
+test('walk mode spawns the Porsche Taycan GTS and E enters/exits it', async ({ page }) => {
   test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -460,7 +460,7 @@ test('walk mode keeps working when the car model fails to load', async ({ page }
   test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/assets/vehicles/executive-sedan.glb', (route) => route.fulfill({
+  await page.route('**/assets/vehicles/porsche-taycan-gts.glb', (route) => route.fulfill({
     status: 404,
     body: 'missing',
   }));
@@ -710,7 +710,7 @@ test('walk mode defaults to first person, renders the animated suited character 
   expect(errors).toEqual([]);
 });
 
-test('drives the Executive Sedan with rotating wheels, steering and cockpit/chase views', async ({ page }) => {
+test('drives the Porsche Taycan GTS with rotating wheels, steering and cockpit/chase views', async ({ page }) => {
   test.setTimeout(120000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -914,7 +914,7 @@ test('drives the Executive Sedan with rotating wheels, steering and cockpit/chas
   expect(errors).toEqual([]);
 });
 
-test('parked Executive Sedan roof supports an airborne player and lets them walk off', async ({ page }) => {
+test('parked Porsche Taycan GTS roof supports an airborne player and lets them walk off', async ({ page }) => {
   test.setTimeout(90000);
   await loadGableFixture(page);
   await enterWalkMode(page);

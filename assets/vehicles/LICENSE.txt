@@ -1,14 +1,34 @@
-Executive Sedan by vinish.dev
+Porsche Taycan GTS 2022 (3ds Max scene, Corona.max)
+Source archive: 4782896.63b1da93103a2 (user-provided; original files not included here)
+Preview watermark: DESIGN BY DENNGUYEN (3DSMAX | DENNGUYEN)
+File: porsche-taycan-gts.glb
 
-"Executive Sedan" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+License status: NOT VERIFIED / UNKNOWN.
 
-License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-https://creativecommons.org/licenses/by/4.0/
+The source archive contained no license document or terms of use, and the
+original download location is not recorded in the archive. No Creative Commons
+or other open license is claimed for this model or its textures. Contact the
+original author (watermark: DENNGUYEN / 3DSMAX | DENNGUYEN) or the place where
+the archive was obtained to confirm the permitted uses before redistributing,
+publishing or using the model commercially. Porsche, Taycan, the Porsche crest
+and third-party marks and textures remain the property of their respective
+owners.
 
-Source: https://vinish.dev/free-3d-models/realistic-cars
-File: executive-sedan.glb (https://models.vinish.dev/realistic-cars/executive-sedan.glb)
-Modifications: none; the original GLB is redistributed unchanged inside this viewer.
-
-You are free to share and adapt the model for any purpose, including commercial
-projects, provided appropriate credit is given as above and changes are
-indicated. No warranty is provided.
+Modifications made for HolzViewer:
+- The 3ds Max scene "Porsche-Taycan GTS 2022 Corona.max" was converted to FBX
+  through AnyConv (3ds Max was unavailable), imported into Blender 5.2, scaled
+  to metres, rotated so the front faces -Y, centred and grounded.
+- Duplicate vertices were welded (1,618,238 -> 362,142 vertices; 464,400 ->
+  464,300 polygons), artist custom normals and UV maps were preserved.
+- Original materials were rebuilt as 14 PBR materials, and the six textures in
+  maps/ were applied: license plates, Porsche crests, brushed brake disc steel,
+  tyre bump (plus derived normal map for glTF), headlight bump (plus derived
+  normal map for glTF), and rear-glass frit mask (transparent RGBA glass
+  texture in glTF). Glass is alpha-blended so the cockpit and interior remain
+  visible through the windows.
+- Wheels are separated into Wheel_FL/FR/RL/RR pivots (brakes remain static in
+  Body); the steering wheel is isolated under a tilted Steering_Wheel pivot;
+  body/interior/glass/brakes/trim merged into Body for web rendering.
+- The GLB carries embedded provenance metadata in asset.copyright and
+  asset.extras; it is loaded locally by HolzViewer and is never fetched from a
+  third-party host at runtime.
