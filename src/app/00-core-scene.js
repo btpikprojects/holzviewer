@@ -20,6 +20,7 @@ import {
 import { state } from './core/state.js';
 import { $$, dom } from './core/dom.js';
 import { RAL_CLASSIC_COLORS } from './core/ral-colors.js';
+import { setBootProgress } from './core/boot-progress.js';
 import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
@@ -45,6 +46,8 @@ import {
   cameraProjectionBounds,
   projectCameraRay,
 } from './core/camera-optics.js';
+
+setBootProgress(34, t('bootPreparing'), t('bootTitle'));
 
 const FACADE_METAL_METALNESS = 0.65;
 const FACADE_METAL_ROUGHNESS = 0.12;

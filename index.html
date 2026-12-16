@@ -156,6 +156,30 @@
   </symbol>
 </svg>
 
+<section class="boot-loader" id="bootLoader" aria-label="Загрузка ParkPlan Studio" aria-hidden="false">
+  <div class="boot-loader-card" role="status" aria-live="polite">
+    <div class="boot-loader-brand">
+      <span class="boot-loader-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M12 2.6 21 7.5v9l-9 4.9-9-4.9v-9L12 2.6Z"/>
+          <path d="m3.4 7.7 8.6 4.8 8.6-4.8M12 12.5v8.4"/>
+        </svg>
+      </span>
+      <div>
+        <p class="boot-loader-eyebrow">ParkPlan Studio</p>
+        <p class="boot-loader-title" id="bootLoaderTitle">Загрузка</p>
+      </div>
+    </div>
+    <div class="boot-progress-track" id="bootProgressTrack" role="progressbar" aria-label="Загрузка страницы" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" aria-valuetext="Загрузка страницы…">
+      <span class="boot-progress-fill" id="bootProgressFill"></span>
+    </div>
+    <div class="boot-loader-meta">
+      <span id="bootLoaderStatus">Загрузка страницы…</span>
+      <span class="boot-loader-pct" id="bootLoaderPct">12%</span>
+    </div>
+  </div>
+</section>
+
 <div class="ambient" aria-hidden="true"></div>
 <canvas id="scene" aria-label="Трёхмерное превью модели"></canvas>
 <div class="vignette" aria-hidden="true"></div>
@@ -922,6 +946,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=edb3900238"></script>
+<script type="module" src="src/main.js?v=b7408fc9f5"></script>
 </body>
 </html>

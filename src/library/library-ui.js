@@ -12,6 +12,7 @@ import {
   unlockCatalog,
 } from './catalog.js';
 import { pruneCache } from './cache.js';
+import { finishBootProgress, setBootProgress } from '../core/boot-progress.js';
 import { loadProjectFiles } from './project-loader.js';
 import {
   closeImportDialog,
@@ -444,6 +445,7 @@ function setLibraryOpen(open) {
   dom.libraryOverlay.setAttribute('aria-hidden', String(!open));
 
   if (open) {
+    finishBootProgress(t('bootReady'));
     app.exitFacadeMode?.();
     app.setFacadeOpen?.(false);
     app.setLangMenuOpen?.(false);
@@ -537,11 +539,14 @@ export function initLibrary(instance) {
     showLibraryLock();
     setLibraryLockError(t('libraryError'));
     if (!state.hasModel) setLibraryOpen(true);
+    else finishBootProgress(t('bootReady'));
   });
 }
 
 async function bootstrap() {
+  setBootProgress(72, t('bootLoadingProjects'));
   state.libraryManifest = await fetchManifest();
+  setBootProgress(88, t('bootPreparingProjects'));
   state.libraryProjects = Array.isArray(state.libraryManifest.projects)
     ? state.libraryManifest.projects
     : [];
@@ -585,4 +590,5 @@ async function bootstrap() {
   }
 
   if (!state.hasModel) setLibraryOpen(true);
+  else finishBootProgress(t('bootReady'));
 }
