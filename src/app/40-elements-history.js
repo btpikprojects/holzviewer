@@ -180,6 +180,8 @@ function captureHistoryState() {
     grid: state.grid,
     autoRotate: state.autoRotate,
     facade: state.facadeRows.map((row) => row.params),
+    cameras: typeof cameraCaptureHistoryState === 'function' ? cameraCaptureHistoryState() : [],
+    cameraSelected: state.cameraSelected || null,
   };
 }
 
@@ -187,6 +189,8 @@ function historyStatesEqual(a, b) {
   if (!a || !b) return false;
   if (a.wireframe !== b.wireframe || a.grid !== b.grid || a.autoRotate !== b.autoRotate) return false;
   if (JSON.stringify(a.facade) !== JSON.stringify(b.facade)) return false;
+  if (JSON.stringify(a.cameras || []) !== JSON.stringify(b.cameras || [])) return false;
+  if ((a.cameraSelected || null) !== (b.cameraSelected || null)) return false;
   if (a.selected.length !== b.selected.length) return false;
   for (let i = 0; i < a.selected.length; i++) {
     if (a.selected[i] !== b.selected[i]) return false;
@@ -235,6 +239,9 @@ function applyHistoryState(snapshot) {
     .filter(Boolean);
 
   rebuildFacadeRows(snapshot.facade || []);
+  if (typeof cameraApplyHistoryState === 'function') {
+    cameraApplyHistoryState(snapshot.cameras || [], snapshot.cameraSelected || null);
+  }
   syncToolbar();
   refreshSelectionUI();
 }
@@ -244,8 +251,8 @@ function resetHistory() {
   state.historyRedo = [];
 }
 
-function recordHistoryAction(label, mutate) {
-  if (!state.hasModel) {
+function recordHistoryAction(label, mutate, options = {}) {
+  if (!state.hasModel && options?.force !== true) {
     mutate();
     return;
   }
@@ -261,8 +268,17 @@ function recordHistoryAction(label, mutate) {
   state.historyRedo = [];
 }
 
+function recordHistoryStateChange(label, beforeState) {
+  if (!beforeState) return false;
+  const after = captureHistoryState();
+  if (historyStatesEqual(beforeState, after)) return false;
+  state.historyUndo.push({ label, before: beforeState });
+  if (state.historyUndo.length > state.historyLimit) state.historyUndo.shift();
+  state.historyRedo = [];
+  return true;
+}
+
 function undoHistory() {
-  if (!state.hasModel) return;
   if (state.facadeChangeAdjust) {
     cancelFacadeChangeAdjust();
     return;
@@ -280,7 +296,6 @@ function undoHistory() {
 }
 
 function redoHistory() {
-  if (!state.hasModel) return;
   if (state.facadeChangeAdjust) return;
 
   if (!state.historyRedo.length) {

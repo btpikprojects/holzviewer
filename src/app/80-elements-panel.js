@@ -850,6 +850,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   const previousUrls = state.objectUrls;
 
   clearModel();
+  resetCameraRigForNewModel();
   modelHolder.add(object);
   state.materials = materials;
   state.modelType = panelMode;
@@ -1296,6 +1297,9 @@ async function handleFiles(rawFiles, context = {}) {
 
   if (state.walkMode) exitWalkMode();
   if (state.rulerMode) exitRulerMode();
+  if (state.cameraPlacement) cancelCameraPlacement();
+  if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+  if (state.cameraViewOpen) setCameraViewOpen(false);
 
   const files = Array.from(rawFiles || []).filter(isSupportedFile);
   if (!files.length) {

@@ -56,6 +56,59 @@
       <path d="M18 6 6 18M6 6l12 12"/>
     </g>
   </symbol>
+  <symbol id="i-cctv" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 9.2 15.6 4l2.9 7.1L6 16.3 3 9.2Z"/>
+      <path d="m11.4 6.9 2.1 5.2"/>
+      <circle cx="14.3" cy="9.3" r="1.1"/>
+      <path d="m7.4 15.5 1.5 3.4M18.2 8.3 22 6.8M17.7 12.6l3.2 1.5"/>
+    </g>
+  </symbol>
+  <symbol id="i-camera-view" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.5" y="3.5" width="19" height="14" rx="2"/>
+      <path d="M12 3.5v14M2.5 10.5h19M8.5 21h7M12 17.5V21"/>
+      <circle cx="7.2" cy="7" r=".7" fill="currentColor" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>
+    </g>
+  </symbol>
+  <symbol id="i-coverage" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 12 4.2 5.6M12 12l7.8-6.4M12 12v8.4"/>
+      <path d="M4.2 5.6a11 11 0 0 1 15.6 0M6.4 17.3a8.2 8.2 0 0 1 11.2 0"/>
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19 12H5M11 6l-6 6 6 6"/>
+    </g>
+  </symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 12h14M13 6l6 6-6 6"/>
+    </g>
+  </symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19V5M6 11l6-6 6 6"/>
+    </g>
+  </symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5v14M6 13l6 6 6-6"/>
+    </g>
+  </symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+      <path d="M3 3v5h5"/>
+    </g>
+  </symbol>
   <symbol id="i-check" viewBox="0 0 24 24">
     <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
@@ -176,6 +229,19 @@
         <path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>
       </svg>
       <span id="btnFacadeLabel">Фасад</span>
+    </button>
+    <button class="library-btn camera-top-btn" id="btnCameras" type="button" aria-label="Камеры" title="Камеры" aria-haspopup="dialog" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cctv"/></svg>
+      <span id="btnCamerasLabel">Камеры</span>
+    </button>
+    <button class="library-btn camera-top-btn" id="btnCameraView" type="button" aria-label="Виды камер" title="Виды камер" aria-haspopup="dialog" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-camera-view"/></svg>
+      <span id="btnCameraViewLabel">Виды камер</span>
+      <span class="camera-count" id="btnCameraViewCount" hidden>0</span>
+    </button>
+    <button class="library-btn camera-top-btn" id="btnCameraCoverage" type="button" aria-label="Показать радиус обзора камер" title="Показать радиус обзора камер" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-coverage"/></svg>
+      <span id="btnCameraCoverageLabel">Обзор</span>
     </button>
     <div class="settings-switch" id="settingsSwitch">
       <button class="library-btn" id="btnSettings" type="button" aria-label="Настройки" title="Настройки" aria-haspopup="dialog" aria-expanded="false">
@@ -614,6 +680,109 @@
   </form>
 </section>
 
+<section class="camera-overlay" id="cameraOverlay" aria-hidden="true">
+  <div class="camera-window library-window" role="dialog" aria-modal="true" aria-labelledby="cameraTitle">
+    <header class="library-head camera-head">
+      <div class="library-heading">
+        <p class="library-eyebrow" id="cameraEyebrow">DAE Studio · Cameras</p>
+        <h2 id="cameraTitle">Библиотека камер</h2>
+        <p class="library-subtitle" id="cameraSubtitle">Выберите камеру или кронштейн и укажите место установки в 3D-сцене.</p>
+      </div>
+      <div class="library-head-actions">
+        <button class="camera-open-view" id="btnCameraLibraryViews" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-camera-view"/></svg>
+          <span id="btnCameraLibraryViewsLabel">Виды камер</span>
+          <span class="camera-count" id="cameraLibraryCount" hidden>0</span>
+        </button>
+        <button class="library-close" id="btnCameraClose" type="button" aria-label="Закрыть библиотеку камер">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="camera-grid" id="cameraGrid"></div>
+    <footer class="camera-foot">
+      <span class="camera-foot-hint">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-focus"/></svg>
+        <span id="cameraFootHint">Кликните по ячейке, затем по стене, потолку или земле.</span>
+      </span>
+      <span class="camera-foot-meta" id="cameraFootMeta">6 позиций · Hikvision</span>
+    </footer>
+  </div>
+</section>
+
+<section class="camera-view-overlay" id="cameraViewOverlay" aria-hidden="true">
+  <div class="camera-view-window" role="dialog" aria-modal="true" aria-labelledby="cameraViewTitle">
+    <header class="camera-view-head">
+      <div class="camera-view-heading">
+        <p class="library-eyebrow" id="cameraViewEyebrow">DAE Studio · CCTV</p>
+        <h2 id="cameraViewTitle">Виды с камер</h2>
+        <p class="camera-view-subtitle" id="cameraViewSubtitle">Живые изображения с установленных камер с реальными углами обзора.</p>
+      </div>
+      <div class="camera-view-actions">
+        <button class="camera-view-add" id="btnCameraViewAdd" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          <span id="btnCameraViewAddLabel">Добавить камеру</span>
+        </button>
+        <button class="library-close" id="btnCameraViewClose" type="button" aria-label="Закрыть виды камер">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="camera-view-body">
+      <div class="camera-feeds" id="cameraFeeds"></div>
+      <div class="camera-view-empty" id="cameraViewEmpty" hidden>
+        <span class="camera-view-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><use href="#i-cctv"/></svg>
+        </span>
+        <h3 id="cameraViewEmptyTitle">Камеры ещё не установлены</h3>
+        <p id="cameraViewEmptyText">Откройте библиотеку камер, выберите модель и кликните по поверхности в сцене.</p>
+        <button class="camera-empty-action" id="btnCameraViewEmptyAdd" type="button">Открыть библиотеку камер</button>
+      </div>
+    </div>
+    <footer class="camera-view-foot">
+      <span class="camera-live-note"><i aria-hidden="true"></i><span id="cameraViewLiveNote">Прямой эфир · проекция по оптике камеры</span></span>
+      <span class="camera-view-meta" id="cameraViewMeta">0 камер</span>
+    </footer>
+  </div>
+</section>
+
+<div class="camera-place-hud" id="cameraPlaceHud" aria-live="polite">
+  <span class="camera-place-dot" aria-hidden="true"></span>
+  <div class="camera-place-copy">
+    <strong id="cameraPlaceTitle">Установка камеры</strong>
+    <span id="cameraPlaceHint">Кликните по поверхности, чтобы установить</span>
+  </div>
+  <div class="camera-place-keys" id="cameraPlaceKeys">
+    <span><b>Q</b> / <b>E</b> — поворот</span>
+    <span><b>Esc</b> — отмена</span>
+  </div>
+  <button class="camera-place-cancel" id="btnCameraPlaceCancel" type="button">Отмена</button>
+</div>
+
+<div class="camera-coverage-hud" id="cameraCoverageHud" aria-live="polite" hidden>
+  <span class="camera-coverage-dot" aria-hidden="true"></span>
+  <span class="camera-coverage-text" id="cameraCoverageText"></span>
+  <button class="camera-coverage-close" id="cameraCoverageClose" type="button" aria-label="Скрыть радиус обзора">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+  </button>
+</div>
+
+<div class="camera-selection-bar" id="cameraSelectionBar" aria-live="polite">
+  <span class="camera-selection-dot" aria-hidden="true"></span>
+  <span class="camera-selection-label" id="cameraSelectionLabel">—</span>
+  <button class="camera-selection-action" id="btnCameraSelectedView" type="button">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-camera-view"/></svg>
+    <span id="btnCameraSelectedViewLabel">Открыть вид</span>
+  </button>
+  <button class="camera-selection-delete" id="btnCameraSelectedDelete" type="button">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>
+    <span id="btnCameraSelectedDeleteLabel">Удалить</span>
+  </button>
+  <button class="camera-selection-close" id="btnCameraSelectedClose" type="button" aria-label="Снять выделение">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
+  </button>
+</div>
+
 <div class="selection-bar" id="selectionBar" aria-live="polite" aria-hidden="true">
   <span class="selection-dot" aria-hidden="true"></span>
   <span class="selection-label" id="selectionName">—</span>
@@ -750,6 +919,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=5475ef12ea"></script>
+<script type="module" src="src/main.js?v=06ee0ec0c7"></script>
 </body>
 </html>

@@ -60,6 +60,28 @@
     .elements-panel { top: 78px; bottom: 86px; }
   }
 
+  @media (max-width: 720px) {
+    .topbar { gap: 6px; flex-wrap: wrap; }
+    .top-actions { flex: 1 1 auto; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+    .top-actions .library-btn { height: 36px; padding: 0 9px; gap: 5px; font-size: 9.5px; }
+    .top-actions .library-btn > span:not(.camera-count) { display: none; }
+    .top-actions .open-btn { height: 36px; padding: 0 10px; }
+    .top-actions .open-btn span { display: none; }
+    .top-actions .lang-current { height: 36px; padding: 0 8px; }
+  }
+
+  @media (max-width: 520px) {
+    .brand-text { display: none; }
+    .top-actions .library-btn { padding: 0 6px; }
+  }
+
+  @media (max-width: 400px) {
+    .top-actions { gap: 2px; }
+    .top-actions .library-btn { height: 34px; padding: 0 4px; }
+    .top-actions .open-btn { height: 34px; padding: 0 5px; }
+    .top-actions .lang-current { height: 34px; padding: 0 5px; }
+  }
+
   @media (max-width: 460px) {
     .brand-text small { display: none; }
     .empty-icon { width: 78px; height: 78px; }

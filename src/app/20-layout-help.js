@@ -337,5 +337,6 @@ function applyLanguage() {
   else updatePanelMeta();
   updateSelectionBar();
   rebuildBeamBadges();
+  syncCameraLanguage();
 }
 

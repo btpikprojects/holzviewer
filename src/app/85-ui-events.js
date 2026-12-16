@@ -285,6 +285,7 @@ document.addEventListener('click', (event) => {
 
 
 registerFacadeEvents();
+registerCameraEvents();
 
 dom.btnElements.addEventListener('click', toggleElementsPanel);
 dom.btnCloseElements.addEventListener('click', () => setPanelOpen(false, true));
@@ -465,6 +466,10 @@ window.addEventListener('pointerup', (event) => {
 
   if (press.moved || performance.now() - press.time > 900) return;
 
+  if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
+    if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
+  }
+
   if (state.facadeMode) {
     handleFacadeClick(event.clientX, event.clientY, { altKey: event.altKey });
     return;
@@ -600,6 +605,64 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (state.cameraViewOpen) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !shortcutIsEditable) {
+      if (event.code === 'KeyZ') {
+        event.preventDefault();
+        if (event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
+      if (event.code === 'KeyY') {
+        event.preventDefault();
+        redoHistory();
+        return;
+      }
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setCameraViewOpen(false);
+    }
+    return;
+  }
+
+  if (state.cameraLibraryOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setCameraLibraryOpen(false);
+    }
+    return;
+  }
+
+  if (state.cameraPlacement) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelCameraPlacement();
+      return;
+    }
+    if (event.code === 'KeyQ' || event.code === 'BracketLeft' || event.code === 'ArrowLeft') {
+      event.preventDefault();
+      rotateCameraPlacement(1, 'yaw');
+      return;
+    }
+    if (event.code === 'KeyE' || event.code === 'BracketRight' || event.code === 'ArrowRight') {
+      event.preventDefault();
+      rotateCameraPlacement(-1, 'yaw');
+      return;
+    }
+    if (event.code === 'ArrowUp') {
+      event.preventDefault();
+      rotateCameraPlacement(-1, 'pitch');
+      return;
+    }
+    if (event.code === 'ArrowDown') {
+      event.preventDefault();
+      rotateCameraPlacement(1, 'pitch');
+      return;
+    }
+    return;
+  }
+
   if (state.facadeColorOpen) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -656,9 +719,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (state.hasModel
+  if ((state.hasModel || state.cameras.length || state.historyUndo.length)
     && !state.libraryOpen
     && !state.facadeOpen
+    && !state.cameraLibraryOpen
+    && !state.cameraViewOpen
+    && !state.cameraPlacement
     && dom.facadeOffsetOverlay.hidden
     && !shortcutIsEditable
     && (event.ctrlKey || event.metaKey)
@@ -767,6 +833,18 @@ window.addEventListener('keydown', (event) => {
       setHideMode(false, true);
       return;
     }
+  }
+
+  if (event.key === 'Escape' && state.cameraSelected) {
+    event.preventDefault();
+    clearCameraSelection();
+    return;
+  }
+
+  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable) {
+    event.preventDefault();
+    deleteSelectedCameraObject();
+    return;
   }
 
   if (!state.hasModel) return;

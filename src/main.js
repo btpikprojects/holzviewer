@@ -34,11 +34,19 @@ import {
   groupColor,
 } from './core/utils.js';
 
-import { toast } from './ui/toast.js';
+import { toast, hideToast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
 import { idbGet, idbPut, KEYS } from './security/idb.js';
+import {
+  CAMERA_ITEMS,
+  getCameraItem,
+  cameraAspect,
+  cameraFeedSize,
+  cameraProjectionBounds,
+  projectCameraRay,
+} from './core/camera-optics.js';
 
 const FACADE_METAL_METALNESS = 0.65;
 const FACADE_METAL_ROUGHNESS = 0.12;
@@ -2889,6 +2897,3037 @@ function updateWalkCarCamera() {
   camera.lookAt(walkCarCameraTarget);
 }
 
+// ---- 05-camera-models.js ----
+/* ---------- camera models (procedural, real-world metres) ---------- */
+
+const CAMERA_AXIS_X = new THREE.Vector3(1, 0, 0);
+const CAMERA_AXIS_Y = new THREE.Vector3(0, 1, 0);
+const CAMERA_AXIS_Z = new THREE.Vector3(0, 0, 1);
+const CAMERA_MODEL_YAW_STEP = Math.PI / 12;
+
+let cameraSharedMaterials = null;
+
+function getCameraMaterials() {
+  if (cameraSharedMaterials) return cameraSharedMaterials;
+  cameraSharedMaterials = {
+    white: new THREE.MeshPhysicalMaterial({
+      color: 0xeef0ed,
+      roughness: 0.46,
+      metalness: 0.05,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.55,
+      envMapIntensity: 0.95,
+      side: THREE.DoubleSide,
+    }),
+    bracket: new THREE.MeshPhysicalMaterial({
+      color: 0xe5e8e6,
+      roughness: 0.5,
+      metalness: 0.18,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.65,
+      envMapIntensity: 1.0,
+      side: THREE.DoubleSide,
+    }),
+    glassDark: new THREE.MeshPhysicalMaterial({
+      color: 0x070c14,
+      roughness: 0.12,
+      metalness: 0.38,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.35,
+      side: THREE.DoubleSide,
+    }),
+    lensGlass: new THREE.MeshPhysicalMaterial({
+      color: 0x14233d,
+      roughness: 0.04,
+      metalness: 0.5,
+      clearcoat: 1,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 1.85,
+      side: THREE.DoubleSide,
+    }),
+    darkPlastic: new THREE.MeshStandardMaterial({
+      color: 0x151a21,
+      roughness: 0.62,
+      metalness: 0.15,
+      envMapIntensity: 0.65,
+      side: THREE.DoubleSide,
+    }),
+    rubber: new THREE.MeshStandardMaterial({
+      color: 0x0d1015,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    screw: new THREE.MeshStandardMaterial({
+      color: 0xb9bec4,
+      roughness: 0.38,
+      metalness: 0.65,
+      envMapIntensity: 1.05,
+      side: THREE.DoubleSide,
+    }),
+    led: new THREE.MeshStandardMaterial({
+      color: 0xd9d7ca,
+      roughness: 0.34,
+      metalness: 0.1,
+      emissive: 0x1b1a14,
+      emissiveIntensity: 0.6,
+      side: THREE.DoubleSide,
+    }),
+  };
+  return cameraSharedMaterials;
+}
+
+function cameraRoundedShape(width, height, radius) {
+  const w = Math.max(width, 1e-4);
+  const h = Math.max(height, 1e-4);
+  const r = Math.max(0.0001, Math.min(radius, w * 0.5 - 1e-5, h * 0.5 - 1e-5));
+  const x = -w * 0.5;
+  const y = -h * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(x + r, y);
+  shape.lineTo(x + w - r, y);
+  shape.quadraticCurveTo(x + w, y, x + w, y + r);
+  shape.lineTo(x + w, y + h - r);
+  shape.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  shape.lineTo(x + r, y + h);
+  shape.quadraticCurveTo(x, y + h, x, y + h - r);
+  shape.lineTo(x, y + r);
+  shape.quadraticCurveTo(x, y, x + r, y);
+  return shape;
+}
+
+function cameraRoundedBoxGeometry(width, height, depth, radius = 0.01, bevel = 0.002) {
+  const bevelSize = Math.min(bevel, depth * 0.25, radius * 0.5);
+  const shape = cameraRoundedShape(width, height, radius);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(depth - bevelSize * 2, 0.0005),
+    bevelEnabled: true,
+    bevelSize,
+    bevelThickness: bevelSize,
+    bevelSegments: 2,
+    curveSegments: 6,
+    steps: 1,
+  });
+  geometry.computeBoundingBox();
+  geometry.translate(0, 0, -geometry.boundingBox.min.z);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function cameraCylinderZ(radiusTop, radiusBottom, depth, segments = 32, openEnded = false) {
+  const geometry = new THREE.CylinderGeometry(radiusTop, radiusBottom, depth, segments, 1, openEnded);
+  geometry.rotateX(Math.PI / 2);
+  return geometry;
+}
+
+function cameraLatheZ(profile, segments = 40) {
+  const points = profile.map(([radius, along]) => new THREE.Vector2(Math.max(0, radius), along));
+  const geometry = new THREE.LatheGeometry(points, segments);
+  geometry.rotateX(Math.PI / 2);
+  return geometry;
+}
+
+function cameraLatheY(profile, segments = 40) {
+  const points = profile.map(([radius, along]) => new THREE.Vector2(Math.max(0, radius), along));
+  return new THREE.LatheGeometry(points, segments);
+}
+
+function cameraHemisphereZ(radius, widthSegments = 36, heightSegments = 20) {
+  const geometry = new THREE.SphereGeometry(radius, widthSegments, heightSegments, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  geometry.rotateX(Math.PI / 2);
+  return geometry;
+}
+
+function cameraAddMesh(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function cameraAddScrew(parent, materialSet, x, y, z, facing = 'z') {
+  if (facing === 'z') {
+    cameraAddMesh(parent, cameraCylinderZ(0.0058, 0.0058, 0.003, 18), materialSet.screw, x, y, z + 0.0015);
+    cameraAddMesh(parent, cameraCylinderZ(0.0024, 0.0024, 0.0034, 6), materialSet.darkPlastic, x, y, z + 0.002);
+  } else {
+    const head = cameraAddMesh(parent, new THREE.CylinderGeometry(0.0058, 0.0058, 0.003, 18), materialSet.screw, x, y, z);
+    head.rotation.x = Math.PI / 2;
+    const pin = cameraAddMesh(parent, new THREE.CylinderGeometry(0.0024, 0.0024, 0.0034, 6), materialSet.darkPlastic, x, y, z);
+    pin.rotation.x = Math.PI / 2;
+  }
+}
+
+function cameraMakeLensNode(parent, x, y, z, rx = 0) {
+  const lens = new THREE.Object3D();
+  lens.name = 'CameraLens';
+  lens.position.set(x, y, z);
+  lens.rotation.x = rx;
+  parent.add(lens);
+  return lens;
+}
+
+function cameraAddLensAssembly(parent, mats, x, y, z, ringRadius, glassRadius, isDual = false) {
+  cameraAddMesh(parent, cameraCylinderZ(ringRadius, ringRadius, 0.010, 28), mats.darkPlastic, x, y, z);
+  cameraAddMesh(parent, cameraCylinderZ(ringRadius * 0.78, ringRadius * 0.78, 0.011, 28), mats.glassDark, x, y, z + 0.001);
+  cameraAddMesh(parent, cameraCylinderZ(glassRadius, glassRadius, 0.012, 24), mats.lensGlass, x, y, z + 0.002);
+  if (isDual) {
+    cameraAddMesh(parent, new THREE.TorusGeometry(ringRadius * 0.94, 0.0018, 8, 28), mats.white, x, y, z + 0.0055);
+  }
+}
+
+function cameraDisposeModel(model) {
+  model.traverse?.((child) => {
+    if (child.geometry) child.geometry.dispose();
+  });
+}
+
+function buildTurretCameraModel() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-2CD2383G2LI2U';
+  group.userData.cameraModel = 'turret';
+
+  // Mounting foot and pivot adapter against the wall / ceiling.
+  cameraAddMesh(group, cameraCylinderZ(0.054, 0.054, 0.010, 36), mats.white, 0, 0, 0.005);
+  cameraAddMesh(group, cameraCylinderZ(0.045, 0.049, 0.018, 36), mats.white, 0, 0, 0.021);
+  cameraAddMesh(group, cameraCylinderZ(0.036, 0.041, 0.010, 32), mats.bracket, 0, 0, 0.034);
+  cameraAddMesh(group, new THREE.SphereGeometry(0.027, 24, 16), mats.white, 0, 0, 0.047);
+  cameraAddMesh(group, cameraCylinderZ(0.019, 0.022, 0.020, 24), mats.white, 0, 0, 0.059);
+
+  const head = new THREE.Group();
+  head.name = 'TurretHead';
+  head.position.set(0, 0.004, 0.068);
+  head.rotation.x = 0.13;
+  group.add(head);
+
+  const shell = cameraLatheZ([
+    [0.0, -0.036],
+    [0.038, -0.036],
+    [0.052, -0.033],
+    [0.0605, -0.026],
+    [0.0635, -0.013],
+    [0.0635, 0.017],
+    [0.0615, 0.028],
+    [0.057, 0.035],
+    [0.050, 0.040],
+    [0.0, 0.042],
+  ], 44);
+  cameraAddMesh(head, shell, mats.white, 0, 0, 0.010);
+  cameraAddMesh(head, cameraCylinderZ(0.061, 0.061, 0.004, 40), mats.bracket, 0, 0, 0.020);
+
+  // Black optical face with the central lens and hybrid-light ring.
+  cameraAddMesh(head, cameraCylinderZ(0.047, 0.049, 0.006, 40), mats.glassDark, 0, 0, 0.050);
+  cameraAddMesh(head, cameraCylinderZ(0.027, 0.029, 0.008, 32), mats.darkPlastic, 0, 0, 0.054);
+  cameraAddMesh(head, cameraCylinderZ(0.017, 0.019, 0.008, 28), mats.glassDark, 0, 0, 0.057);
+  cameraAddMesh(head, cameraCylinderZ(0.0115, 0.0125, 0.007, 24), mats.lensGlass, 0, 0, 0.061);
+  cameraAddMesh(head, new THREE.TorusGeometry(0.030, 0.0022, 8, 32), mats.darkPlastic, 0, 0, 0.0535);
+
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index / 8) * Math.PI * 2 + Math.PI / 8;
+    const radius = 0.0365;
+    const led = cameraAddMesh(
+      head,
+      cameraCylinderZ(0.0048, 0.0048, 0.004, 14),
+      index % 4 === 0 ? mats.led : mats.darkPlastic,
+      Math.cos(angle) * radius,
+      Math.sin(angle) * radius,
+      0.0525,
+    );
+    led.castShadow = false;
+  }
+  cameraAddMesh(head, new THREE.TorusGeometry(0.051, 0.0018, 6, 40), mats.rubber, 0, 0, 0.0505);
+
+  group.userData.lensNode = cameraMakeLensNode(head, 0, 0, 0.050);
+  group.userData.aimMode = 'head';
+  group.userData.aimHead = head;
+  group.userData.aimBaseTilt = 0.13;
+  return group;
+}
+
+function buildPanoramicCameraModel() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-2CD2383G2P-LISU/SL';
+  group.userData.cameraModel = 'panorama';
+
+  cameraAddMesh(group, cameraCylinderZ(0.058, 0.058, 0.011, 36), mats.white, 0, 0, 0.0055);
+  cameraAddMesh(group, cameraCylinderZ(0.047, 0.052, 0.018, 36), mats.white, 0, 0, 0.022);
+  cameraAddMesh(group, cameraCylinderZ(0.038, 0.043, 0.010, 32), mats.bracket, 0, 0, 0.036);
+  cameraAddMesh(group, new THREE.SphereGeometry(0.03, 24, 16), mats.white, 0, 0, 0.05);
+  cameraAddMesh(group, cameraCylinderZ(0.024, 0.027, 0.022, 26), mats.white, 0, 0, 0.063);
+
+  const head = new THREE.Group();
+  head.name = 'PanoramaHead';
+  head.position.set(0, 0.004, 0.074);
+  head.rotation.x = 0.085;
+  group.add(head);
+
+  // Wide pill-shaped panoramic turret body.
+  const bodyGeometry = new THREE.CapsuleGeometry(0.0425, 0.062, 8, 28);
+  bodyGeometry.rotateZ(Math.PI / 2);
+  cameraAddMesh(head, bodyGeometry, mats.white, 0, 0, 0.008);
+  cameraAddMesh(head, cameraRoundedBoxGeometry(0.148, 0.016, 0.048, 0.008, 0.002), mats.white, 0, 0.041, 0.019);
+  cameraAddMesh(head, cameraRoundedBoxGeometry(0.148, 0.012, 0.038, 0.006, 0.0015), mats.white, 0, -0.038, 0.008);
+
+  // Black panoramic face plate with two independent lenses.
+  cameraAddMesh(head, cameraRoundedBoxGeometry(0.124, 0.060, 0.010, 0.024, 0.0015), mats.glassDark, 0, 0, 0.045);
+  cameraAddLensAssembly(head, mats, -0.034, 0, 0.054, 0.0225, 0.0135, true);
+  cameraAddLensAssembly(head, mats, 0.034, 0, 0.054, 0.0225, 0.0135, true);
+  cameraAddMesh(head, new THREE.TorusGeometry(0.055, 0.0018, 6, 36), mats.rubber, 0, 0, 0.0505);
+  cameraAddMesh(head, new THREE.TorusGeometry(0.055, 0.0018, 6, 36), mats.rubber, 0, 0, 0.0505).scale.set(1, 0.5, 1);
+
+  for (const [x, y] of [[0, 0.021], [0, -0.021], [-0.012, 0.022], [0.012, 0.022]]) {
+    const led = cameraAddMesh(head, cameraCylinderZ(0.0036, 0.0036, 0.004, 14), mats.led, x, y, 0.053);
+    led.castShadow = false;
+  }
+
+  group.userData.lensNode = cameraMakeLensNode(head, 0, 0, 0.055);
+  group.userData.aimMode = 'head';
+  group.userData.aimHead = head;
+  group.userData.aimBaseTilt = 0.085;
+  return group;
+}
+
+function buildFisheyeCameraModel() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-2CD63C5G1-IVS';
+  group.userData.cameraModel = 'fisheye';
+
+  // Flat round ceiling plate (Ø140.3 mm) with a shallow dark fisheye dome.
+  cameraAddMesh(group, cameraCylinderZ(0.0702, 0.0702, 0.012, 52), mats.white, 0, 0, 0.006);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.0662, 0.0034, 10, 52), mats.bracket, 0, 0, 0.0118);
+
+  const ring = cameraLatheZ([
+    [0.0702, 0.009],
+    [0.0702, 0.022],
+    [0.0665, 0.030],
+    [0.060, 0.034],
+    [0.053, 0.034],
+  ], 52);
+  cameraAddMesh(group, ring, mats.white);
+
+  const domeGeometry = cameraHemisphereZ(0.058, 44, 24);
+  domeGeometry.scale(1, 1, 0.45);
+  cameraAddMesh(group, domeGeometry, mats.glassDark, 0, 0, 0.032);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.053, 0.003, 8, 44), mats.bracket, 0, 0, 0.0315);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.019, 0.0024, 8, 32), mats.darkPlastic, 0, 0, 0.0555);
+  cameraAddMesh(group, cameraCylinderZ(0.014, 0.016, 0.010, 28), mats.darkPlastic, 0, 0, 0.0575);
+  cameraAddMesh(group, cameraCylinderZ(0.0105, 0.0115, 0.007, 26), mats.lensGlass, 0, 0, 0.0615);
+  cameraAddMesh(group, cameraCylinderZ(0.0045, 0.0045, 0.006, 20), mats.darkPlastic, 0, 0, 0.0645);
+
+  for (let index = 0; index < 4; index += 1) {
+    const angle = Math.PI * 0.25 + index * Math.PI * 0.5;
+    cameraAddScrew(group, mats, Math.cos(angle) * 0.062, Math.sin(angle) * 0.062, 0.012, 'z');
+  }
+
+  group.userData.lensNode = cameraMakeLensNode(group, 0, 0, 0.064);
+  return group;
+}
+
+function buildMiniDomeCameraModel() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-2CD2586G2-IS';
+  group.userData.cameraModel = 'minidome';
+
+  // Round white base (Ø113.6 mm) and smoked mini-dome bubble.
+  cameraAddMesh(group, cameraCylinderZ(0.0568, 0.0568, 0.020, 48), mats.white, 0, 0, 0.010);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.0525, 0.0042, 10, 48), mats.bracket, 0, 0, 0.0195);
+  cameraAddMesh(group, cameraLatheZ([
+    [0.0505, 0.016],
+    [0.0505, 0.024],
+    [0.047, 0.028],
+    [0.043, 0.028],
+  ], 48), mats.white);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.046, 0.0022, 8, 44), mats.rubber, 0, 0, 0.0265);
+
+  const domeGeometry = cameraHemisphereZ(0.0465, 44, 24);
+  cameraAddMesh(group, domeGeometry, mats.glassDark, 0, 0, 0.0255);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.0155, 0.0022, 8, 28), mats.darkPlastic, 0, 0, 0.0675);
+  cameraAddMesh(group, cameraCylinderZ(0.0105, 0.0125, 0.008, 26), mats.darkPlastic, 0, 0, 0.069);
+  cameraAddMesh(group, cameraCylinderZ(0.008, 0.009, 0.006, 24), mats.lensGlass, 0, 0, 0.072);
+  cameraAddMesh(group, cameraCylinderZ(0.0032, 0.0032, 0.005, 18), mats.darkPlastic, 0, 0, 0.0745);
+
+  for (let index = 0; index < 4; index += 1) {
+    const angle = Math.PI * 0.25 + index * Math.PI * 0.5;
+    cameraAddScrew(group, mats, Math.cos(angle) * 0.05, Math.sin(angle) * 0.05, 0.02, 'z');
+  }
+
+  const lensNode = cameraMakeLensNode(group, 0, 0, 0.071);
+  group.userData.lensNode = lensNode;
+  group.userData.aimMode = 'lens';
+  group.userData.aimHead = lensNode;
+  return group;
+}
+
+function buildMount130Model() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-1273ZJ-130-TRL';
+  group.userData.cameraModel = 'mount130';
+
+  // Wall junction plate 132 × 183.5 mm and its ribbed gusset.
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.132, 0.1835, 0.030, 0.014, 0.003), mats.bracket, 0, 0, 0);
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.112, 0.160, 0.007, 0.012, 0.0015), mats.bracket, 0, 0, 0.0295);
+  for (const x of [-0.048, 0.048]) {
+    for (const y of [-0.072, 0.072]) cameraAddScrew(group, mats, x, y, 0.036, 'z');
+  }
+  for (const x of [-0.027, -0.009, 0.009, 0.027]) {
+    cameraAddMesh(group, cameraRoundedBoxGeometry(0.009, 0.098, 0.028, 0.004, 0.0012), mats.bracket, x, -0.03, 0.031);
+  }
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.088, 0.058, 0.038, 0.018, 0.003), mats.bracket, 0, 0.038, 0.029);
+
+  // Rounded arm, elbow and Ø130 mm dome-shaped mounting head.
+  const armGeometry = new THREE.CapsuleGeometry(0.032, 0.118, 7, 24);
+  armGeometry.rotateX(Math.PI / 2);
+  cameraAddMesh(group, armGeometry, mats.white, 0, 0.060, 0.108);
+  cameraAddMesh(group, cameraCylinderZ(0.041, 0.041, 0.030, 32), mats.white, 0, 0.060, 0.030);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.036, 0.036, 0.062, 32), mats.white, 0, 0.030, 0.19);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.0365, 0.0028, 8, 32), mats.bracket, 0, 0.001, 0.19, Math.PI / 2);
+
+  const cap = cameraLatheY([
+    [0.006, 0.062],
+    [0.036, 0.052],
+    [0.055, 0.030],
+    [0.0655, 0.012],
+    [0.0655, -0.008],
+    [0.058, -0.017],
+    [0.048, -0.021],
+    [0.0, -0.021],
+  ], 44);
+  cameraAddMesh(group, cap, mats.white, 0, -0.004, 0.19);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.044, 0.046, 0.006, 36), mats.darkPlastic, 0, -0.026, 0.19);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.016, 0.018, 0.005, 28), mats.glassDark, 0, -0.0295, 0.19);
+
+  group.userData.mountDock = {
+    dome: new THREE.Vector3(0, -0.031, 0.19),
+    turret: new THREE.Vector3(0, -0.048, 0.172),
+  };
+  return group;
+}
+
+function buildMount140Model() {
+  const mats = getCameraMaterials();
+  const group = new THREE.Group();
+  group.name = 'DS-1273ZJ-140';
+  group.userData.cameraModel = 'mount140';
+
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.140, 0.1835, 0.026, 0.012, 0.003), mats.bracket, 0, 0, 0);
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.120, 0.162, 0.006, 0.012, 0.0015), mats.bracket, 0, 0, 0.0255);
+  for (const x of [-0.050, 0.050]) {
+    for (const y of [-0.073, 0.073]) cameraAddScrew(group, mats, x, y, 0.031, 'z');
+  }
+  for (const x of [-0.022, 0, 0.022]) {
+    cameraAddMesh(group, cameraRoundedBoxGeometry(0.011, 0.099, 0.028, 0.0045, 0.0012), mats.bracket, x, -0.032, 0.028);
+  }
+  cameraAddMesh(group, cameraRoundedBoxGeometry(0.104, 0.066, 0.046, 0.022, 0.003), mats.bracket, 0, 0.044, 0.028);
+
+  const armGeometry = new THREE.CapsuleGeometry(0.043, 0.082, 7, 26);
+  armGeometry.rotateX(Math.PI / 2);
+  cameraAddMesh(group, armGeometry, mats.white, 0, 0.058, 0.098);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.045, 0.045, 0.068, 32), mats.white, 0, 0.026, 0.172);
+  cameraAddMesh(group, new THREE.TorusGeometry(0.0455, 0.003, 8, 32), mats.bracket, 0, -0.003, 0.172, Math.PI / 2);
+
+  const cap = cameraLatheY([
+    [0.006, 0.074],
+    [0.042, 0.064],
+    [0.064, 0.038],
+    [0.0705, 0.016],
+    [0.0705, -0.008],
+    [0.063, -0.018],
+    [0.052, -0.022],
+    [0.0, -0.022],
+  ], 44);
+  cameraAddMesh(group, cap, mats.white, 0, -0.004, 0.172);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.048, 0.050, 0.006, 36), mats.darkPlastic, 0, -0.027, 0.172);
+  cameraAddMesh(group, new THREE.CylinderGeometry(0.017, 0.019, 0.005, 28), mats.glassDark, 0, -0.0305, 0.172);
+
+  group.userData.mountDock = {
+    dome: new THREE.Vector3(0, -0.033, 0.172),
+    turret: new THREE.Vector3(0, -0.052, 0.154),
+  };
+  return group;
+}
+
+function cameraApplyModelAim(model, yaw = 0, pitch = 0) {
+  const head = model?.userData?.aimHead;
+  const mode = model?.userData?.aimMode;
+  if (!head || mode === 'fixed') return;
+  if (mode === 'head') {
+    head.rotation.set((model.userData.aimBaseTilt || 0) + pitch, yaw, 0, 'YXZ');
+  } else if (mode === 'lens') {
+    head.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+  }
+}
+
+function buildCameraModel(modelName) {
+  switch (modelName) {
+    case 'turret': return buildTurretCameraModel();
+    case 'panorama': return buildPanoramicCameraModel();
+    case 'fisheye': return buildFisheyeCameraModel();
+    case 'minidome': return buildMiniDomeCameraModel();
+    case 'mount130': return buildMount130Model();
+    case 'mount140': return buildMount140Model();
+    default: return new THREE.Group();
+  }
+}
+
+// ---- 06-camera-rig.js ----
+/* ---------- camera rig: library, placement, selection ---------- */
+
+const cameraRigGroup = new THREE.Group();
+cameraRigGroup.name = 'Camera rig';
+scene.add(cameraRigGroup);
+
+const cameraPlacementRaycaster = new THREE.Raycaster();
+const cameraSelectionRaycaster = new THREE.Raycaster();
+cameraPlacementRaycaster.layers.enable(1);
+cameraSelectionRaycaster.layers.enable(1);
+const cameraGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const cameraPickProxyMaterial = new THREE.MeshBasicMaterial({ visible: false });
+
+function cameraAddPickProxy(group) {
+  group.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(group);
+  if (bounds.isEmpty()) return null;
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const proxy = new THREE.Mesh(
+    new THREE.BoxGeometry(
+      Math.max(size.x, 0.32),
+      Math.max(size.y, 0.32),
+      Math.max(size.z, 0.32),
+    ),
+    cameraPickProxyMaterial,
+  );
+  proxy.name = 'CameraPickProxy';
+  proxy.position.copy(center);
+  proxy.layers.set(1);
+  proxy.castShadow = false;
+  proxy.receiveShadow = false;
+  proxy.userData.cameraPickProxy = true;
+  group.add(proxy);
+  return proxy;
+}
+
+let cameraPlacementGhost = null;
+let cameraPlacementRing = null;
+let cameraPlacementGhostMaterials = [];
+let cameraPlacementTransform = null;
+let cameraPlacementBase = null;
+let cameraPlacementClient = null;
+let cameraPlacementPress = null;
+let cameraSelectionBoxHelper = null;
+let cameraApplyingHistory = false;
+
+const CAMERA_AIM_DRAG_RADIANS_PER_PX = 0.009;
+const CAMERA_ROLL_DRAG_STEPS_PER_PX = 0.018;
+
+function cameraItemLabel(item) {
+  return item?.label?.[language] || item?.label?.ru || item?.productName || '';
+}
+
+function cameraItemBadge(item) {
+  return item?.badge?.[language] || item?.badge?.ru || item?.kind || '';
+}
+
+function cameraItemSummary(item) {
+  return item?.summary?.[language] || item?.summary?.ru || '';
+}
+
+function cameraItemDimensions(item) {
+  return item?.dimensions?.[language] || item?.dimensions?.ru || '';
+}
+
+function cameraItemShortSpec(item) {
+  if (!item) return '';
+  if (item.optics) {
+    const decimal = language === 'de' ? ',' : '.';
+    const focal = String(item.optics.focalMm).replace('.', decimal);
+    return item.id === 'panorama-180' ? `180° · ${focal} mm` : `${focal} mm`;
+  }
+  return item.id === 'mount-zj130' ? '130 mm' : '140 mm';
+}
+
+function cameraAimStep(item) {
+  return THREE.MathUtils.degToRad(Number(item?.aim?.step) || 15);
+}
+
+function cameraClampAim(item, yaw = 0, pitch = 0) {
+  const aim = item?.aim;
+  if (!aim) return { yaw: 0, pitch: 0 };
+  const yawLimit = THREE.MathUtils.degToRad(Number(aim.yawLimit) || 180);
+  const pitchMin = THREE.MathUtils.degToRad(Number.isFinite(aim.pitchMin) ? aim.pitchMin : -45);
+  const pitchMax = THREE.MathUtils.degToRad(Number.isFinite(aim.pitchMax) ? aim.pitchMax : 45);
+  return {
+    yaw: THREE.MathUtils.clamp(Number(yaw) || 0, -yawLimit, yawLimit),
+    pitch: THREE.MathUtils.clamp(Number(pitch) || 0, pitchMin, pitchMax),
+  };
+}
+
+function cameraAimReadout(record) {
+  const yawDeg = Math.round(THREE.MathUtils.radToDeg(record?.aimYaw || 0));
+  const pitchDeg = Math.round(THREE.MathUtils.radToDeg(record?.aimPitch || 0));
+  const formatAngle = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}°`;
+  return `PAN ${formatAngle(yawDeg)} · TILT ${formatAngle(pitchDeg)}`;
+}
+
+function cameraApplyRecordAim(record, options = {}) {
+  if (!record || record.kind !== 'camera') return;
+  const item = getCameraItem(record.itemId);
+  if (item?.aim) {
+    const clamped = cameraClampAim(item, record.aimYaw, record.aimPitch);
+    record.aimYaw = clamped.yaw;
+    record.aimPitch = clamped.pitch;
+    cameraApplyModelAim(record.group, clamped.yaw, clamped.pitch);
+  }
+  record.group.updateMatrixWorld(true);
+  if (state.cameraSelected === record.id && !options.silent) updateCameraSelectionHelper(record);
+  if (state.cameraCoverage && !options.silent) markCameraCoverageDirty(record.id);
+}
+
+function cameraRecordFromObject(object) {
+  if (!object) return null;
+  let node = object;
+  while (node) {
+    const id = node.userData?.cameraObjectId;
+    if (id) return state.cameras.find((record) => record.id === id) || null;
+    node = node.parent;
+  }
+  return null;
+}
+
+function cameraRecordById(id) {
+  return state.cameras.find((record) => record.id === id) || null;
+}
+
+function cameraRecordsOfKind(kind) {
+  return state.cameras.filter((record) => record.kind === kind);
+}
+
+function cameraRayFromClient(clientX, clientY, raycaster = cameraPlacementRaycaster) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return null;
+  raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+  return raycaster;
+}
+
+function cameraCollectSurfaceMeshes() {
+  const meshes = new Set();
+  const addRoot = (root) => {
+    if (!root) return;
+    if (root.isMesh) meshes.add(root);
+    root.traverseVisible?.((child) => {
+      if (child.isMesh) meshes.add(child);
+    });
+  };
+  for (const target of elementPickTargets()) addRoot(target);
+  facadeGroup.traverseVisible((child) => {
+    if (child.isMesh) meshes.add(child);
+  });
+  return Array.from(meshes);
+}
+
+function cameraHitNormal(hit, raycaster) {
+  const rayDir = raycaster.ray.direction;
+  let normal = null;
+  if (hit.face?.normal) {
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld);
+    normal = hit.face.normal.clone().applyMatrix3(normalMatrix);
+  }
+  if (!normal || normal.lengthSq() < 1e-12) {
+    normal = rayDir.clone().negate();
+  }
+  normal.normalize();
+  if (normal.dot(rayDir) > 0) normal.negate();
+  return normal;
+}
+
+function cameraSurfaceBasis(normal) {
+  const z = normal.clone().normalize();
+  const y = CAMERA_AXIS_Y.clone().addScaledVector(z, -CAMERA_AXIS_Y.dot(z));
+  if (y.lengthSq() < 1e-5) {
+    const fallback = new THREE.Vector3(0, 0, -1);
+    y.copy(fallback).addScaledVector(z, -fallback.dot(z));
+  }
+  y.normalize();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  const matrix = new THREE.Matrix4().makeBasis(x, y, z);
+  return new THREE.Quaternion().setFromRotationMatrix(matrix);
+}
+
+function cameraPlacementBaseFromSurface(point, normal) {
+  const n = normal.clone().normalize();
+  return {
+    baseQuaternion: cameraSurfaceBasis(n),
+    position: point.clone().addScaledVector(n, 0.004),
+    snap: point.clone(),
+    normal: n,
+    attached: false,
+    mountId: null,
+  };
+}
+
+function cameraPlacementBaseFromMount(mountRecord, item) {
+  if (!mountRecord?.group || !item) return null;
+  const dock = mountRecord.group.userData?.mountDock;
+  if (!dock) return null;
+  mountRecord.group.updateMatrixWorld(true);
+  const mountPosition = new THREE.Vector3();
+  const mountQuaternion = new THREE.Quaternion();
+  mountRecord.group.matrixWorld.decompose(mountPosition, mountQuaternion, new THREE.Vector3());
+
+  const isDomeCamera = item.model === 'fisheye' || item.model === 'minidome';
+  let localPosition;
+  let localQuaternion;
+  if (isDomeCamera) {
+    localPosition = dock.dome.clone();
+    localQuaternion = new THREE.Quaternion().setFromAxisAngle(CAMERA_AXIS_X, Math.PI * 0.5);
+  } else {
+    localPosition = dock.turret.clone();
+    localQuaternion = new THREE.Quaternion();
+  }
+
+  const position = localPosition.applyQuaternion(mountQuaternion).add(mountPosition);
+  const baseQuaternion = mountQuaternion.clone().multiply(localQuaternion).normalize();
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(mountQuaternion).normalize();
+  return {
+    baseQuaternion,
+    position,
+    snap: position.clone(),
+    normal,
+    attached: true,
+    mountId: mountRecord.id,
+  };
+}
+
+function cameraBuildPlacementTransform(base, item, placement) {
+  const aim = item?.aim
+    ? cameraClampAim(item, placement?.aimYaw || 0, placement?.aimPitch || 0)
+    : { yaw: 0, pitch: 0 };
+  const quaternion = base.baseQuaternion.clone();
+  if (!item?.aim) {
+    const yawStep = Number(placement?.yawStep) || 0;
+    const yawQuaternion = new THREE.Quaternion().setFromAxisAngle(
+      CAMERA_AXIS_Z,
+      yawStep * CAMERA_MODEL_YAW_STEP,
+    );
+    quaternion.multiply(yawQuaternion).normalize();
+  }
+  return {
+    position: base.position.clone(),
+    quaternion,
+    snap: base.snap.clone(),
+    normal: base.normal.clone(),
+    attached: base.attached,
+    mountId: base.mountId,
+    baseQuaternion: base.baseQuaternion.clone(),
+    aimYaw: aim.yaw,
+    aimPitch: aim.pitch,
+  };
+}
+
+function cameraResolvePlacement(raycaster, item) {
+  if (!raycaster || !item) return null;
+  const targets = cameraCollectSurfaceMeshes();
+  if (item.kind === 'camera') {
+    for (const record of state.cameras) {
+      if (record.kind !== 'mount') continue;
+      record.group.traverseVisible((child) => {
+        if (child.isMesh) targets.push(child);
+      });
+    }
+  }
+  const hits = cameraPlacementRaycaster.intersectObjects(targets, false);
+
+  for (const hit of hits) {
+    const record = cameraRecordFromObject(hit.object);
+    if (record) {
+      if (record.kind === 'mount' && item.kind === 'camera') {
+        const base = cameraPlacementBaseFromMount(record, item);
+        if (base) return { kind: 'mount', base, mount: record };
+      }
+      continue;
+    }
+    const normal = cameraHitNormal(hit, raycaster);
+    return { kind: 'surface', base: cameraPlacementBaseFromSurface(hit.point, normal) };
+  }
+
+  const groundY = state.hasModel ? state.groundY : 0;
+  cameraGroundPlane.constant = -groundY;
+  const groundPoint = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(cameraGroundPlane, groundPoint)) {
+    const normal = CAMERA_AXIS_Y.clone();
+    return { kind: 'ground', base: cameraPlacementBaseFromSurface(groundPoint, normal) };
+  }
+  return null;
+}
+
+function cameraCreatePlacementGhost(item) {
+  const ghost = buildCameraModel(item.model);
+  const cloned = new Map();
+  ghost.traverse((child) => {
+    if (!child.isMesh) return;
+    let material = cloned.get(child.material);
+    if (!material) {
+      material = child.material.clone();
+      material.transparent = true;
+      material.opacity = 0.58;
+      material.depthWrite = false;
+      material.envMapIntensity = 1.25;
+      material.emissive = new THREE.Color(0x26380b);
+      material.emissiveIntensity = 0.42;
+      material.needsUpdate = true;
+      cloned.set(child.material, material);
+    }
+    child.material = material;
+    child.castShadow = false;
+    child.receiveShadow = false;
+    child.renderOrder = 1001;
+  });
+
+  const ringMaterial = new THREE.MeshBasicMaterial({
+    color: 0xd7ff63,
+    transparent: true,
+    opacity: 0.92,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const ring = new THREE.Group();
+  const outer = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.103, 48), ringMaterial);
+  outer.renderOrder = 1004;
+  const innerMaterial = ringMaterial.clone();
+  innerMaterial.opacity = 0.55;
+  const inner = new THREE.Mesh(new THREE.RingGeometry(0.018, 0.024, 28), innerMaterial);
+  inner.renderOrder = 1004;
+  const tickMaterial = ringMaterial.clone();
+  tickMaterial.opacity = 0.7;
+  for (let index = 0; index < 4; index += 1) {
+    const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.006, 0.018), tickMaterial);
+    const angle = (index / 4) * Math.PI * 2;
+    tick.position.set(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, 0);
+    tick.rotation.z = angle + Math.PI / 2;
+    tick.renderOrder = 1004;
+    ring.add(tick);
+  }
+  ring.add(outer, inner);
+  ring.visible = false;
+
+  return { ghost, ring, materials: Array.from(cloned.values()) };
+}
+
+function disposeCameraPlacementGhost() {
+  if (cameraPlacementGhost) {
+    cameraDisposeModel(cameraPlacementGhost);
+    cameraPlacementGhost.removeFromParent();
+    cameraPlacementGhost = null;
+  }
+  if (cameraPlacementRing) {
+    cameraPlacementRing.traverse((child) => {
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+    });
+    cameraPlacementRing.removeFromParent();
+    cameraPlacementRing = null;
+  }
+  for (const material of cameraPlacementGhostMaterials) material.dispose?.();
+  cameraPlacementGhostMaterials = [];
+}
+
+function cameraSelectionCounts() {
+  let cameras = 0;
+  for (const record of state.cameras) {
+    if (record.kind === 'camera') cameras += 1;
+  }
+  return { total: state.cameras.length, cameras };
+}
+
+function updateCameraCounts() {
+  const { cameras } = cameraSelectionCounts();
+  for (const node of [dom.btnCameraViewCount, dom.cameraLibraryCount]) {
+    if (!node) continue;
+    node.textContent = String(cameras);
+    node.hidden = cameras === 0;
+  }
+  if (dom.cameraViewMeta) dom.cameraViewMeta.textContent = t('cameraViewMeta', { n: cameras });
+  if (dom.btnCameraView) {
+    dom.btnCameraView.title = cameras ? `${t('cameraView')} · ${cameras}` : t('cameraView');
+  }
+}
+
+function updateCameraPlaceHud() {
+  if (!dom.cameraPlaceHud) return;
+  const placement = state.cameraPlacement;
+  if (!placement) return;
+  const item = getCameraItem(placement.itemId);
+  if (!item) return;
+  dom.cameraPlaceTitle.textContent = `${t(item.kind === 'camera' ? 'cameraPlaceCameraTitle' : 'cameraPlaceMountTitle')} · ${cameraItemLabel(item)}`;
+  dom.cameraPlaceKeys.innerHTML = item.aim ? t('cameraPlaceKeysAim') : t('cameraPlaceKeys');
+  let hint = item.kind === 'camera' ? t('cameraPlaceHint') : t('cameraPlaceHint');
+  if (placement.valid && placement.attached) hint = t('cameraPlaceAttachHint');
+  else if (!placement.valid) hint = t('cameraPlaceInvalidHint');
+  dom.cameraPlaceHint.textContent = hint;
+  dom.cameraPlaceHud.classList.toggle('is-invalid', !placement.valid);
+}
+
+function updateCameraSelectionHelper(record) {
+  if (cameraSelectionBoxHelper) {
+    scene.remove(cameraSelectionBoxHelper);
+    cameraSelectionBoxHelper.geometry?.dispose?.();
+    cameraSelectionBoxHelper.material?.dispose?.();
+    cameraSelectionBoxHelper = null;
+  }
+  if (!record) return;
+  record.group.updateMatrixWorld(true);
+  const helper = new THREE.BoxHelper(record.group, 0xd7ff63);
+  helper.material.transparent = true;
+  helper.material.opacity = 0.85;
+  helper.material.depthTest = false;
+  helper.material.depthWrite = false;
+  helper.material.toneMapped = false;
+  helper.renderOrder = 1006;
+  helper.visible = true;
+  scene.add(helper);
+  cameraSelectionBoxHelper = helper;
+}
+
+function updateCameraSelectionUi() {
+  const record = state.cameraSelected ? cameraRecordById(state.cameraSelected) : null;
+  if (!record) {
+    state.cameraSelected = null;
+    document.body.classList.remove('camera-selected');
+    dom.cameraSelectionBar?.setAttribute('aria-hidden', 'true');
+    updateCameraSelectionHelper(null);
+    return;
+  }
+  document.body.classList.add('camera-selected');
+  dom.cameraSelectionBar?.setAttribute('aria-hidden', 'false');
+  const item = getCameraItem(record.itemId);
+  dom.cameraSelectionLabel.textContent = cameraItemLabel(item);
+  const isCamera = record.kind === 'camera';
+  if (dom.btnCameraSelectedView) dom.btnCameraSelectedView.hidden = !isCamera;
+  dom.btnCameraSelectedViewLabel.textContent = t('cameraSelectedView');
+  dom.btnCameraSelectedDeleteLabel.textContent = t('cameraSelectedDelete');
+  dom.btnCameraSelectedClose.setAttribute('aria-label', t('cameraSelectedClose'));
+  updateCameraSelectionHelper(record);
+}
+
+function clearCameraSelection() {
+  if (!state.cameraSelected) return;
+  state.cameraSelected = null;
+  updateCameraSelectionUi();
+}
+
+function selectCameraObject(id) {
+  const record = cameraRecordById(id);
+  if (!record) return false;
+  if (state.cameraPlacement) return false;
+  if (state.selectedElements.length) clearSelection();
+  if (state.facadeSelected) clearFacadeSelection();
+  state.cameraSelected = record.id;
+  updateCameraSelectionUi();
+  return true;
+}
+
+function cameraPickPlacedAt(clientX, clientY) {
+  const ray = cameraRayFromClient(clientX, clientY, cameraSelectionRaycaster);
+  if (!ray) return null;
+  const meshes = [];
+  for (const record of state.cameras) {
+    record.group.traverseVisible((child) => {
+      if (child.isMesh) meshes.push(child);
+    });
+  }
+  if (!meshes.length) return null;
+  const hits = cameraSelectionRaycaster.intersectObjects(meshes, false);
+  if (!hits.length) return null;
+  return cameraRecordFromObject(hits[0].object);
+}
+
+function handleCameraSceneSelection(clientX, clientY) {
+  const record = cameraPickPlacedAt(clientX, clientY);
+  if (record) {
+    selectCameraObject(record.id);
+    return true;
+  }
+  if (state.cameraSelected) clearCameraSelection();
+  return false;
+}
+
+function cameraEnsureNextId(id) {
+  const match = /^camera-object-(\d+)$/.exec(String(id || ''));
+  if (match) state.cameraNextId = Math.max(state.cameraNextId, Number(match[1]) + 1);
+}
+
+function placeCameraObject(itemId, transform, options = {}) {
+  const item = getCameraItem(itemId);
+  if (!item) return null;
+  const position = transform?.position?.isVector3
+    ? transform.position.clone()
+    : new THREE.Vector3().fromArray(transform?.position || [0, 0, 0]);
+  const quaternion = transform?.quaternion?.isQuaternion
+    ? transform.quaternion.clone()
+    : new THREE.Quaternion().fromArray(transform?.quaternion || [0, 0, 0, 1]);
+
+  const group = buildCameraModel(item.model);
+  cameraAddPickProxy(group);
+  group.position.copy(position);
+  group.quaternion.copy(quaternion).normalize();
+  group.userData.cameraItemId = item.id;
+  group.userData.cameraKind = item.kind;
+
+  const recordId = options.id || `camera-object-${state.cameraNextId++}`;
+  cameraEnsureNextId(recordId);
+  const aim = item.aim
+    ? cameraClampAim(item, options.aimYaw ?? transform?.aimYaw ?? 0, options.aimPitch ?? transform?.aimPitch ?? 0)
+    : { yaw: 0, pitch: 0 };
+  const record = {
+    id: recordId,
+    itemId: item.id,
+    kind: item.kind,
+    model: item.model,
+    group,
+    lensNode: group.userData.lensNode || null,
+    attachedTo: options.attachMountId || options.attachedTo || null,
+    anchorPosition: position.clone(),
+    anchorQuaternion: quaternion.clone(),
+    aimYaw: aim.yaw,
+    aimPitch: aim.pitch,
+  };
+  group.userData.cameraObjectId = record.id;
+  group.traverse((child) => {
+    child.userData.cameraObjectId = record.id;
+  });
+
+  const shadows = typeof shadowsActive === 'function' ? shadowsActive() : false;
+  group.traverse((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = shadows;
+    child.receiveShadow = shadows;
+  });
+
+  cameraRigGroup.add(group);
+  if (item.aim) cameraApplyModelAim(group, record.aimYaw, record.aimPitch);
+  group.updateMatrixWorld(true);
+  state.cameras.push(record);
+  if (!cameraApplyingHistory) {
+    updateCameraCounts();
+    if (state.cameraViewOpen) renderCameraViewUi();
+    updateCameraCoverageOverlays();
+  }
+
+  if (!options.silent) {
+    if (item.kind === 'camera') {
+      const attached = Boolean(record.attachedTo);
+      toast(
+        `${t('cameraPlacedCamera')}${attached ? ` · ${t('cameraMountAttachedHint')}` : ''}`,
+        'info',
+        6000,
+        {
+          label: t('cameraPlacedOpenView'),
+          onClick: () => openCameraViewWithFocus(record.id),
+        },
+      );
+    } else {
+      toast(t('cameraPlacedMount'), 'info', 3200);
+    }
+  }
+  return record;
+}
+
+function removeCameraObject(id, options = {}) {
+  const index = state.cameras.findIndex((record) => record.id === id);
+  if (index < 0) return null;
+  const [record] = state.cameras.splice(index, 1);
+  if (record.kind === 'mount') {
+    for (const other of state.cameras) {
+      if (other.attachedTo === record.id) other.attachedTo = null;
+    }
+  }
+  if (state.cameraSelected === id) clearCameraSelection();
+  if (state.cameraViewFocusedId === id) state.cameraViewFocusedId = null;
+  cameraDisposeModel(record.group);
+  record.group.removeFromParent();
+  if (!cameraApplyingHistory) {
+    updateCameraCounts();
+    if (state.cameraViewOpen) renderCameraViewUi();
+    updateCameraCoverageOverlays();
+  }
+  if (!options.silent) {
+    toast(
+      t(record.kind === 'camera' ? 'cameraDeletedCamera' : 'cameraDeletedMount'),
+      'info',
+      5200,
+      { label: t('undo'), onClick: undoHistory },
+    );
+  }
+  return record;
+}
+
+function deleteCameraObject(id) {
+  const record = cameraRecordById(id);
+  if (!record) return null;
+  let removed = null;
+  recordHistoryAction(
+    t(record.kind === 'camera' ? 'historyCameraDelete' : 'historyCameraDeleteMount'),
+    () => {
+      removed = removeCameraObject(id);
+    },
+    { force: true },
+  );
+  return removed;
+}
+
+function deleteSelectedCameraObject() {
+  if (!state.cameraSelected) return null;
+  return deleteCameraObject(state.cameraSelected);
+}
+
+function cameraCaptureHistoryState() {
+  return state.cameras.map((record) => ({
+    id: record.id,
+    itemId: record.itemId,
+    kind: record.kind,
+    model: record.model,
+    position: record.group.position.toArray(),
+    quaternion: record.group.quaternion.toArray(),
+    attachedTo: record.attachedTo || null,
+    aimYaw: record.aimYaw || 0,
+    aimPitch: record.aimPitch || 0,
+  }));
+}
+
+function cameraApplyHistoryState(cameraSnapshot, selectedId) {
+  cameraApplyingHistory = true;
+  try {
+    const desired = Array.isArray(cameraSnapshot) ? cameraSnapshot : [];
+    const desiredIds = new Set(desired.map((entry) => entry.id));
+    for (const record of state.cameras.slice()) {
+      if (!desiredIds.has(record.id)) removeCameraObject(record.id, { silent: true });
+    }
+    for (const entry of desired) {
+      let record = cameraRecordById(entry.id);
+      if (!record) {
+        record = placeCameraObject(
+          entry.itemId,
+          { position: entry.position, quaternion: entry.quaternion },
+          {
+            id: entry.id,
+            attachedTo: entry.attachedTo,
+            aimYaw: entry.aimYaw,
+            aimPitch: entry.aimPitch,
+            silent: true,
+          },
+        );
+      } else {
+        record.group.position.fromArray(entry.position);
+        record.group.quaternion.fromArray(entry.quaternion).normalize();
+        record.anchorPosition.copy(record.group.position);
+        record.anchorQuaternion.copy(record.group.quaternion);
+        record.attachedTo = entry.attachedTo || null;
+        record.aimYaw = entry.aimYaw || 0;
+        record.aimPitch = entry.aimPitch || 0;
+        const item = getCameraItem(record.itemId);
+        if (item?.aim) cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch);
+        record.group.updateMatrixWorld(true);
+      }
+    }
+    const ordered = [];
+    for (const entry of desired) {
+      const record = cameraRecordById(entry.id);
+      if (record) ordered.push(record);
+    }
+    state.cameras = ordered;
+    if (selectedId && cameraRecordById(selectedId)) {
+      state.cameraSelected = selectedId;
+      updateCameraSelectionUi();
+    } else {
+      clearCameraSelection();
+    }
+    updateCameraCounts();
+    if (state.cameraViewOpen) {
+      if (state.cameraViewFocusedId && !cameraRecordById(state.cameraViewFocusedId)) {
+        state.cameraViewFocusedId = null;
+      }
+      renderCameraViewUi();
+    }
+    updateCameraCoverageOverlays();
+  } finally {
+    cameraApplyingHistory = false;
+  }
+}
+
+function cancelCameraPlacement() {
+  if (!state.cameraPlacement && !cameraPlacementGhost) return;
+  disposeCameraPlacementGhost();
+  cameraPlacementTransform = null;
+  cameraPlacementBase = null;
+  cameraPlacementClient = null;
+  cameraPlacementPress = null;
+  state.cameraPlacement = null;
+  document.body.classList.remove('camera-placing');
+  dom.cameraPlaceHud?.classList.remove('is-invalid');
+}
+
+function startCameraPlacement(itemId) {
+  const item = getCameraItem(itemId);
+  if (!item) return false;
+  cancelCameraPlacement();
+  if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+  if (state.cameraViewOpen) setCameraViewOpen(false);
+  if (state.walkMode) exitWalkMode();
+  if (state.rulerMode) exitRulerMode();
+  if (state.facadeMode) exitFacadeMode();
+  if (state.facadeOpen) setFacadeOpen(false);
+  clearCameraSelection();
+  if (state.selectedElements.length) clearSelection();
+  if (state.facadeSelected) clearFacadeSelection();
+  if (state.panelOpen) setPanelOpen(false, false);
+  if (state.autoRotate) {
+    state.autoRotate = false;
+    syncToolbar();
+  }
+
+  const visuals = cameraCreatePlacementGhost(item);
+  cameraPlacementGhost = visuals.ghost;
+  cameraPlacementRing = visuals.ring;
+  cameraPlacementGhostMaterials = visuals.materials;
+  cameraPlacementGhost.visible = false;
+  cameraPlacementRing.visible = false;
+  scene.add(cameraPlacementGhost);
+  scene.add(cameraPlacementRing);
+
+  cameraPlacementTransform = null;
+  cameraPlacementClient = null;
+  state.cameraPlacement = {
+    itemId: item.id,
+    kind: item.kind,
+    yawStep: 0,
+    aimYaw: 0,
+    aimPitch: 0,
+    valid: false,
+    attached: false,
+    attachMountId: null,
+  };
+  document.body.classList.add('camera-placing');
+  updateCameraPlaceHud();
+
+  const centerX = dom.canvas.getBoundingClientRect().left + dom.canvas.clientWidth * 0.5;
+  const centerY = dom.canvas.getBoundingClientRect().top + dom.canvas.clientHeight * 0.5;
+  updateCameraPlacementPreview(centerX, centerY);
+  return true;
+}
+
+function applyCameraPlacementOrientation(base = cameraPlacementBase) {
+  if (!state.cameraPlacement || !cameraPlacementGhost || !base) return false;
+  const item = getCameraItem(state.cameraPlacement.itemId);
+  if (!item) return false;
+  if (item.aim) {
+    const clamped = cameraClampAim(item, state.cameraPlacement.aimYaw, state.cameraPlacement.aimPitch);
+    state.cameraPlacement.aimYaw = clamped.yaw;
+    state.cameraPlacement.aimPitch = clamped.pitch;
+  }
+  const transform = cameraBuildPlacementTransform(base, item, state.cameraPlacement);
+  cameraPlacementTransform = transform;
+  state.cameraPlacement.valid = true;
+  state.cameraPlacement.attached = transform.attached;
+  state.cameraPlacement.attachMountId = transform.mountId;
+  cameraPlacementGhost.position.copy(transform.position);
+  cameraPlacementGhost.quaternion.copy(transform.quaternion);
+  cameraApplyModelAim(cameraPlacementGhost, transform.aimYaw, transform.aimPitch);
+  cameraPlacementGhost.visible = true;
+  if (cameraPlacementRing) {
+    cameraPlacementRing.visible = !transform.attached;
+    cameraPlacementRing.position.copy(transform.snap).addScaledVector(transform.normal, 0.008);
+    cameraPlacementRing.quaternion.copy(base.baseQuaternion || transform.quaternion);
+  }
+  updateCameraPlaceHud();
+  return true;
+}
+
+function updateCameraPlacementPreview(clientX, clientY, options = {}) {
+  if (!state.cameraPlacement || !cameraPlacementGhost) return false;
+  const item = getCameraItem(state.cameraPlacement.itemId);
+  if (!item) return false;
+  cameraPlacementClient = { x: clientX, y: clientY };
+  let base = options.base || null;
+  if (!base) {
+    const raycaster = cameraRayFromClient(clientX, clientY);
+    const result = raycaster ? cameraResolvePlacement(raycaster, item) : null;
+    base = result?.base || null;
+  }
+
+  if (!base) {
+    cameraPlacementBase = null;
+    cameraPlacementTransform = null;
+    state.cameraPlacement.valid = false;
+    state.cameraPlacement.attached = false;
+    state.cameraPlacement.attachMountId = null;
+    cameraPlacementGhost.visible = false;
+    if (cameraPlacementRing) cameraPlacementRing.visible = false;
+    updateCameraPlaceHud();
+    return false;
+  }
+
+  cameraPlacementBase = base;
+  return applyCameraPlacementOrientation(base);
+}
+
+function rotateCameraPlacement(deltaSteps, axis = 'yaw') {
+  if (!state.cameraPlacement) return;
+  const item = getCameraItem(state.cameraPlacement.itemId);
+  if (!item) return;
+  const step = cameraAimStep(item);
+  if (item.aim) {
+    if (axis === 'pitch') {
+      state.cameraPlacement.aimPitch = THREE.MathUtils.clamp(
+        (state.cameraPlacement.aimPitch || 0) + deltaSteps * step,
+        THREE.MathUtils.degToRad(item.aim.pitchMin),
+        THREE.MathUtils.degToRad(item.aim.pitchMax),
+      );
+    } else {
+      state.cameraPlacement.aimYaw = THREE.MathUtils.clamp(
+        (state.cameraPlacement.aimYaw || 0) + deltaSteps * step,
+        -THREE.MathUtils.degToRad(item.aim.yawLimit),
+        THREE.MathUtils.degToRad(item.aim.yawLimit),
+      );
+    }
+  } else if (axis === 'yaw') {
+    state.cameraPlacement.yawStep = (Number(state.cameraPlacement.yawStep) || 0) + deltaSteps;
+  }
+  if (cameraPlacementBase && state.cameraPlacement.valid) {
+    applyCameraPlacementOrientation(cameraPlacementBase);
+  } else {
+    const x = cameraPlacementClient?.x ?? window.innerWidth * 0.5;
+    const y = cameraPlacementClient?.y ?? window.innerHeight * 0.5;
+    updateCameraPlacementPreview(x, y);
+  }
+}
+
+function commitCameraPlacement(clientX, clientY) {
+  if (!state.cameraPlacement) return null;
+  if (typeof clientX === 'number' && typeof clientY === 'number') {
+    updateCameraPlacementPreview(clientX, clientY);
+  }
+  if (!cameraPlacementTransform || !state.cameraPlacement.valid) {
+    toast(t('cameraNoSurface'), 'warn', 3200);
+    return null;
+  }
+  const item = getCameraItem(state.cameraPlacement.itemId);
+  const transform = {
+    position: cameraPlacementTransform.position.clone(),
+    quaternion: cameraPlacementTransform.quaternion.clone(),
+    attached: cameraPlacementTransform.attached,
+    mountId: cameraPlacementTransform.mountId,
+    aimYaw: cameraPlacementTransform.aimYaw,
+    aimPitch: cameraPlacementTransform.aimPitch,
+  };
+  cancelCameraPlacement();
+  let record = null;
+  recordHistoryAction(
+    t(item.kind === 'camera' ? 'historyCameraPlace' : 'historyCameraPlaceMount'),
+    () => {
+      record = placeCameraObject(item.id, transform, {
+        attachMountId: transform.mountId,
+        aimYaw: transform.aimYaw,
+        aimPitch: transform.aimPitch,
+      });
+      if (record) selectCameraObject(record.id);
+    },
+    { force: true },
+  );
+  return record;
+}
+
+function resetCameraRigForNewModel() {
+  cancelCameraPlacement();
+  clearCameraSelection();
+  if (state.cameraViewOpen) setCameraViewOpen(false);
+  for (const record of state.cameras.slice()) {
+    cameraDisposeModel(record.group);
+    record.group.removeFromParent();
+  }
+  state.cameras = [];
+  state.cameraSelected = null;
+  state.cameraViewFocusedId = null;
+  state.cameraCoverage = false;
+  document.body.classList.remove('camera-coverage-on');
+  updateCameraCounts();
+  updateCameraCoverageOverlays();
+  if (state.cameraLibraryOpen) renderCameraLibrary();
+}
+
+function cameraPointerInsideCanvas(event) {
+  return event.target === dom.canvas;
+}
+
+function onCameraPlacementPointerDown(event) {
+  if (!state.cameraPlacement) return;
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  updateCameraPlacementPreview(event.clientX, event.clientY);
+  cameraPlacementPress = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    time: performance.now(),
+    moved: false,
+    base: cameraPlacementBase,
+    startAimYaw: Number(state.cameraPlacement.aimYaw) || 0,
+    startAimPitch: Number(state.cameraPlacement.aimPitch) || 0,
+    startYawStep: Number(state.cameraPlacement.yawStep) || 0,
+  };
+}
+
+function onCameraPlacementPointerMove(event) {
+  if (!state.cameraPlacement) return;
+  if (!cameraPointerInsideCanvas(event) && !cameraPlacementPress) return;
+  // Let right/middle mouse panning through to OrbitControls while placing.
+  if (event.buttons && !(event.buttons & 1)) return;
+  event.stopImmediatePropagation();
+
+  const press = cameraPlacementPress;
+  if (press && (event.buttons & 1)) {
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    if (!press.moved && Math.hypot(dx, dy) <= 4) return;
+    if (!press.moved) {
+      press.moved = true;
+      press.base = cameraPlacementBase || press.base;
+    }
+    if (!press.base) return;
+    const item = getCameraItem(state.cameraPlacement.itemId);
+    if (!item) return;
+    if (item.aim) {
+      const clamped = cameraClampAim(
+        item,
+        press.startAimYaw - dx * CAMERA_AIM_DRAG_RADIANS_PER_PX,
+        press.startAimPitch + dy * CAMERA_AIM_DRAG_RADIANS_PER_PX,
+      );
+      state.cameraPlacement.aimYaw = clamped.yaw;
+      state.cameraPlacement.aimPitch = clamped.pitch;
+    } else {
+      state.cameraPlacement.yawStep = press.startYawStep - dx * CAMERA_ROLL_DRAG_STEPS_PER_PX;
+    }
+    applyCameraPlacementOrientation(press.base);
+    return;
+  }
+
+  const now = performance.now();
+  if (state.cameraPlacementLastHoverAt && now - state.cameraPlacementLastHoverAt < 24 && !cameraPlacementPress) {
+    return;
+  }
+  state.cameraPlacementLastHoverAt = now;
+  updateCameraPlacementPreview(event.clientX, event.clientY);
+}
+
+function onCameraPlacementPointerLeave() {
+  if (!state.cameraPlacement || cameraPlacementPress) return;
+  cameraPlacementBase = null;
+  cameraPlacementTransform = null;
+  state.cameraPlacement.valid = false;
+  state.cameraPlacement.attached = false;
+  state.cameraPlacement.attachMountId = null;
+  if (cameraPlacementGhost) cameraPlacementGhost.visible = false;
+  if (cameraPlacementRing) cameraPlacementRing.visible = false;
+  updateCameraPlaceHud();
+}
+
+function onCameraPlacementPointerUp(event) {
+  if (!state.cameraPlacement || !cameraPlacementPress) return;
+  if (event.pointerId !== cameraPlacementPress.id) return;
+  const press = cameraPlacementPress;
+  cameraPlacementPress = null;
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const moved = press.moved || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6;
+  if (moved || performance.now() - press.time > 1600) return;
+  commitCameraPlacement(event.clientX, event.clientY);
+}
+
+function onCameraPlacementPointerCancel() {
+  cameraPlacementPress = null;
+}
+
+function ensureCameraThumbnails() {
+  if (state.cameraThumbnails) return state.cameraThumbnails;
+  if (state.cameraThumbnailsFailed) return null;
+  let thumbnailRenderer = null;
+  try {
+    thumbnailRenderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+    });
+    thumbnailRenderer.setPixelRatio(1);
+    thumbnailRenderer.setSize(440, 230, false);
+    thumbnailRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    thumbnailRenderer.toneMapping = THREE.NeutralToneMapping;
+    thumbnailRenderer.toneMappingExposure = 1.08;
+    thumbnailRenderer.setClearColor(0x000000, 0);
+
+    const previewScene = new THREE.Scene();
+    previewScene.environment = scene.environment || null;
+    previewScene.environmentIntensity = 0.85;
+    previewScene.add(new THREE.HemisphereLight(0xf4f8ff, 0x252b34, 1.25));
+    const keyLightPreview = new THREE.DirectionalLight(0xfff4e6, 2.5);
+    keyLightPreview.position.set(1.6, 2.4, 2.8);
+    previewScene.add(keyLightPreview);
+    const fillLightPreview = new THREE.DirectionalLight(0x8eb8ff, 1.1);
+    fillLightPreview.position.set(-2.2, 0.7, 1.4);
+    previewScene.add(fillLightPreview);
+    const rimLightPreview = new THREE.DirectionalLight(0xd7ff63, 1.4);
+    rimLightPreview.position.set(-1.0, 1.8, -2.4);
+    previewScene.add(rimLightPreview);
+
+    const previewCamera = new THREE.PerspectiveCamera(27, 440 / 230, 0.01, 20);
+    const map = new Map();
+    for (const item of CAMERA_ITEMS) {
+      const model = buildCameraModel(item.model);
+      previewScene.add(model);
+      model.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(model);
+      if (bounds.isEmpty()) continue;
+      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const radius = Math.max(sphere.radius, 0.04);
+      const direction = new THREE.Vector3(1.08, 0.52, 1.62).normalize();
+      const halfFov = THREE.MathUtils.degToRad(previewCamera.fov) * 0.5;
+      const distance = (radius / Math.sin(halfFov)) * 1.04;
+      previewCamera.position.copy(sphere.center).addScaledVector(direction, distance);
+      previewCamera.near = Math.max(distance * 0.01, 0.001);
+      previewCamera.far = distance * 12;
+      previewCamera.lookAt(sphere.center);
+      previewCamera.updateProjectionMatrix();
+      thumbnailRenderer.clear();
+      thumbnailRenderer.render(previewScene, previewCamera);
+      map.set(item.id, thumbnailRenderer.domElement.toDataURL('image/png'));
+      previewScene.remove(model);
+      cameraDisposeModel(model);
+    }
+    state.cameraThumbnails = map;
+    return map;
+  } catch (error) {
+    console.warn('Camera thumbnails unavailable', error);
+    state.cameraThumbnailsFailed = true;
+    return null;
+  } finally {
+    if (thumbnailRenderer) {
+      thumbnailRenderer.dispose();
+      thumbnailRenderer.forceContextLoss?.();
+    }
+  }
+}
+
+function renderCameraLibrary() {
+  if (!dom.cameraGrid) return;
+  const thumbnails = state.cameraThumbnails;
+  dom.cameraGrid.textContent = '';
+  for (const item of CAMERA_ITEMS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'camera-card';
+    card.dataset.cameraItem = item.id;
+    card.dataset.kind = item.kind;
+    card.title = item.productName;
+
+    const thumb = document.createElement('span');
+    thumb.className = 'camera-card-thumb';
+    const thumbnail = thumbnails?.get(item.id);
+    if (thumbnail) {
+      const image = document.createElement('img');
+      image.src = thumbnail;
+      image.alt = '';
+      image.draggable = false;
+      thumb.append(image);
+    } else {
+      const fallback = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      fallback.setAttribute('class', 'camera-thumb-fallback');
+      fallback.setAttribute('viewBox', '0 0 24 24');
+      fallback.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#i-cctv');
+      fallback.append(use);
+      thumb.append(fallback);
+    }
+
+    const badge = document.createElement('span');
+    badge.className = 'camera-card-badge';
+    badge.textContent = cameraItemBadge(item);
+    const short = document.createElement('span');
+    short.className = 'camera-card-short';
+    short.textContent = cameraItemShortSpec(item);
+    thumb.append(badge, short);
+
+    const body = document.createElement('span');
+    body.className = 'camera-card-body';
+    const label = document.createElement('span');
+    label.className = 'camera-card-label';
+    label.textContent = cameraItemLabel(item);
+    const product = document.createElement('span');
+    product.className = 'camera-card-product';
+    product.textContent = item.productName;
+    const spec = document.createElement('span');
+    spec.className = 'camera-card-spec';
+    spec.textContent = cameraItemSummary(item);
+    const dimensions = document.createElement('span');
+    dimensions.className = 'camera-card-dim';
+    dimensions.textContent = cameraItemDimensions(item);
+    body.append(label, product, spec, dimensions);
+
+    card.append(thumb, body);
+    dom.cameraGrid.append(card);
+  }
+}
+
+function setCameraLibraryOpen(open) {
+  const next = Boolean(open);
+  if (state.cameraLibraryOpen === next) {
+    if (next) renderCameraLibrary();
+    return;
+  }
+  if (next) {
+    cancelCameraPlacement();
+    if (state.cameraViewOpen) setCameraViewOpen(false);
+    if (state.walkMode) exitWalkMode();
+    if (state.rulerMode) exitRulerMode();
+    if (state.facadeMode) exitFacadeMode();
+    if (state.facadeOpen) setFacadeOpen(false);
+    if (state.helpOpen) setHelpOpen(false);
+    setSettingsOpen(false);
+    setLangMenuOpen(false);
+    hideToast();
+    ensureCameraThumbnails();
+    renderCameraLibrary();
+    updateCameraCounts();
+  }
+  state.cameraLibraryOpen = next;
+  document.body.classList.toggle('camera-open', next);
+  dom.cameraOverlay?.setAttribute('aria-hidden', String(!next));
+  dom.btnCameras?.setAttribute('aria-expanded', String(next));
+  dom.btnCameras?.classList.toggle('active', next);
+  if (next) {
+    requestAnimationFrame(() => dom.btnCameraClose?.focus());
+  } else if (dom.btnCameras && document.activeElement === document.body) {
+    dom.btnCameras.focus({ preventScroll: true });
+  }
+}
+
+function toggleCameraLibrary() {
+  if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+  else setCameraLibraryOpen(true);
+}
+
+function openCameraViewWithFocus(cameraId = null) {
+  if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+  setCameraViewOpen(true, { focusId: cameraId });
+}
+
+function syncCameraLanguage() {
+  if (!dom.btnCameras) return;
+  dom.btnCamerasLabel.textContent = t('cameras');
+  dom.btnCameras.title = t('cameras');
+  dom.btnCameras.setAttribute('aria-label', t('cameras'));
+  dom.btnCameraViewLabel.textContent = t('cameraView');
+  dom.btnCameraView.title = t('cameraView');
+  dom.btnCameraView.setAttribute('aria-label', t('cameraView'));
+  dom.btnCameraCoverageLabel.textContent = t('cameraCoverage');
+  dom.btnCameraCoverage.title = t('cameraCoverageTitle');
+  dom.btnCameraCoverage.setAttribute('aria-label', t('cameraCoverageTitle'));
+  dom.cameraTitle.textContent = t('cameraLibraryTitle');
+  dom.cameraSubtitle.textContent = t('cameraLibrarySubtitle');
+  dom.btnCameraClose.setAttribute('aria-label', t('cameraLibraryClose'));
+  dom.btnCameraLibraryViewsLabel.textContent = t('cameraLibraryViews');
+  dom.cameraFootHint.textContent = t('cameraLibraryFootHint');
+  dom.cameraFootMeta.textContent = t('cameraLibraryFootMeta');
+  dom.cameraViewTitle.textContent = t('cameraViewTitle');
+  dom.cameraViewSubtitle.textContent = t('cameraViewSubtitle');
+  dom.btnCameraViewClose.setAttribute('aria-label', t('cameraViewClose'));
+  dom.btnCameraViewAddLabel.textContent = t('cameraViewAdd');
+  dom.cameraViewEmptyTitle.textContent = t('cameraViewEmptyTitle');
+  dom.cameraViewEmptyText.textContent = t('cameraViewEmptyText');
+  dom.btnCameraViewEmptyAdd.textContent = t('cameraViewEmptyAction');
+  dom.cameraViewLiveNote.textContent = t('cameraViewLiveNote');
+  dom.btnCameraPlaceCancel.textContent = t('cameraPlaceCancel');
+  dom.btnCameraSelectedClose.setAttribute('aria-label', t('cameraSelectedClose'));
+  renderCameraLibrary();
+  updateCameraCounts();
+  updateCameraPlaceHud();
+  updateCameraSelectionUi();
+  updateCameraCoverageUi();
+  if (state.cameraViewOpen) renderCameraViewUi();
+  else if (dom.cameraFeeds) renderCameraViewUi();
+}
+
+function registerCameraEvents() {
+  renderCameraLibrary();
+  updateCameraCounts();
+  updateCameraSelectionUi();
+
+  dom.btnCameras?.addEventListener('click', toggleCameraLibrary);
+  dom.btnCameraClose?.addEventListener('click', () => setCameraLibraryOpen(false));
+  dom.cameraOverlay?.addEventListener('click', (event) => {
+    if (event.target === dom.cameraOverlay) setCameraLibraryOpen(false);
+  });
+  dom.cameraGrid?.addEventListener('click', (event) => {
+    const card = event.target.closest?.('.camera-card');
+    if (!card) return;
+    startCameraPlacement(card.dataset.cameraItem);
+  });
+  dom.btnCameraLibraryViews?.addEventListener('click', () => openCameraViewWithFocus(null));
+  dom.btnCameraView?.addEventListener('click', () => {
+    if (state.cameraViewOpen) setCameraViewOpen(false);
+    else openCameraViewWithFocus(null);
+  });
+  dom.btnCameraViewClose?.addEventListener('click', () => setCameraViewOpen(false));
+  dom.cameraViewOverlay?.addEventListener('click', (event) => {
+    if (event.target === dom.cameraViewOverlay) setCameraViewOpen(false);
+  });
+  dom.btnCameraCoverage?.addEventListener('click', toggleCameraCoverage);
+  dom.cameraCoverageClose?.addEventListener('click', () => setCameraCoverage(false));
+  registerCameraFeedAimInteractions();
+  dom.btnCameraViewAdd?.addEventListener('click', () => {
+    setCameraViewOpen(false);
+    setCameraLibraryOpen(true);
+  });
+  dom.btnCameraViewEmptyAdd?.addEventListener('click', () => {
+    setCameraViewOpen(false);
+    setCameraLibraryOpen(true);
+  });
+  dom.cameraFeeds?.addEventListener('click', handleCameraFeedsClick);
+
+  dom.btnCameraPlaceCancel?.addEventListener('click', cancelCameraPlacement);
+  dom.btnCameraSelectedClose?.addEventListener('click', clearCameraSelection);
+  dom.btnCameraSelectedView?.addEventListener('click', () => {
+    if (state.cameraSelected && cameraRecordById(state.cameraSelected)?.kind === 'camera') {
+      openCameraViewWithFocus(state.cameraSelected);
+    }
+  });
+  dom.btnCameraSelectedDelete?.addEventListener('click', deleteSelectedCameraObject);
+
+  dom.canvas.addEventListener('pointerdown', onCameraPlacementPointerDown, true);
+  dom.canvas.addEventListener('pointermove', onCameraPlacementPointerMove, true);
+  dom.canvas.addEventListener('pointerleave', onCameraPlacementPointerLeave, true);
+  window.addEventListener('pointerup', onCameraPlacementPointerUp, true);
+  window.addEventListener('pointercancel', onCameraPlacementPointerCancel, true);
+}
+
+// ---- 07-camera-view.js ----
+/* ---------- camera live views: optical feed renderer and monitor window ---------- */
+
+const CAMERA_FEED_BASE_WIDTH = 960;
+const CAMERA_FEED_MAX_PIXEL_SIZE = 1600;
+const CAMERA_FEED_CUBE_SIZE = 768;
+const CAMERA_FEED_RENDER_FILTER = 'contrast(1.05) saturate(1.05)';
+const CAMERA_FEED_Y_FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+
+const cameraViewState = {
+  skyTexture: null,
+  cubeTarget: null,
+  cubeCamera: null,
+  fxScene: null,
+  fxCamera: null,
+  fxMaterial: null,
+  directCamera: null,
+  renderedFeeds: new Set(),
+  lastClockSecond: -1,
+  resourcesFailed: false,
+  aimDrag: null,
+};
+
+function markCameraFeedDirty(id) {
+  if (id) cameraViewState.renderedFeeds.delete(id);
+  else cameraViewState.renderedFeeds.clear();
+}
+
+function markAllCameraFeedsDirty() {
+  cameraViewState.renderedFeeds.clear();
+}
+
+function createCameraSkyTexture() {
+  const width = 2048;
+  const height = 1024;
+  const scale = width / 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+
+  // Daylight sky dome with a hazy horizon, below-horizon ground fallback and
+  // soft procedural clouds so exterior camera views read as real daylight.
+  const skyGradient = context.createLinearGradient(0, 0, 0, height);
+  skyGradient.addColorStop(0.0, '#25558f');
+  skyGradient.addColorStop(0.17, '#3f73af');
+  skyGradient.addColorStop(0.35, '#6f9fd0');
+  skyGradient.addColorStop(0.455, '#a9c9e5');
+  skyGradient.addColorStop(0.497, '#d6e2ec');
+  skyGradient.addColorStop(0.515, '#aab4bb');
+  skyGradient.addColorStop(0.68, '#7f8991');
+  skyGradient.addColorStop(1.0, '#555e66');
+  context.fillStyle = skyGradient;
+  context.fillRect(0, 0, width, height);
+
+  const horizontal = (x, y, radius, inner, outer) => {
+    const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, inner);
+    gradient.addColorStop(1, outer);
+    context.fillStyle = gradient;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  };
+
+  // Warm sun glow above the horizon.
+  horizontal(width * 0.72, height * 0.235, 210 * scale, 'rgba(255, 243, 211, .5)', 'rgba(255, 243, 211, 0)');
+  horizontal(width * 0.72, height * 0.235, 58 * scale, 'rgba(255, 251, 236, .9)', 'rgba(255, 251, 236, 0)');
+
+  let seed = 20261216;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  // Clouds are drawn with horizontal copies so the equirectangular wrap at
+  // u=0 / u=1 is seamless.
+  for (let index = 0; index < 34; index += 1) {
+    const cx = random() * width;
+    const cy = height * (0.24 + random() * 0.21);
+    const spread = (36 + random() * 76) * scale;
+    const alpha = 0.1 + random() * 0.15;
+    for (let puff = 0; puff < 5; puff += 1) {
+      const px = cx + (random() - 0.5) * spread * 2.1;
+      const py = cy + (random() - 0.5) * spread * 0.5;
+      const radius = spread * (0.5 + random() * 0.65);
+      for (const wrapOffset of [-width, 0, width]) {
+        context.save();
+        context.translate(px + wrapOffset, py);
+        context.scale(1, 0.42);
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, radius);
+        gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        gradient.addColorStop(0.55, `rgba(246, 250, 255, ${alpha * 0.42})`);
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(0, 0, radius, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+      }
+    }
+  }
+
+  // Soft haze just above the horizon and subtle texture below it.
+  const haze = context.createLinearGradient(0, height * 0.44, 0, height * 0.55);
+  haze.addColorStop(0, 'rgba(232, 240, 247, 0)');
+  haze.addColorStop(0.55, 'rgba(232, 240, 247, .38)');
+  haze.addColorStop(1, 'rgba(166, 177, 186, 0)');
+  context.fillStyle = haze;
+  context.fillRect(0, height * 0.44, width, height * 0.11);
+
+  const groundBand = context.createLinearGradient(0, height * 0.52, 0, height);
+  groundBand.addColorStop(0, 'rgba(78, 86, 94, .28)');
+  groundBand.addColorStop(0.5, 'rgba(58, 66, 74, .5)');
+  groundBand.addColorStop(1, 'rgba(36, 42, 50, .85)');
+  context.fillStyle = groundBand;
+  context.fillRect(0, height * 0.515, width, height * 0.485);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function ensureCameraFeedResources() {
+  if (cameraViewState.resourcesFailed) return false;
+  if (cameraViewState.skyTexture && cameraViewState.fxMaterial) return true;
+  try {
+    cameraViewState.skyTexture = createCameraSkyTexture();
+
+    const cubeTarget = new THREE.WebGLCubeRenderTarget(CAMERA_FEED_CUBE_SIZE, {
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    cameraViewState.cubeTarget = cubeTarget;
+    cameraViewState.cubeCamera = new THREE.CubeCamera(0.03, 5000, cubeTarget);
+
+    const fxMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tCube: { value: cubeTarget.texture },
+        uLensQuat: { value: new THREE.Quaternion() },
+        uMode: { value: 0 },
+        uHalfH: { value: Math.PI * 0.5 },
+        uHalfV: { value: THREE.MathUtils.degToRad(38.5) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform samplerCube tCube;
+        uniform vec4 uLensQuat;
+        uniform float uMode;
+        uniform float uHalfH;
+        uniform float uHalfV;
+        varying vec2 vUv;
+
+        vec3 rotateByQuat(vec3 v, vec4 q) {
+          vec3 t = 2.0 * cross(q.xyz, v);
+          return v + q.w * t + cross(q.xyz, t);
+        }
+
+        void main() {
+          vec2 ndc = vUv * 2.0 - 1.0;
+          vec3 dir;
+          if (uMode < 0.5) {
+            float yaw = -ndc.x * uHalfH;
+            float pitch = atan(ndc.y * tan(uHalfV));
+            float cp = cos(pitch);
+            dir = vec3(sin(yaw) * cp, sin(pitch), cos(yaw) * cp);
+          } else {
+            float radius = length(ndc);
+            if (radius > 1.0) {
+              gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+              return;
+            }
+            float theta = radius * 1.5707963267948966;
+            float scale = radius > 1e-5 ? sin(theta) / radius : 1.5707963267948966;
+            dir = vec3(-ndc.x * scale, ndc.y * scale, cos(theta));
+          }
+          vec3 worldDir = normalize(rotateByQuat(dir, uLensQuat));
+          gl_FragColor = vec4(textureCube(tCube, worldDir).rgb, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: true,
+    });
+    const fxScene = new THREE.Scene();
+    const fxCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const fxQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMaterial);
+    fxQuad.frustumCulled = false;
+    fxScene.add(fxQuad);
+    cameraViewState.fxScene = fxScene;
+    cameraViewState.fxCamera = fxCamera;
+    cameraViewState.fxMaterial = fxMaterial;
+    cameraViewState.directCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.02, 1000);
+    return true;
+  } catch (error) {
+    console.warn('Camera feed renderer unavailable', error);
+    cameraViewState.resourcesFailed = true;
+    return false;
+  }
+}
+
+function cameraFormatNumber(value) {
+  const text = Number.isInteger(value) ? String(value) : String(Number(value.toFixed(1)));
+  return language === 'de' ? text.replace('.', ',') : text;
+}
+
+function cameraProjectionLabel(item) {
+  const optics = item?.optics;
+  if (!optics) return '';
+  const key = optics.projection === 'fisheye'
+    ? 'cameraProjectionFisheye'
+    : optics.projection === 'cylindrical'
+      ? 'cameraProjectionCylindrical'
+      : 'cameraProjectionRectilinear';
+  return t(key, { h: cameraFormatNumber(optics.hfov), v: cameraFormatNumber(optics.vfov) });
+}
+
+function cameraFeedSuspendScene(record) {
+  const restore = {
+    background: scene.background,
+    fog: scene.fog,
+    hidden: [],
+  };
+  const hide = (object) => {
+    if (!object) return;
+    restore.hidden.push([object, object.visible]);
+    object.visible = false;
+  };
+  scene.background = cameraViewState.skyTexture;
+  scene.fog = null;
+  hide(stageGroup);
+  hide(decoGroup);
+  hide(rulerGroup);
+  hide(hoverHighlightGroup);
+  hide(selectionOutline);
+  hide(selectionTint);
+  hide(facadeBaseHandleGroup);
+  hide(facadeBlendeHandleGroup);
+  hide(facadeWallHandleGroup);
+  hide(facadeRoofHandleGroup);
+  hide(facadeElevationHandleGroup);
+  hide(facadeRotationHandleGroup);
+  hide(walkGround);
+  hide(walkShadow);
+  hide(walkCharacterGroup);
+  hide(walkCarGroup);
+  hide(cameraSelectionBoxHelper);
+  hide(cameraPlacementGhost);
+  hide(cameraPlacementRing);
+  hide(cameraCoverageGroup);
+  if (record?.group) hide(record.group);
+  return restore;
+}
+
+function cameraFeedRestoreScene(restore) {
+  scene.background = restore.background;
+  scene.fog = restore.fog;
+  for (const [object, visible] of restore.hidden) object.visible = visible;
+}
+
+function cameraFeedRenderPlan(item) {
+  const aspect = cameraAspect(item.optics);
+  const cssWidth = Math.max(1, dom.canvas.clientWidth || window.innerWidth);
+  const cssHeight = Math.max(1, dom.canvas.clientHeight || window.innerHeight);
+  const dpr = Math.max(1, renderer.getPixelRatio());
+  let viewportWidth = Math.min(cssWidth, 1600);
+  let viewportHeight = viewportWidth / aspect;
+  if (viewportHeight > cssHeight) {
+    viewportHeight = cssHeight;
+    viewportWidth = viewportHeight * aspect;
+  }
+  viewportWidth = Math.max(32, Math.floor(viewportWidth));
+  viewportHeight = Math.max(18, Math.round(viewportWidth / aspect));
+  if (viewportHeight > cssHeight) {
+    viewportHeight = Math.max(18, Math.floor(cssHeight));
+    viewportWidth = Math.max(32, Math.round(viewportHeight * aspect));
+  }
+  let targetWidth = Math.max(1, Math.round(viewportWidth * dpr));
+  let targetHeight = Math.max(1, Math.round(viewportHeight * dpr));
+  if (targetWidth > CAMERA_FEED_MAX_PIXEL_SIZE) {
+    targetWidth = CAMERA_FEED_MAX_PIXEL_SIZE;
+    targetHeight = Math.max(1, Math.round(targetWidth / aspect));
+  }
+  if (targetHeight > CAMERA_FEED_MAX_PIXEL_SIZE) {
+    targetHeight = CAMERA_FEED_MAX_PIXEL_SIZE;
+    targetWidth = Math.max(1, Math.round(targetHeight * aspect));
+  }
+  return { viewportWidth, viewportHeight, targetWidth, targetHeight, aspect };
+}
+
+function renderCameraFeed(record) {
+  if (!record || record.kind !== 'camera') return false;
+  const item = getCameraItem(record.itemId);
+  if (!item?.optics || !record.lensNode) return false;
+  if (!ensureCameraFeedResources()) return false;
+
+  const tile = dom.cameraFeeds?.querySelector(`.camera-tile[data-camera-id="${record.id}"]`);
+  const canvas = tile?.querySelector('canvas.camera-feed-canvas');
+  if (!canvas) return false;
+
+  const plan = cameraFeedRenderPlan(item);
+  if (canvas.width !== plan.targetWidth || canvas.height !== plan.targetHeight) {
+    canvas.width = plan.targetWidth;
+    canvas.height = plan.targetHeight;
+  }
+
+  record.group.updateMatrixWorld(true);
+  const lensPosition = new THREE.Vector3();
+  const lensQuaternion = new THREE.Quaternion();
+  record.lensNode.getWorldPosition(lensPosition);
+  record.lensNode.getWorldQuaternion(lensQuaternion);
+
+  const cssWidth = dom.canvas.clientWidth || window.innerWidth;
+  const cssHeight = dom.canvas.clientHeight || window.innerHeight;
+  const viewportWidth = plan.viewportWidth;
+  const viewportHeight = plan.viewportHeight;
+  const viewportTop = Math.max(0, cssHeight - viewportHeight);
+
+  const previousAutoClear = renderer.autoClear;
+  const previousClearColor = renderer.getClearColor(new THREE.Color());
+  const previousClearAlpha = renderer.getClearAlpha();
+  const restoreScene = cameraFeedSuspendScene(record);
+  let rendered = false;
+
+  try {
+    const optics = item.optics;
+    if (optics.projection === 'rectilinear') {
+      const feedCamera = cameraViewState.directCamera;
+      feedCamera.position.copy(lensPosition);
+      feedCamera.quaternion.copy(lensQuaternion).multiply(CAMERA_FEED_Y_FLIP).normalize();
+      feedCamera.near = 0.02;
+      feedCamera.far = Math.max((state.radius || 1) * 80, 800);
+      const bounds = cameraProjectionBounds(optics, feedCamera.near);
+      feedCamera.projectionMatrix.makePerspective(
+        bounds.left,
+        bounds.right,
+        bounds.top,
+        bounds.bottom,
+        feedCamera.near,
+        feedCamera.far,
+      );
+      feedCamera.projectionMatrixInverse.copy(feedCamera.projectionMatrix).invert();
+      feedCamera.updateMatrixWorld(true);
+
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(true);
+      renderer.setViewport(0, viewportTop, viewportWidth, viewportHeight);
+      renderer.setScissor(0, viewportTop, viewportWidth, viewportHeight);
+      renderer.setClearColor(0x05080c, 1);
+      renderer.autoClear = true;
+      renderer.render(scene, feedCamera);
+      rendered = true;
+    } else {
+      const cubeCamera = cameraViewState.cubeCamera;
+      const cubeFar = Math.max((state.radius || 1) * 80, 800);
+      for (const child of cubeCamera.children) {
+        child.near = 0.03;
+        child.far = cubeFar;
+        child.updateProjectionMatrix();
+      }
+      cubeCamera.position.copy(lensPosition);
+      cubeCamera.quaternion.identity();
+      cubeCamera.updateMatrixWorld(true);
+
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, cssWidth, cssHeight);
+      renderer.setScissor(0, 0, cssWidth, cssHeight);
+      renderer.setClearColor(0x05080c, 1);
+      renderer.autoClear = true;
+      cubeCamera.update(renderer, scene);
+      renderer.setRenderTarget(null);
+
+      const uniforms = cameraViewState.fxMaterial.uniforms;
+      uniforms.tCube.value = cameraViewState.cubeTarget.texture;
+      uniforms.uLensQuat.value.copy(lensQuaternion);
+      uniforms.uMode.value = optics.projection === 'fisheye' ? 1 : 0;
+      uniforms.uHalfH.value = THREE.MathUtils.degToRad(optics.hfov * 0.5);
+      uniforms.uHalfV.value = THREE.MathUtils.degToRad(optics.vfov * 0.5);
+
+      renderer.setScissorTest(true);
+      renderer.setViewport(0, viewportTop, viewportWidth, viewportHeight);
+      renderer.setScissor(0, viewportTop, viewportWidth, viewportHeight);
+      renderer.setClearColor(0x000000, 1);
+      renderer.autoClear = true;
+      renderer.render(cameraViewState.fxScene, cameraViewState.fxCamera);
+      rendered = true;
+    }
+
+    if (rendered) {
+      const context = canvas.getContext('2d');
+      const dpr = renderer.getPixelRatio();
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      const supportsFilter = typeof context.filter === 'string';
+      if (supportsFilter) context.filter = CAMERA_FEED_RENDER_FILTER;
+      context.drawImage(
+        renderer.domElement,
+        0,
+        0,
+        Math.max(1, Math.round(viewportWidth * dpr)),
+        Math.max(1, Math.round(viewportHeight * dpr)),
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      if (supportsFilter) context.filter = 'none';
+      cameraViewState.renderedFeeds.add(record.id);
+    }
+  } catch (error) {
+    console.warn('Camera feed failed', error);
+  } finally {
+    cameraFeedRestoreScene(restoreScene);
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, cssWidth, cssHeight);
+    renderer.setScissor(0, 0, cssWidth, cssHeight);
+    renderer.autoClear = previousAutoClear;
+    renderer.setClearColor(previousClearColor, previousClearAlpha);
+  }
+  return rendered;
+}
+
+function renderAllCameraFeeds(force = false) {
+  if (!state.cameraViewOpen || state.walkMode) return 0;
+  const cameras = cameraRecordsOfKind('camera');
+  if (!cameras.length) return 0;
+  const focusId = state.cameraViewFocusedId;
+  let rendered = 0;
+  for (const record of cameras) {
+    if (focusId && record.id !== focusId) continue;
+    if (!force && cameraViewState.renderedFeeds.has(record.id)) continue;
+    if (renderCameraFeed(record)) rendered += 1;
+  }
+  if (rendered) updateCameraOsdClock(performance.now(), true);
+  return rendered;
+}
+
+function updateCameraFeeds(now = performance.now()) {
+  if (!state.cameraViewOpen || state.walkMode) return;
+  const focusId = state.cameraViewFocusedId;
+  for (const record of cameraRecordsOfKind('camera')) {
+    if (focusId && record.id !== focusId) continue;
+    if (!cameraViewState.renderedFeeds.has(record.id)) renderCameraFeed(record);
+  }
+  updateCameraOsdClock(now, false);
+}
+
+function updateCameraOsdClock(now = performance.now(), force = false) {
+  if (!dom.cameraFeeds) return;
+  const second = Math.floor(now / 1000);
+  if (!force && second === cameraViewState.lastClockSecond) return;
+  cameraViewState.lastClockSecond = second;
+  const locale = language === 'ru' ? 'ru-RU' : language === 'de' ? 'de-DE' : 'en-GB';
+  const stamp = new Date().toLocaleString(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  for (const node of dom.cameraFeeds.querySelectorAll('.camera-osd-time')) {
+    node.textContent = stamp;
+  }
+}
+
+function cameraMakeIconUse(id, className = 'icon-svg') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  svg.append(use);
+  return svg;
+}
+
+function cameraMakeAimButton(action, iconId, label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'camera-aim-btn';
+  button.dataset.cameraAction = action;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.append(cameraMakeIconUse(iconId));
+  return button;
+}
+
+function updateCameraAimUi(record) {
+  if (!record) return;
+  const tile = dom.cameraFeeds?.querySelector(`.camera-tile[data-camera-id="${record.id}"]`);
+  if (!tile) return;
+  const aimNode = tile.querySelector('.camera-osd-aim');
+  if (aimNode) aimNode.textContent = cameraAimReadout(record);
+}
+
+function applyCameraAimLive(record, yaw, pitch) {
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || !item?.aim) return false;
+  const clamped = cameraClampAim(item, yaw, pitch);
+  if (Math.abs(clamped.yaw - (record.aimYaw || 0)) < 1e-7
+    && Math.abs(clamped.pitch - (record.aimPitch || 0)) < 1e-7) {
+    return false;
+  }
+  record.aimYaw = clamped.yaw;
+  record.aimPitch = clamped.pitch;
+  cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch);
+  record.group.updateMatrixWorld(true);
+  if (state.cameraSelected === record.id) updateCameraSelectionHelper(record);
+  if (state.cameraCoverage) markCameraCoverageDirty(record.id);
+  markCameraFeedDirty(record.id);
+  updateCameraAimUi(record);
+  return true;
+}
+
+function onCameraFeedAimPointerDown(event) {
+  if (event.button !== 0) return;
+  const screen = event.target.closest?.('.camera-feed-screen.is-adjustable');
+  if (!screen) return;
+  const tile = screen.closest('.camera-tile');
+  const record = cameraRecordById(tile?.dataset.cameraId);
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || !item?.aim) return;
+  event.preventDefault();
+  cameraViewState.aimDrag = {
+    pointerId: event.pointerId,
+    id: record.id,
+    x: event.clientX,
+    y: event.clientY,
+    startYaw: record.aimYaw || 0,
+    startPitch: record.aimPitch || 0,
+    moved: false,
+    before: captureHistoryState(),
+    screen,
+  };
+  screen.classList.add('is-dragging');
+  try {
+    screen.setPointerCapture?.(event.pointerId);
+  } catch {}
+}
+
+function onCameraFeedAimPointerMove(event) {
+  const drag = cameraViewState.aimDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+  drag.moved = true;
+  const record = cameraRecordById(drag.id);
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || !item?.aim) return;
+  event.preventDefault();
+  applyCameraAimLive(
+    record,
+    drag.startYaw - dx * CAMERA_AIM_DRAG_RADIANS_PER_PX,
+    drag.startPitch + dy * CAMERA_AIM_DRAG_RADIANS_PER_PX * 0.75,
+  );
+}
+
+function onCameraFeedAimPointerUp(event) {
+  const drag = cameraViewState.aimDrag;
+  if (!drag) return;
+  if (event.pointerId !== undefined && event.pointerId !== drag.pointerId) return;
+  cameraViewState.aimDrag = null;
+  drag.screen?.classList.remove('is-dragging');
+  try {
+    if (drag.pointerId !== undefined) drag.screen?.releasePointerCapture?.(drag.pointerId);
+  } catch {}
+  if (drag.moved) {
+    markCameraFeedDirty(drag.id);
+    recordHistoryStateChange(t('historyCameraAim'), drag.before);
+  }
+}
+
+function registerCameraFeedAimInteractions() {
+  dom.cameraFeeds?.addEventListener('pointerdown', onCameraFeedAimPointerDown);
+  window.addEventListener('pointermove', onCameraFeedAimPointerMove, { passive: false });
+  window.addEventListener('pointerup', onCameraFeedAimPointerUp);
+  window.addEventListener('pointercancel', onCameraFeedAimPointerUp);
+  window.addEventListener('resize', () => {
+    if (state.cameraViewOpen) markAllCameraFeedsDirty();
+  });
+}
+
+function renderCameraViewUi() {
+  if (!dom.cameraFeeds) return;
+  dom.cameraViewTitle.textContent = t('cameraViewTitle');
+  dom.cameraViewSubtitle.textContent = t('cameraViewSubtitle');
+  dom.btnCameraViewAddLabel.textContent = t('cameraViewAdd');
+  dom.btnCameraViewClose.setAttribute('aria-label', t('cameraViewClose'));
+  dom.cameraViewEmptyTitle.textContent = t('cameraViewEmptyTitle');
+  dom.cameraViewEmptyText.textContent = t('cameraViewEmptyText');
+  dom.btnCameraViewEmptyAdd.textContent = t('cameraViewEmptyAction');
+  dom.cameraViewLiveNote.textContent = t('cameraViewLiveNote');
+
+  const cameras = cameraRecordsOfKind('camera');
+  markAllCameraFeedsDirty();
+  if (state.cameraViewFocusedId) {
+    const focused = cameras.find((record) => record.id === state.cameraViewFocusedId);
+    if (!focused) state.cameraViewFocusedId = null;
+  }
+
+  dom.cameraFeeds.textContent = '';
+  const empty = cameras.length === 0;
+  dom.cameraViewEmpty.hidden = !empty;
+  dom.cameraFeeds.dataset.count = String(Math.min(cameras.length, 6));
+  dom.cameraFeeds.classList.toggle('has-focus', Boolean(state.cameraViewFocusedId));
+  dom.cameraFeeds.classList.toggle('is-empty', empty);
+  updateCameraCounts();
+
+  if (empty) {
+    if (state.cameraViewOpen) updateCameraOsdClock(performance.now(), true);
+    return;
+  }
+
+  cameras.forEach((record, index) => {
+    const item = getCameraItem(record.itemId);
+    if (!item) return;
+    const size = cameraFeedSize(item, CAMERA_FEED_BASE_WIDTH);
+    const channel = `CAM ${String(index + 1).padStart(2, '0')}`;
+    const focused = state.cameraViewFocusedId === record.id;
+
+    const tile = document.createElement('article');
+    tile.className = `camera-tile${focused ? ' is-focused' : ''}`;
+    tile.dataset.cameraId = record.id;
+    tile.style.setProperty('--cam-ratio', String(cameraAspect(item.optics)));
+    if (item.aim) tile.classList.add('has-aim');
+
+    const head = document.createElement('header');
+    head.className = 'camera-tile-head';
+    const title = document.createElement('div');
+    title.className = 'camera-tile-title';
+    const channelBadge = document.createElement('span');
+    channelBadge.className = 'camera-tile-channel';
+    channelBadge.textContent = channel;
+    const name = document.createElement('span');
+    name.textContent = cameraItemLabel(item);
+    title.append(channelBadge, name);
+
+    const actions = document.createElement('div');
+    actions.className = 'camera-tile-actions';
+    const focusButton = document.createElement('button');
+    focusButton.type = 'button';
+    focusButton.className = 'camera-tile-btn camera-tile-focus';
+    focusButton.dataset.cameraAction = 'focus';
+    focusButton.title = focused ? t('cameraViewAll') : t('cameraViewFocus');
+    focusButton.setAttribute('aria-label', focusButton.title);
+    focusButton.setAttribute('aria-pressed', String(focused));
+    focusButton.append(cameraMakeIconUse(focused ? 'i-camera-view' : 'i-expand'));
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'camera-tile-btn camera-tile-delete';
+    deleteButton.dataset.cameraAction = 'delete';
+    deleteButton.title = t('cameraViewDelete');
+    deleteButton.setAttribute('aria-label', t('cameraViewDelete'));
+    deleteButton.append(cameraMakeIconUse('i-trash'));
+    actions.append(focusButton, deleteButton);
+    head.append(title, actions);
+
+    const screen = document.createElement('div');
+    screen.className = `camera-feed-screen${item.aim ? ' is-adjustable' : ''}`;
+    screen.dataset.cameraId = record.id;
+    screen.style.setProperty('--cam-aspect', `${size.width} / ${size.height}`);
+    screen.style.setProperty('--cam-ratio', String(cameraAspect(item.optics)));
+    if (item.aim) screen.title = t('cameraAimHint');
+    const canvas = document.createElement('canvas');
+    canvas.className = 'camera-feed-canvas';
+    canvas.width = size.width;
+    canvas.height = size.height;
+    canvas.setAttribute('aria-label', `${channel} — ${cameraItemLabel(item)}`);
+    const osd = document.createElement('div');
+    osd.className = 'camera-feed-osd';
+    const osdTop = document.createElement('div');
+    osdTop.className = 'camera-osd-row';
+    const osdLeft = document.createElement('span');
+    osdLeft.className = 'camera-osd-spec';
+    const live = document.createElement('span');
+    live.className = 'camera-osd-live';
+    live.append(document.createElement('i'));
+    live.append(document.createTextNode('LIVE'));
+    osdLeft.append(live, document.createTextNode(`  ${channel}`));
+    const osdTime = document.createElement('span');
+    osdTime.className = 'camera-osd-time';
+    if (item.aim) {
+      const osdAim = document.createElement('span');
+      osdAim.className = 'camera-osd-aim';
+      osdAim.textContent = cameraAimReadout(record);
+      osdTop.append(osdLeft, osdAim, osdTime);
+    } else {
+      osdTop.append(osdLeft, osdTime);
+    }
+
+    const osdBottom = document.createElement('div');
+    osdBottom.className = 'camera-osd-row';
+    const focalSpec = item.optics
+      ? `${cameraFormatNumber(item.optics.focalMm)} mm · ${item.optics.resolution[0]}×${item.optics.resolution[1]}`
+      : item.productName;
+    const osdSpec = document.createElement('span');
+    osdSpec.className = 'camera-osd-spec';
+    osdSpec.textContent = focalSpec;
+    const osdProjection = document.createElement('span');
+    osdProjection.className = 'camera-osd-proj';
+    osdProjection.textContent = cameraProjectionLabel(item);
+    osdBottom.append(osdSpec, osdProjection);
+    osd.append(osdTop, osdBottom);
+    screen.append(canvas, osd);
+
+    const foot = document.createElement('footer');
+    foot.className = 'camera-tile-foot';
+    const product = document.createElement('span');
+    product.className = 'camera-tile-product';
+    product.textContent = item.productName;
+    product.title = item.productName;
+    if (item.aim) {
+      const aimControls = document.createElement('div');
+      aimControls.className = 'camera-tile-aim';
+      aimControls.append(
+        cameraMakeAimButton('aim-left', 'i-arrow-left', t('cameraAimLeft')),
+        cameraMakeAimButton('aim-up', 'i-arrow-up', t('cameraAimUp')),
+        cameraMakeAimButton('aim-down', 'i-arrow-down', t('cameraAimDown')),
+        cameraMakeAimButton('aim-right', 'i-arrow-right', t('cameraAimRight')),
+        cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset')),
+      );
+      foot.append(product, aimControls);
+    } else {
+      const meta = document.createElement('span');
+      meta.className = 'camera-tile-meta';
+      meta.textContent = `${t('cameraAimFixed')} · H ${cameraFormatNumber(item.optics.hfov)}° / V ${cameraFormatNumber(item.optics.vfov)}°`;
+      foot.append(product, meta);
+    }
+
+    tile.append(head, screen, foot);
+    dom.cameraFeeds.append(tile);
+  });
+
+  if (state.cameraViewOpen) {
+    updateCameraOsdClock(performance.now(), true);
+    renderAllCameraFeeds(true);
+  }
+}
+
+function setCameraViewFocus(id) {
+  const record = id ? cameraRecordById(id) : null;
+  const next = record?.kind === 'camera' ? record.id : null;
+  if (state.cameraViewFocusedId === next) return;
+  state.cameraViewFocusedId = next;
+  for (const tile of dom.cameraFeeds?.querySelectorAll('.camera-tile') || []) {
+    const focused = tile.dataset.cameraId === next;
+    tile.classList.toggle('is-focused', focused);
+    const button = tile.querySelector('[data-camera-action="focus"]');
+    if (button) {
+      button.title = focused ? t('cameraViewAll') : t('cameraViewFocus');
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', String(focused));
+      button.textContent = '';
+      button.append(cameraMakeIconUse(focused ? 'i-camera-view' : 'i-expand'));
+    }
+  }
+  dom.cameraFeeds?.classList.toggle('has-focus', Boolean(next));
+  if (state.cameraViewOpen) renderAllCameraFeeds(true);
+}
+
+function handleCameraFeedsClick(event) {
+  const tile = event.target.closest?.('.camera-tile');
+  if (!tile) return;
+  const id = tile.dataset.cameraId;
+  const actionButton = event.target.closest?.('[data-camera-action]');
+  const action = actionButton?.dataset.cameraAction;
+  if (action === 'focus') {
+    setCameraViewFocus(state.cameraViewFocusedId === id ? null : id);
+    return;
+  }
+  if (action === 'delete') {
+    deleteCameraObject(id);
+    return;
+  }
+  if (action && action.startsWith('aim-')) {
+    const record = cameraRecordById(id);
+    const item = record ? getCameraItem(record.itemId) : null;
+    if (!record || !item?.aim) return;
+    recordHistoryAction(
+      t('historyCameraAim'),
+      () => {
+        if (action === 'aim-reset') {
+          applyCameraAimLive(record, 0, 0);
+          return;
+        }
+        const step = cameraAimStep(item);
+        let yaw = record.aimYaw || 0;
+        let pitch = record.aimPitch || 0;
+        if (action === 'aim-left') yaw += step;
+        else if (action === 'aim-right') yaw -= step;
+        else if (action === 'aim-up') pitch -= step;
+        else if (action === 'aim-down') pitch += step;
+        applyCameraAimLive(record, yaw, pitch);
+      },
+      { force: true },
+    );
+    markCameraFeedDirty(id);
+    renderCameraFeed(record);
+  }
+}
+
+function setCameraViewOpen(open, options = {}) {
+  const next = Boolean(open);
+  if (next) {
+    cancelCameraPlacement();
+    if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+    if (state.walkMode) exitWalkMode();
+    if (state.rulerMode) exitRulerMode();
+    if (state.facadeMode) exitFacadeMode();
+    if (state.helpOpen) setHelpOpen(false);
+    setSettingsOpen(false);
+    setLangMenuOpen(false);
+    hideToast();
+    if (options && Object.prototype.hasOwnProperty.call(options, 'focusId')) {
+      const focusRecord = options.focusId ? cameraRecordById(options.focusId) : null;
+      state.cameraViewFocusedId = focusRecord?.kind === 'camera' ? focusRecord.id : null;
+    } else if (state.cameraViewFocusedId) {
+      const focusRecord = cameraRecordById(state.cameraViewFocusedId);
+      if (focusRecord?.kind !== 'camera') state.cameraViewFocusedId = null;
+    }
+    ensureCameraFeedResources();
+    cameraViewState.lastClockSecond = -1;
+    cameraViewState.aimDrag = null;
+    cameraViewState.renderedFeeds.clear();
+  } else {
+    state.cameraViewFocusedId = null;
+    cameraViewState.aimDrag = null;
+    cameraViewState.renderedFeeds.clear();
+  }
+  state.cameraViewOpen = next;
+  document.body.classList.toggle('camera-view-open', next);
+  dom.cameraViewOverlay?.setAttribute('aria-hidden', String(!next));
+  dom.btnCameraView?.setAttribute('aria-expanded', String(next));
+  dom.btnCameraView?.classList.toggle('active', next);
+  renderCameraViewUi();
+  if (next) {
+    requestAnimationFrame(() => dom.btnCameraViewClose?.focus());
+  }
+}
+
+// ---- 08-camera-coverage.js ----
+/* ---------- camera field-of-view / coverage preview (occlusion-aware) ---------- */
+
+const cameraCoverageGroup = new THREE.Group();
+cameraCoverageGroup.name = 'Camera coverage';
+cameraCoverageGroup.visible = false;
+scene.add(cameraCoverageGroup);
+
+const cameraCoverageOverlays = new Map();
+const cameraCoverageDirtyIds = new Set();
+const cameraCoverageRaycaster = new THREE.Raycaster();
+const cameraCoverageGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let cameraCoverageSignature = '';
+
+const cameraCoverageFillMaterial = new THREE.MeshBasicMaterial({
+  color: 0xd7ff63,
+  transparent: true,
+  opacity: 0.045,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+});
+const cameraCoverageSideMaterial = new THREE.MeshBasicMaterial({
+  color: 0xd7ff63,
+  transparent: true,
+  opacity: 0.02,
+  side: THREE.DoubleSide,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+});
+const cameraCoverageLineMaterial = new THREE.LineBasicMaterial({
+  color: 0xd7ff63,
+  transparent: true,
+  opacity: 0.72,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+});
+
+function cameraCoverageRadius() {
+  const base = state.hasModel ? Math.max(Number(state.radius) || 1, 1) : 6;
+  return THREE.MathUtils.clamp(base * 1.8, 10, 160);
+}
+
+function cameraCoverageLocalRay(optics, nx, ny) {
+  const ray = projectCameraRay(optics, nx, ny);
+  if (!ray) return new THREE.Vector3(0, 0, 1);
+  return new THREE.Vector3(ray.x, ray.y, ray.z);
+}
+
+function cameraCoverageObstacleMeshes(record) {
+  const meshes = new Set(cameraCollectSurfaceMeshes());
+  for (const other of state.cameras) {
+    if (!other?.group || other.id === record.id) continue;
+    other.group.traverseVisible((child) => {
+      if (child.isMesh && !child.userData.cameraPickProxy) meshes.add(child);
+    });
+  }
+  return Array.from(meshes);
+}
+
+function cameraCoverageCastDistance(originWorld, worldDir, targets, radius) {
+  let best = radius;
+  cameraCoverageRaycaster.set(originWorld, worldDir);
+  cameraCoverageRaycaster.near = 0.015;
+  cameraCoverageRaycaster.far = radius;
+  const hits = cameraCoverageRaycaster.intersectObjects(targets, false);
+  if (hits.length) {
+    const distance = hits[0].distance - 0.006;
+    if (distance > 0.015 && distance < best) best = distance;
+  }
+  const groundY = state.hasModel ? state.groundY : 0;
+  if (worldDir.y < -1e-6) {
+    const distance = (groundY - originWorld.y) / worldDir.y;
+    if (distance > 0.015 && distance < best) best = Math.max(0.015, distance - 0.006);
+  }
+  return best;
+}
+
+function cameraCoverageCreateCaster(record, radius) {
+  record.group.updateMatrixWorld(true);
+  record.lensNode.updateWorldMatrix(true, false);
+  const origin = record.lensNode.getWorldPosition(new THREE.Vector3());
+  const quaternion = record.lensNode.getWorldQuaternion(new THREE.Quaternion());
+  const targets = cameraCoverageObstacleMeshes(record);
+  return {
+    origin,
+    quaternion,
+    castLocal(localDir) {
+      const worldDir = localDir.clone().applyQuaternion(quaternion).normalize();
+      return cameraCoverageCastDistance(origin, worldDir, targets, radius);
+    },
+  };
+}
+
+function cameraCoverageAngularGeometry(optics, radius, caster) {
+  const cylindrical = optics.projection === 'cylindrical';
+  const nxSegments = cylindrical ? 24 : 20;
+  const nySegments = 12;
+  const gridColumns = cylindrical ? [4, 8, 12, 16, 20] : [5, 10, 15];
+  const gridRows = [3, 6, 9];
+  const points = [];
+  const fillPositions = [];
+
+  for (let j = 0; j <= nySegments; j += 1) {
+    const ny = (j / nySegments) * 2 - 1;
+    for (let i = 0; i <= nxSegments; i += 1) {
+      const nx = (i / nxSegments) * 2 - 1;
+      const dir = cameraCoverageLocalRay(optics, nx, ny);
+      const distance = caster.castLocal(dir);
+      points.push(dir.multiplyScalar(distance));
+    }
+  }
+  const at = (i, j) => points[j * (nxSegments + 1) + i];
+  for (let j = 0; j < nySegments; j += 1) {
+    for (let i = 0; i < nxSegments; i += 1) {
+      const a = at(i, j);
+      const b = at(i + 1, j);
+      const c = at(i, j + 1);
+      const d = at(i + 1, j + 1);
+      fillPositions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      fillPositions.push(b.x, b.y, b.z, d.x, d.y, d.z, c.x, c.y, c.z);
+    }
+  }
+
+  const linePositions = [];
+  const pushSegment = (a, b) => {
+    linePositions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  };
+  const boundary = [];
+  for (let i = 0; i <= nxSegments; i += 1) boundary.push(at(i, 0));
+  for (let j = 1; j <= nySegments; j += 1) boundary.push(at(nxSegments, j));
+  for (let i = nxSegments - 1; i >= 0; i -= 1) boundary.push(at(i, nySegments));
+  for (let j = nySegments - 1; j >= 0; j -= 1) boundary.push(at(0, j));
+  for (let i = 0; i < boundary.length; i += 1) {
+    pushSegment(boundary[i], boundary[(i + 1) % boundary.length]);
+  }
+
+  for (const column of gridColumns) {
+    for (let j = 0; j < nySegments; j += 1) {
+      pushSegment(at(column, j), at(column, j + 1));
+    }
+  }
+  for (const row of gridRows) {
+    for (let i = 0; i < nxSegments; i += 1) {
+      pushSegment(at(i, row), at(i + 1, row));
+    }
+  }
+
+  // Rays start at the lens origin and stop at the first collision (or at the
+  // configured coverage radius when nothing blocks them).
+  const origin = new THREE.Vector3(0, 0, 0);
+  pushSegment(origin, at(nxSegments >> 1, nySegments >> 1));
+  for (const [i, j] of [[0, 0], [nxSegments, 0], [nxSegments, nySegments], [0, nySegments]]) {
+    pushSegment(origin, at(i, j));
+  }
+  if (cylindrical) {
+    for (const i of [0, ...gridColumns, nxSegments]) {
+      pushSegment(origin, at(i, nySegments >> 1));
+    }
+  }
+
+  const sidePositions = [];
+  const sideBoundary = boundary.slice(0, boundary.length - 1);
+  for (let i = 0; i < sideBoundary.length; i += 1) {
+    const a = sideBoundary[i];
+    const b = sideBoundary[(i + 1) % sideBoundary.length];
+    sidePositions.push(origin.x, origin.y, origin.z, a.x, a.y, a.z, b.x, b.y, b.z);
+  }
+
+  return { fillPositions, sidePositions, linePositions };
+}
+
+function cameraCoverageHemisphereGeometry(radius, caster) {
+  const thetaSegments = 8;
+  const phiSegments = 32;
+  const halfPi = Math.PI * 0.5;
+  const points = [];
+  const fillPositions = [];
+  const poleDir = new THREE.Vector3(0, 0, 1);
+  const poleDistance = caster.castLocal(poleDir);
+  const polePoint = poleDir.clone().multiplyScalar(poleDistance);
+
+  for (let t = 0; t <= thetaSegments; t += 1) {
+    const theta = (t / thetaSegments) * halfPi;
+    const sinTheta = Math.sin(theta);
+    const cosTheta = Math.cos(theta);
+    for (let p = 0; p <= phiSegments; p += 1) {
+      if (t === 0) {
+        points.push(polePoint.clone());
+        continue;
+      }
+      const phi = (p / phiSegments) * Math.PI * 2;
+      const dir = new THREE.Vector3(
+        Math.sin(phi) * sinTheta,
+        Math.cos(phi) * sinTheta,
+        cosTheta,
+      );
+      const distance = caster.castLocal(dir);
+      points.push(dir.multiplyScalar(distance));
+    }
+  }
+  const at = (t, p) => points[t * (phiSegments + 1) + p];
+  for (let t = 0; t < thetaSegments; t += 1) {
+    for (let p = 0; p < phiSegments; p += 1) {
+      const a = at(t, p);
+      const b = at(t + 1, p);
+      const c = at(t, p + 1);
+      const d = at(t + 1, p + 1);
+      fillPositions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      fillPositions.push(b.x, b.y, b.z, d.x, d.y, d.z, c.x, c.y, c.z);
+    }
+  }
+
+  const linePositions = [];
+  const pushSegment = (a, b) => {
+    linePositions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  };
+
+  // Rim circle and an inner range ring, both clipped by collisions.
+  const rim = [];
+  for (let p = 0; p < phiSegments; p += 1) rim.push(at(thetaSegments, p));
+  for (let p = 0; p < rim.length; p += 1) {
+    pushSegment(rim[p], rim[(p + 1) % rim.length]);
+  }
+  const innerRing = [];
+  const innerTheta = 5;
+  for (let p = 0; p < phiSegments; p += 1) innerRing.push(at(innerTheta, p));
+  for (let p = 0; p < innerRing.length; p += 1) {
+    pushSegment(innerRing[p], innerRing[(p + 1) % innerRing.length]);
+  }
+
+  // Meridian lines across the hemisphere.
+  for (let m = 0; m < 12; m += 1) {
+    const p = Math.round((m / 12) * phiSegments);
+    for (let t = 0; t < thetaSegments; t += 1) {
+      pushSegment(at(t, p), at(t + 1, p));
+    }
+  }
+
+  // Rays from the lens origin to the axis and rim collision points.
+  const origin = new THREE.Vector3(0, 0, 0);
+  pushSegment(origin, at(0, 0));
+  for (let m = 0; m < 8; m += 1) {
+    const p = Math.round((m / 8) * phiSegments) % phiSegments;
+    pushSegment(origin, at(thetaSegments, p));
+  }
+
+  return { fillPositions, sidePositions: [], linePositions };
+}
+
+function cameraCoverageGeometryBuffer(positions) {
+  if (!positions.length) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function disposeCameraCoverageOverlay(overlay) {
+  overlay.traverse((child) => {
+    if (child.isMesh || child.isLineSegments) child.geometry?.dispose?.();
+  });
+  overlay.removeFromParent();
+}
+
+function clearCameraCoverageOverlays() {
+  for (const overlay of cameraCoverageOverlays.values()) disposeCameraCoverageOverlay(overlay);
+  cameraCoverageOverlays.clear();
+  cameraCoverageDirtyIds.clear();
+  cameraCoverageSignature = '';
+  cameraCoverageGroup.visible = false;
+}
+
+function buildCameraCoverageOverlay(record, radius) {
+  const item = getCameraItem(record.itemId);
+  if (!item?.optics || !record.lensNode) return null;
+  const caster = cameraCoverageCreateCaster(record, radius);
+  const data = item.optics.projection === 'fisheye'
+    ? cameraCoverageHemisphereGeometry(radius, caster)
+    : cameraCoverageAngularGeometry(item.optics, radius, caster);
+
+  const overlay = new THREE.Group();
+  overlay.name = `Coverage ${record.id}`;
+  overlay.userData.cameraId = record.id;
+  overlay.userData.radius = radius;
+  overlay.position.copy(caster.origin);
+  overlay.quaternion.copy(caster.quaternion);
+
+  const fillGeometry = cameraCoverageGeometryBuffer(data.fillPositions);
+  if (fillGeometry) {
+    const fill = new THREE.Mesh(fillGeometry, cameraCoverageFillMaterial);
+    fill.renderOrder = 1008;
+    fill.frustumCulled = false;
+    overlay.add(fill);
+  }
+  const sideGeometry = cameraCoverageGeometryBuffer(data.sidePositions);
+  if (sideGeometry) {
+    const side = new THREE.Mesh(sideGeometry, cameraCoverageSideMaterial);
+    side.renderOrder = 1007;
+    side.frustumCulled = false;
+    overlay.add(side);
+  }
+  const lineGeometry = cameraCoverageGeometryBuffer(data.linePositions);
+  if (lineGeometry) {
+    const lines = new THREE.LineSegments(lineGeometry, cameraCoverageLineMaterial);
+    lines.renderOrder = 1009;
+    lines.frustumCulled = false;
+    overlay.add(lines);
+  }
+  cameraCoverageGroup.add(overlay);
+  return overlay;
+}
+
+function markCameraCoverageDirty(id) {
+  if (!state.cameraCoverage) return;
+  if (id) cameraCoverageDirtyIds.add(id);
+  else cameraCoverageDirtyIds.clear();
+}
+
+function cameraCoverageLensPose(record) {
+  record.group.updateMatrixWorld(true);
+  record.lensNode.updateWorldMatrix(true, false);
+  return {
+    position: record.lensNode.getWorldPosition(new THREE.Vector3()),
+    quaternion: record.lensNode.getWorldQuaternion(new THREE.Quaternion()),
+  };
+}
+
+function cameraCoverageUpdateDirtyOverlays() {
+  if (!state.cameraCoverage || !cameraCoverageDirtyIds.size) return;
+  const radius = cameraCoverageRadius();
+  for (const id of Array.from(cameraCoverageDirtyIds)) {
+    cameraCoverageDirtyIds.delete(id);
+    const index = state.cameras.findIndex((record) => record.id === id);
+    const record = index >= 0 ? state.cameras[index] : null;
+    const previous = cameraCoverageOverlays.get(id);
+    if (!record || record.kind !== 'camera' || !record.lensNode || !getCameraItem(record.itemId)?.optics) {
+      if (previous) {
+        disposeCameraCoverageOverlay(previous);
+        cameraCoverageOverlays.delete(id);
+      }
+      continue;
+    }
+    if (previous) disposeCameraCoverageOverlay(previous);
+    const next = buildCameraCoverageOverlay(record, radius);
+    if (next) cameraCoverageOverlays.set(id, next);
+    else cameraCoverageOverlays.delete(id);
+  }
+}
+
+function syncCameraCoverageTransforms() {
+  for (const [id, overlay] of cameraCoverageOverlays) {
+    const record = cameraRecordById(id);
+    if (!record?.lensNode) continue;
+    const pose = cameraCoverageLensPose(record);
+    if (overlay.position.distanceToSquared(pose.position) > 1e-10
+      || 1 - Math.abs(overlay.quaternion.dot(pose.quaternion)) > 1e-10) {
+      cameraCoverageDirtyIds.add(id);
+    }
+  }
+}
+
+function updateCameraCoverageUi() {
+  const cameraCount = state.cameras.filter((record) => record.kind === 'camera').length;
+  const active = Boolean(state.cameraCoverage && cameraCount > 0);
+  if (dom.cameraCoverageHud) {
+    dom.cameraCoverageHud.hidden = !active;
+    if (active) {
+      const radius = `${Math.round(cameraCoverageRadius())} ${t('cameraCoverageUnit')}`;
+      dom.cameraCoverageText.textContent = t('cameraCoverageLegend', { radius, n: cameraCount });
+      dom.cameraCoverageClose?.setAttribute('aria-label', t('cameraCoverageClose'));
+    }
+  }
+  if (dom.btnCameraCoverage) {
+    const on = Boolean(state.cameraCoverage);
+    dom.btnCameraCoverage.classList.toggle('active', on);
+    dom.btnCameraCoverage.setAttribute('aria-pressed', String(on));
+    dom.btnCameraCoverage.title = t('cameraCoverageTitle');
+    dom.btnCameraCoverage.setAttribute('aria-label', t('cameraCoverageTitle'));
+  }
+}
+
+function updateCameraCoverageOverlays() {
+  const cameras = state.cameras.filter((record) => (
+    record.kind === 'camera' && record.lensNode && getCameraItem(record.itemId)?.optics
+  ));
+  if (state.cameraCoverage && !cameras.length) {
+    state.cameraCoverage = false;
+    document.body.classList.remove('camera-coverage-on');
+  }
+  if (!state.cameraCoverage) {
+    clearCameraCoverageOverlays();
+    updateCameraCoverageUi();
+    return;
+  }
+
+  const radius = cameraCoverageRadius();
+  const signature = `${radius}|${cameras.map((record) => `${record.id}:${record.itemId}`).join('|')}`;
+  if (signature !== cameraCoverageSignature) {
+    clearCameraCoverageOverlays();
+    cameraCoverageSignature = signature;
+    for (const record of cameras) {
+      const overlay = buildCameraCoverageOverlay(record, radius);
+      if (overlay) cameraCoverageOverlays.set(record.id, overlay);
+    }
+    cameraCoverageGroup.visible = cameraCoverageOverlays.size > 0;
+  } else {
+    cameraCoverageDirtyIds.clear();
+    for (const record of cameras) cameraCoverageDirtyIds.add(record.id);
+    cameraCoverageUpdateDirtyOverlays();
+    cameraCoverageGroup.visible = cameraCoverageOverlays.size > 0;
+  }
+  updateCameraCoverageUi();
+}
+
+function updateCameraCoverageTransforms() {
+  if (!state.cameraCoverage || !cameraCoverageOverlays.size) return;
+  if (state.cameraViewOpen) return;
+  syncCameraCoverageTransforms();
+  cameraCoverageUpdateDirtyOverlays();
+}
+
+function setCameraCoverage(enabled) {
+  const next = Boolean(enabled);
+  if (next && !state.cameras.some((record) => record.kind === 'camera' && record.lensNode)) {
+    toast(t('cameraCoverageEmpty'), 'info', 2600);
+    state.cameraCoverage = false;
+    document.body.classList.remove('camera-coverage-on');
+    clearCameraCoverageOverlays();
+    updateCameraCoverageUi();
+    return false;
+  }
+  state.cameraCoverage = next;
+  document.body.classList.toggle('camera-coverage-on', next);
+  updateCameraCoverageOverlays();
+  return true;
+}
+
+function toggleCameraCoverage() {
+  return setCameraCoverage(!state.cameraCoverage);
+}
+
 // ---- 10-ruler.js ----
 
 function makeRulerSurfaceCursorTexture() {
@@ -4583,6 +7622,7 @@ function applyLanguage() {
   else updatePanelMeta();
   updateSelectionBar();
   rebuildBeamBadges();
+  syncCameraLanguage();
 }
 
 // ---- 21-panel-resize.js ----
@@ -6056,6 +9096,8 @@ function captureHistoryState() {
     grid: state.grid,
     autoRotate: state.autoRotate,
     facade: state.facadeRows.map((row) => row.params),
+    cameras: typeof cameraCaptureHistoryState === 'function' ? cameraCaptureHistoryState() : [],
+    cameraSelected: state.cameraSelected || null,
   };
 }
 
@@ -6063,6 +9105,8 @@ function historyStatesEqual(a, b) {
   if (!a || !b) return false;
   if (a.wireframe !== b.wireframe || a.grid !== b.grid || a.autoRotate !== b.autoRotate) return false;
   if (JSON.stringify(a.facade) !== JSON.stringify(b.facade)) return false;
+  if (JSON.stringify(a.cameras || []) !== JSON.stringify(b.cameras || [])) return false;
+  if ((a.cameraSelected || null) !== (b.cameraSelected || null)) return false;
   if (a.selected.length !== b.selected.length) return false;
   for (let i = 0; i < a.selected.length; i++) {
     if (a.selected[i] !== b.selected[i]) return false;
@@ -6111,6 +9155,9 @@ function applyHistoryState(snapshot) {
     .filter(Boolean);
 
   rebuildFacadeRows(snapshot.facade || []);
+  if (typeof cameraApplyHistoryState === 'function') {
+    cameraApplyHistoryState(snapshot.cameras || [], snapshot.cameraSelected || null);
+  }
   syncToolbar();
   refreshSelectionUI();
 }
@@ -6120,8 +9167,8 @@ function resetHistory() {
   state.historyRedo = [];
 }
 
-function recordHistoryAction(label, mutate) {
-  if (!state.hasModel) {
+function recordHistoryAction(label, mutate, options = {}) {
+  if (!state.hasModel && options?.force !== true) {
     mutate();
     return;
   }
@@ -6137,8 +9184,17 @@ function recordHistoryAction(label, mutate) {
   state.historyRedo = [];
 }
 
+function recordHistoryStateChange(label, beforeState) {
+  if (!beforeState) return false;
+  const after = captureHistoryState();
+  if (historyStatesEqual(beforeState, after)) return false;
+  state.historyUndo.push({ label, before: beforeState });
+  if (state.historyUndo.length > state.historyLimit) state.historyUndo.shift();
+  state.historyRedo = [];
+  return true;
+}
+
 function undoHistory() {
-  if (!state.hasModel) return;
   if (state.facadeChangeAdjust) {
     cancelFacadeChangeAdjust();
     return;
@@ -6156,7 +9212,6 @@ function undoHistory() {
 }
 
 function redoHistory() {
-  if (!state.hasModel) return;
   if (state.facadeChangeAdjust) return;
 
   if (!state.historyRedo.length) {
@@ -8616,6 +11671,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   const previousUrls = state.objectUrls;
 
   clearModel();
+  resetCameraRigForNewModel();
   modelHolder.add(object);
   state.materials = materials;
   state.modelType = panelMode;
@@ -9062,6 +12118,9 @@ async function handleFiles(rawFiles, context = {}) {
 
   if (state.walkMode) exitWalkMode();
   if (state.rulerMode) exitRulerMode();
+  if (state.cameraPlacement) cancelCameraPlacement();
+  if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
+  if (state.cameraViewOpen) setCameraViewOpen(false);
 
   const files = Array.from(rawFiles || []).filter(isSupportedFile);
   if (!files.length) {
@@ -9474,6 +12533,7 @@ document.addEventListener('click', (event) => {
 
 
 registerFacadeEvents();
+registerCameraEvents();
 
 dom.btnElements.addEventListener('click', toggleElementsPanel);
 dom.btnCloseElements.addEventListener('click', () => setPanelOpen(false, true));
@@ -9654,6 +12714,10 @@ window.addEventListener('pointerup', (event) => {
 
   if (press.moved || performance.now() - press.time > 900) return;
 
+  if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
+    if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
+  }
+
   if (state.facadeMode) {
     handleFacadeClick(event.clientX, event.clientY, { altKey: event.altKey });
     return;
@@ -9789,6 +12853,64 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (state.cameraViewOpen) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !shortcutIsEditable) {
+      if (event.code === 'KeyZ') {
+        event.preventDefault();
+        if (event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
+      if (event.code === 'KeyY') {
+        event.preventDefault();
+        redoHistory();
+        return;
+      }
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setCameraViewOpen(false);
+    }
+    return;
+  }
+
+  if (state.cameraLibraryOpen) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setCameraLibraryOpen(false);
+    }
+    return;
+  }
+
+  if (state.cameraPlacement) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelCameraPlacement();
+      return;
+    }
+    if (event.code === 'KeyQ' || event.code === 'BracketLeft' || event.code === 'ArrowLeft') {
+      event.preventDefault();
+      rotateCameraPlacement(1, 'yaw');
+      return;
+    }
+    if (event.code === 'KeyE' || event.code === 'BracketRight' || event.code === 'ArrowRight') {
+      event.preventDefault();
+      rotateCameraPlacement(-1, 'yaw');
+      return;
+    }
+    if (event.code === 'ArrowUp') {
+      event.preventDefault();
+      rotateCameraPlacement(-1, 'pitch');
+      return;
+    }
+    if (event.code === 'ArrowDown') {
+      event.preventDefault();
+      rotateCameraPlacement(1, 'pitch');
+      return;
+    }
+    return;
+  }
+
   if (state.facadeColorOpen) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -9845,9 +12967,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (state.hasModel
+  if ((state.hasModel || state.cameras.length || state.historyUndo.length)
     && !state.libraryOpen
     && !state.facadeOpen
+    && !state.cameraLibraryOpen
+    && !state.cameraViewOpen
+    && !state.cameraPlacement
     && dom.facadeOffsetOverlay.hidden
     && !shortcutIsEditable
     && (event.ctrlKey || event.metaKey)
@@ -9956,6 +13081,18 @@ window.addEventListener('keydown', (event) => {
       setHideMode(false, true);
       return;
     }
+  }
+
+  if (event.key === 'Escape' && state.cameraSelected) {
+    event.preventDefault();
+    clearCameraSelection();
+    return;
+  }
+
+  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable) {
+    event.preventDefault();
+    deleteSelectedCameraObject();
+    return;
   }
 
   if (!state.hasModel) return;
@@ -25732,7 +28869,7 @@ decoGroup.visible = window.innerWidth > 1180;
 syncToolbar();
 applyLanguage();
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius };
 }
 
 let lastViewKey = '';
@@ -25830,6 +28967,8 @@ function animate(now) {
     updateBeamBadges();
   }
 
+  updateCameraCoverageTransforms();
+  updateCameraFeeds(currentTime);
   renderFrame();
 }
 

@@ -31,11 +31,19 @@ import {
   groupColor,
 } from './core/utils.js';
 
-import { toast } from './ui/toast.js';
+import { toast, hideToast } from './ui/toast.js';
 import { showLoader, hideLoader, setLoaderStatus, setRing, nextPaint } from './ui/loader.js';
 import { language, setLanguage, t, countWord } from './ui/i18n.js';
 import { initLibrary } from './library/library-ui.js';
 import { idbGet, idbPut, KEYS } from './security/idb.js';
+import {
+  CAMERA_ITEMS,
+  getCameraItem,
+  cameraAspect,
+  cameraFeedSize,
+  cameraProjectionBounds,
+  projectCameraRay,
+} from './core/camera-optics.js';
 
 const FACADE_METAL_METALNESS = 0.65;
 const FACADE_METAL_ROUGHNESS = 0.12;
