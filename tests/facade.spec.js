@@ -2727,6 +2727,186 @@ test('Obere Metallkappe follows a timber rotated in plan instead of world axes',
   expect(handedness).toBeCloseTo(1, 6);
 });
 
+test('Obere Metallkappe row resizes by handles and by length/width fields', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await page.locator('.facade-card').filter({ hasText: 'Obere Metallkappe' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  const place = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    const board = d.state.facadeBlendeTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    d.camera.position.set(center.x + 2, bounds.max.y + 5, center.z + 12);
+    d.controls.target.set(center.x, center.y, center.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(center.x, bounds.max.y, center.z).project(d.camera);
+    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    d.handleFacadeClick(x, y);
+    return { rows: d.state.facadeRows.length };
+  });
+  expect(place.rows).toBe(1);
+
+  const selection = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.selectFacadeSheet(d.state.facadeSheets[0]);
+    const row = d.state.facadeRows[0];
+    const sideHandle = (side) => {
+      const handle = d.facadeBlendeHandleGroup.children
+        .find((child) => child.userData.facadeBlendeHandle?.side === side);
+      if (!handle) return null;
+      const rect = d.renderer.domElement.getBoundingClientRect();
+      const point = handle.position.clone().project(d.camera);
+      return {
+        x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    return {
+      handleRow: d.state.facadeBlendeHandleRow,
+      groupVisible: d.facadeBlendeHandleGroup.visible,
+      editMode: d.state.facadeEditMode,
+      length: row.params.length,
+      width: row.params.width,
+      rowHeight: row.params.rowHeight,
+      originY: row.params.origin[1],
+      bottomY: row.params.bottomY,
+      start: sideHandle('start'),
+      end: sideHandle('end'),
+      bottom: sideHandle('bottom'),
+    };
+  });
+  expect(selection.handleRow).toBe(0);
+  expect(selection.groupVisible).toBe(true);
+  expect(selection.editMode).toBe('resize');
+  expect(selection.originY).toBeCloseTo(selection.bottomY + selection.rowHeight, 6);
+  expect(selection.end).not.toBeNull();
+  expect(selection.bottom).not.toBeNull();
+
+  // Length: drag the end handle towards the board end.
+  await page.mouse.move(selection.end.x, selection.end.y);
+  await page.mouse.down();
+  await page.mouse.move(selection.end.x - 200, selection.end.y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const afterLength = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      length: row.params.length,
+      count: row.params.count,
+      panelOpen: !globalThis.document.querySelector('#facadeBaseAdjust')?.hidden,
+      panelLabel: globalThis.document.querySelector('#facadeBaseAdjustDeltaLabel')?.textContent,
+      panelValue: globalThis.document.querySelector('#facadeBaseAdjustDelta')?.value,
+      history: d.state.historyUndo.length,
+    };
+  });
+  expect(afterLength.length).toBeLessThan(selection.length - 0.2);
+  expect(afterLength.count).toBeLessThan(3);
+  expect(afterLength.panelOpen).toBe(true);
+  expect(afterLength.history).toBeGreaterThanOrEqual(1);
+  await page.locator('#btnFacadeBaseAdjustClose').click();
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+
+  // Height: drag the bottom handle down; the top stays on the timber.
+  const bottom = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const handle = d.facadeBlendeHandleGroup.children
+      .find((child) => child.userData.facadeBlendeHandle?.side === 'bottom');
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = handle.position.clone().project(d.camera);
+    return {
+      x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+      originY: d.state.facadeRows[0].params.origin[1],
+      rowHeight: d.state.facadeRows[0].params.rowHeight,
+    };
+  });
+  await page.mouse.move(bottom.x, bottom.y);
+  await page.mouse.down();
+  await page.mouse.move(bottom.x, bottom.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const afterHeight = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    return {
+      rowHeight: row.params.rowHeight,
+      originY: row.params.origin[1],
+      bottomY: row.params.bottomY,
+      panelOpen: !globalThis.document.querySelector('#facadeBaseAdjust')?.hidden,
+      panelLabel: globalThis.document.querySelector('#facadeBaseAdjustDeltaLabel')?.textContent,
+    };
+  });
+  expect(afterHeight.rowHeight).toBeGreaterThan(bottom.rowHeight + 0.05);
+  expect(afterHeight.originY).toBeCloseTo(bottom.originY, 4);
+  expect(afterHeight.bottomY).toBeCloseTo(afterHeight.originY - afterHeight.rowHeight, 6);
+  expect(afterHeight.panelOpen).toBe(true);
+  await page.locator('#btnFacadeBaseAdjustClose').click();
+  await expect(page.locator('#facadeBaseAdjust')).toBeHidden();
+
+  // Numeric length/width fields update the pitch, count and physical width.
+  const fields = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.setFacadeRowSize(0, { length: 5, width: 2 });
+    const row = d.state.facadeRows[0];
+    const firstSheet = row.group.children
+      .find((child) => child.userData.facadeSheet && !child.userData.facadeProxy);
+    firstSheet.geometry.computeBoundingBox();
+    return {
+      length: row.params.length,
+      width: row.params.width,
+      effectiveWidth: row.params.effectiveWidth,
+      count: row.params.count,
+      geometryWidth: firstSheet.geometry.boundingBox.max.x - firstSheet.geometry.boundingBox.min.x,
+    };
+  });
+  expect(fields.length).toBe(5);
+  expect(fields.width).toBe(2);
+  expect(fields.effectiveWidth).toBeCloseTo(1.9, 6);
+  expect(fields.count).toBe(3);
+  // The sheet mesh itself shrinks with the width field (2 / 3.7 of the base).
+  expect(fields.geometryWidth).toBeCloseTo(2, 2);
+
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const undone = await page.evaluate(() => {
+    const row = globalThis.__holzDebug.state.facadeRows[0];
+    return { width: row.params.width, effectiveWidth: row.params.effectiveWidth };
+  });
+  expect(undone.width).toBeCloseTo(3.7, 3);
+  expect(undone.effectiveWidth).toBeCloseTo(3.6, 3);
+});
+
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');

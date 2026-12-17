@@ -183,7 +183,8 @@ function selectFacadeSheet(sheet) {
   } else {
     state.facadeBaseHandleRow = null;
   }
-  state.facadeBlendeHandleRow = sheet.row?.params?.kind === 'blende' && !sheet.row?.params?.strip
+  state.facadeBlendeHandleRow = sheet.row?.params?.kind === 'blende'
+    && (!sheet.row?.params?.strip || sheet.row?.params?.centeredTopCap === true)
     ? sheet.rowIndex
     : null;
   state.facadeWallHandleRow = sheet.row?.params?.manualWall === true
@@ -1782,7 +1783,10 @@ function buildFacadeCap(params) {
       ? params.count
       : Math.ceil((rowLength - panelWidth) / Math.max(effectiveWidth, 1e-6)) + 1));
   const yScale = rowHeight / Math.max(panelHeight, 1e-6);
-  const xScale = stretched ? rowLength / Math.max(panelWidth, 1e-6) : 1;
+  const basePanelWidth = Number(info?.base?.width) || panelWidth;
+  const xScale = stretched
+    ? rowLength / Math.max(panelWidth, 1e-6)
+    : panelWidth / Math.max(basePanelWidth, 1e-6);
 
   const material = info?.material
     ? info.material.clone()
@@ -3324,7 +3328,8 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
   }
   const index = Number.isInteger(rowIndex) ? rowIndex : -1;
   const row = state.facadeRows[index];
-  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'blende' || row.params?.strip) {
+  if (!row || !facadeRowHasVisibleSheet(row) || row.params?.kind !== 'blende'
+    || (row.params?.strip && row.params?.centeredTopCap !== true)) {
     facadeBlendeHandleGroup.visible = false;
     state.facadeBlendeHandleRow = null;
     state.facadeBlendeHoverSide = null;
@@ -3436,7 +3441,13 @@ function setFacadeBlendeHeight(rowIndex, bottomY, rowHeight) {
   const params = cloneFacadeParams(row.params);
   params.bottomY = nextBottom;
   params.rowHeight = nextHeight;
-  if (Array.isArray(params.origin)) params.origin[1] = nextBottom;
+  if (Array.isArray(params.origin)) {
+    // A centered top cap is anchored at its top edge, so the origin stays on
+    // the timber top while the profile height changes.
+    params.origin[1] = params.centeredTopCap === true
+      ? nextBottom + nextHeight
+      : nextBottom;
+  }
   return replaceFacadeBlendeRow(rowIndex, params);
 }
 
@@ -4128,7 +4139,11 @@ function facadeBlendeAdjustedParams(beforeParams, side, deltaMeters) {
   next.rowHeight = height;
   next.bottomY = nextBottom;
   if (!Array.isArray(next.origin)) next.origin = [0, 0, 0];
-  next.origin[1] = nextBottom;
+  // A centered top cap is anchored at its top edge: the top stays on the
+  // timber and only the hanging profile height follows the drag.
+  next.origin[1] = next.centeredTopCap === true
+    ? nextBottom + height
+    : nextBottom;
   facadeTranslateAdjustedCuts(
     next,
     before,
@@ -4395,6 +4410,16 @@ function facadeRowResizedParams(params, { length = null, width = null } = {}) {
   }
   if (nextParams.kind !== 'roof' && nextParams.kind !== 'base'
     && Number.isFinite(Number(nextParams.length)) && Number.isFinite(Number(nextParams.width))) {
+    if (nextParams.centeredTopCap === true) {
+      // The cap pitch is the sheet width minus its overlap; editing the
+      // width in the panel must move the sheets with it.
+      const element = (state.facadeElements || []).find((item) => item.id === nextParams.elementId);
+      const overlap = Number(element?.overlap);
+      nextParams.effectiveWidth = Math.max(
+        0.05,
+        nextParams.width - (Number.isFinite(overlap) ? overlap : 0.1),
+      );
+    }
     const effectiveWidth = Number(nextParams.effectiveWidth) || Number(nextParams.width);
     if (nextParams.stretch === true) {
       nextParams.count = 1;
