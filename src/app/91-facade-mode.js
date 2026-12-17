@@ -5743,36 +5743,157 @@ function facadeTopCapAxisZ(axisX, referencePoint, referenceBox = null) {
   return perpendicular.normalize();
 }
 
+// Measures the picked timber itself instead of its world-aligned bounding box:
+// the principal horizontal axis is the board direction, so caps follow boards
+// rotated at any angle, and the extents along it are the exact board length.
+function facadeTopCapBoardFrame(object) {
+  if (!object) return null;
+  object.updateWorldMatrix(true, true);
+  const planar = [];
+  let topY = -Infinity;
+  const vertex = new THREE.Vector3();
+  object.traverse((child) => {
+    if (!child.isMesh || !child.geometry?.attributes?.position) return;
+    const position = child.geometry.attributes.position;
+    for (let index = 0; index < position.count; index += 1) {
+      vertex.fromBufferAttribute(position, index).applyMatrix4(child.matrixWorld);
+      planar.push({ x: vertex.x, y: vertex.z });
+      topY = Math.max(topY, vertex.y);
+    }
+  });
+  if (planar.length < 3) return null;
+
+  // Convex hull (monotone chain).
+  const sorted = planar.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 1e-12) lower.pop();
+    lower.push(point);
+  }
+  const upper = [];
+  for (let index = sorted.length - 1; index >= 0; index -= 1) {
+    const point = sorted[index];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 1e-12) upper.pop();
+    upper.push(point);
+  }
+  lower.pop();
+  upper.pop();
+  const hull = lower.concat(upper);
+  if (hull.length < 3) return null;
+
+  // Minimum-area enclosing rectangle over the hull edges (rotating calipers).
+  let best = null;
+  for (let index = 0; index < hull.length; index += 1) {
+    const a = hull[index];
+    const b = hull[(index + 1) % hull.length];
+    const edgeX = b.x - a.x;
+    const edgeY = b.y - a.y;
+    const edgeLength = Math.hypot(edgeX, edgeY);
+    if (edgeLength < 1e-9) continue;
+    const ux = edgeX / edgeLength;
+    const uy = edgeY / edgeLength;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const point of hull) {
+      const u = point.x * ux + point.y * uy;
+      const v = -point.x * uy + point.y * ux;
+      minU = Math.min(minU, u);
+      maxU = Math.max(maxU, u);
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+    }
+    const area = (maxU - minU) * (maxV - minV);
+    if (!best || area < best.area) {
+      best = { area, ux, uy, minU, maxU, minV, maxV };
+    }
+  }
+  if (!best) return null;
+
+  const alongU = best.maxU - best.minU;
+  const alongV = best.maxV - best.minV;
+  const axis = alongU >= alongV
+    ? new THREE.Vector3(best.ux, 0, best.uy)
+    : new THREE.Vector3(-best.uy, 0, best.ux);
+  const centerU = (best.minU + best.maxU) / 2;
+  const centerV = (best.minV + best.maxV) / 2;
+  const center = new THREE.Vector3(
+    centerU * best.ux - centerV * best.uy,
+    0,
+    centerU * best.uy + centerV * best.ux,
+  );
+  if (axis.lengthSq() < 1e-8) return null;
+  axis.normalize();
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of planar) {
+    const along = point.x * axis.x + point.y * axis.z;
+    min = Math.min(min, along);
+    max = Math.max(max, along);
+  }
+  return {
+    axis,
+    min,
+    max,
+    length: max - min,
+    center,
+    topY,
+  };
+}
+
 function facadeTopCapAutoFrame(hit) {
   const box = hit?.boardBox?.clone?.();
   if (!box || box.isEmpty()) return null;
-  const topY = Number.isFinite(Number(hit.topY)) ? Number(hit.topY) : box.max.y;
+  const board = facadeTopCapBoardFrame(hit.hit?.object || hit.element?.object);
+  const topY = board
+    ? board.topY
+    : (Number.isFinite(Number(hit.topY)) ? Number(hit.topY) : box.max.y);
   const size = box.getSize(new THREE.Vector3());
-  const axisX = hit.longAxis?.clone?.()
+  const seed = board?.axis?.clone?.()
+    || hit.longAxis?.clone?.()
     || (size.x >= size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1));
-  if (axisX.lengthSq() < 1e-8) return null;
-  axisX.normalize();
+  if (seed.lengthSq() < 1e-8) return null;
+  seed.normalize();
   const axisY = new THREE.Vector3(0, 1, 0);
   const center = box.getCenter(new THREE.Vector3());
-  let axisZ = facadeTopCapAxisZ(axisX, center, box);
+  const axisZ = facadeTopCapAxisZ(seed, center, box);
   if (!axisZ) return null;
-  // Keep a right-handed basis: if the outward side needed the opposite Z, X
-  // must turn as well.
-  if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) {
-    axisX.negate();
-    axisZ = facadeTopCapAxisZ(axisX, center, box);
-    if (!axisZ) return null;
-    if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) axisZ.negate();
+  // Right-handed basis for makeBasis: axisX x axisY = axisZ.
+  const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
+  if (axisX.lengthSq() < 1e-8) return null;
+  let min;
+  let max;
+  let centerZ;
+  if (board) {
+    const sign = board.axis.dot(axisX) >= 0 ? 1 : -1;
+    min = sign > 0 ? board.min : -board.max;
+    max = sign > 0 ? board.max : -board.min;
+    centerZ = board.center.x * axisZ.x + board.center.z * axisZ.z;
+  } else {
+    const projX = facadeBoxProjection(box, axisX);
+    const projZ = facadeBoxProjection(box, axisZ);
+    min = projX.min;
+    max = projX.max;
+    centerZ = (projZ.min + projZ.max) / 2;
   }
-  const projX = facadeBoxProjection(box, axisX);
-  const projZ = facadeBoxProjection(box, axisZ);
-  const length = projX.max - projX.min;
+  const length = max - min;
   if (!(length >= 0.2)) return null;
   const origin = new THREE.Vector3()
-    .addScaledVector(axisX, projX.min)
-    .addScaledVector(axisZ, (projZ.min + projZ.max) / 2);
+    .addScaledVector(axisX, min)
+    .addScaledVector(axisZ, centerZ);
   origin.y = topY;
-  return { origin, axisX, axisY, axisZ, length, topY, woodWidth: projZ.max - projZ.min };
+  const projZ = facadeBoxProjection(box, axisZ);
+  return {
+    origin,
+    axisX,
+    axisY,
+    axisZ,
+    length,
+    topY,
+    woodWidth: projZ.max - projZ.min,
+  };
 }
 
 function facadeTopCapManualFrame(startHit, endHit) {
@@ -5785,20 +5906,20 @@ function facadeTopCapManualFrame(startHit, endHit) {
   raw.y = 0;
   if (raw.lengthSq() < 0.04) return null;
   raw.normalize();
-  let axisX = raw.clone();
-  const longAxis = startHit.longAxis?.clone?.() || endHit.longAxis?.clone?.() || null;
-  if (longAxis && longAxis.lengthSq() > 1e-8) {
-    longAxis.normalize();
-    if (Math.abs(axisX.dot(longAxis)) >= 0.5) {
-      axisX = longAxis.dot(axisX) >= 0 ? longAxis.clone() : longAxis.clone().negate();
-    }
+  let direction = raw.clone();
+  const board = facadeTopCapBoardFrame(startHit.hit?.object || startHit.element?.object)
+    || facadeTopCapBoardFrame(endHit.hit?.object || endHit.element?.object);
+  if (board?.axis && Math.abs(direction.dot(board.axis)) >= 0.5) {
+    direction = board.axis.dot(direction) >= 0 ? board.axis.clone() : board.axis.clone().negate();
   }
   const axisY = new THREE.Vector3(0, 1, 0);
   const referenceBox = startHit.boardBox || endHit.boardBox || null;
   const midpoint = startHit.point.clone().add(endHit.point).multiplyScalar(0.5);
-  const axisZ = facadeTopCapAxisZ(axisX, midpoint, referenceBox);
+  const axisZ = facadeTopCapAxisZ(direction, midpoint, referenceBox);
   if (!axisZ) return null;
-  if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) axisX.negate();
+  // Right-handed basis for makeBasis: axisX x axisY = axisZ.
+  const axisX = new THREE.Vector3().crossVectors(axisY, axisZ).normalize();
+  if (axisX.lengthSq() < 1e-8) return null;
   const startAlong = startHit.point.dot(axisX);
   const endAlong = endHit.point.dot(axisX);
   const length = Math.abs(endAlong - startAlong);

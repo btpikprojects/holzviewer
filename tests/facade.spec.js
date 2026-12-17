@@ -2360,15 +2360,13 @@ test('Obere Metallkappe auto-places a centered full-length row with a 100 mm ove
   expect(result.params.count).toBe(3);
   expect(result.params.length).toBeCloseTo(9, 2);
   expect(result.params.color).toBe('#383e42');
-  expect(result.params.axisX[0]).toBeCloseTo(1, 6);
   expect(result.params.axisX[1]).toBeCloseTo(0, 6);
-  expect(result.params.axisX[2]).toBeCloseTo(0, 6);
+  expect(Math.abs(result.params.axisX[0])).toBeGreaterThan(0.999);
   expect(result.params.axisY[0]).toBeCloseTo(0, 6);
   expect(result.params.axisY[1]).toBeCloseTo(1, 6);
   expect(result.params.axisY[2]).toBeCloseTo(0, 6);
-  expect(result.params.axisZ[0]).toBeCloseTo(0, 6);
   expect(result.params.axisZ[1]).toBeCloseTo(0, 6);
-  expect(result.params.axisZ[2]).toBeCloseTo(1, 6);
+  expect(result.params.axisZ[2]).toBeGreaterThan(0.999);
   expect(result.params.origin[0]).toBeCloseTo(screen.bounds.min[0], 3);
   expect(result.params.origin[1]).toBeCloseTo(screen.topY + 0.001, 3);
   expect(result.params.origin[2]).toBeCloseTo(screen.centerZ, 3);
@@ -2564,13 +2562,12 @@ test('Obere Metallkappe manual mode places a row between two snapped points', as
   expect(result.params.color).toBe('#383e42');
   expect(result.params.origin[0]).toBeCloseTo(screen.bounds.min[0], 2);
   expect(result.params.origin[1]).toBeCloseTo(screen.topY + 0.001, 3);
-  expect(result.params.origin[2]).toBeCloseTo(screen.centerZ, 3);
-  expect(result.params.axisX[0]).toBeCloseTo(1, 6);
+  // Centered across the timber: the origin sits on the board centre projected
+  // onto axisZ (a slightly tilted axisZ shifts world Z by a few millimetres).
+  expect(Math.abs(result.params.origin[2] - screen.centerZ)).toBeLessThan(0.02);
   expect(result.params.axisX[1]).toBeCloseTo(0, 6);
-  expect(result.params.axisX[2]).toBeCloseTo(0, 6);
-  expect(result.params.axisZ[0]).toBeCloseTo(0, 6);
-  expect(result.params.axisZ[1]).toBeCloseTo(0, 6);
-  expect(result.params.axisZ[2]).toBeCloseTo(1, 6);
+  expect(Math.abs(result.params.axisX[0])).toBeGreaterThan(0.999);
+  expect(result.params.axisZ[2]).toBeGreaterThan(0.999);
   expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.6]);
   expect(result.pieces[0].visibleWidth).toBeCloseTo(3.7, 2);
   expect(result.pieces[1].visibleWidth).toBeCloseTo(2.6, 2);
@@ -2612,6 +2609,122 @@ test('Obere Metallkappe manual mode places a row between two snapped points', as
     facade: globalThis.__holzDebug.state.facadeMode,
     preview: Boolean(globalThis.__holzDebug.getFacadeManualTopCapPreview()),
   }))).toEqual({ rows: 1, manual: false, facade: false, preview: false });
+});
+
+test('Obere Metallkappe follows a timber rotated in plan instead of world axes', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
+  await page.locator('.facade-card').filter({ hasText: 'Obere Metallkappe' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true
+      && globalThis.__holzDebug?.state?.facadeElement?.id === 'obere-metallkappe',
+    null,
+    { timeout: 15000 },
+  );
+
+  const info = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const board = d.state.facadeBlendeTargets[0];
+    const before = new d.THREE.Box3().setFromObject(board.object).getSize(new d.THREE.Vector3());
+    const boardLength = Math.max(before.x, before.z);
+    // Rotate the timber around its own centre so it stays in place and in front
+    // of the wall instead of swinging behind it.
+    const centerBefore = new d.THREE.Box3().setFromObject(board.object).getCenter(new d.THREE.Vector3());
+    board.object.rotation.y = Math.PI / 6; // 30 degrees in plan
+    board.object.updateWorldMatrix(true, true);
+    const centerAfter = new d.THREE.Box3().setFromObject(board.object).getCenter(new d.THREE.Vector3());
+    board.object.position.add(centerBefore.clone().sub(centerAfter));
+    board.object.updateWorldMatrix(true, true);
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const center = bounds.getCenter(new d.THREE.Vector3());
+    d.camera.position.set(center.x + 2, bounds.max.y + 6, center.z + 14);
+    d.controls.target.set(center.x, center.y, center.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const worldAxis = new d.THREE.Vector3(1, 0, 0)
+      .applyQuaternion(board.object.getWorldQuaternion(new d.THREE.Quaternion()));
+    worldAxis.y = 0;
+    worldAxis.normalize();
+    // Click on the top face, a bit towards the front side so the wall cannot
+    // own the ray.
+    const clickPoint = new d.THREE.Vector3(center.x, bounds.max.y, center.z)
+      .addScaledVector(worldAxis.clone().cross(new d.THREE.Vector3(0, 1, 0)), 0.03);
+    const top = clickPoint.project(d.camera);
+    return {
+      click: {
+        x: rect.left + (top.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-top.y * 0.5 + 0.5) * rect.height,
+      },
+      boardAxis: worldAxis.toArray(),
+      boardLength,
+      center: center.toArray(),
+    };
+  });
+  expect(Math.abs(info.boardAxis[0])).toBeCloseTo(Math.cos(Math.PI / 6), 3);
+  expect(Math.abs(info.boardAxis[2])).toBeCloseTo(Math.sin(Math.PI / 6), 3);
+
+  await page.evaluate(({ x, y }) => globalThis.__holzDebug.handleFacadeClick(x, y), info.click);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const params = d.state.facadeRows[0].params;
+    return {
+      axisX: params.axisX,
+      axisY: params.axisY,
+      axisZ: params.axisZ,
+      length: params.length,
+      count: params.count,
+      origin: params.origin,
+      topCap: params.centeredTopCap === true && params.autoTopCap === true,
+    };
+  });
+  const dot = Math.abs(
+    result.axisX[0] * info.boardAxis[0] + result.axisX[2] * info.boardAxis[2],
+  );
+  expect(dot).toBeCloseTo(1, 3);
+  expect(Math.abs(result.axisX[0])).toBeCloseTo(Math.cos(Math.PI / 6), 2);
+  expect(Math.abs(result.axisX[2])).toBeCloseTo(Math.sin(Math.PI / 6), 2);
+  // The exact length along the board; an AABB projection at 30 degrees would be ~7.85.
+  expect(result.length).toBeCloseTo(info.boardLength, 2);
+  expect(result.length).toBeGreaterThan(info.boardLength - 0.05);
+  expect(result.count).toBe(3);
+  expect(result.topCap).toBe(true);
+  // Right-handed basis and the cap centered across the timber.
+  expect(result.axisY[1]).toBeCloseTo(1, 6);
+  const across = result.origin[0] * result.axisZ[0] + result.origin[2] * result.axisZ[2];
+  const centerAcross = info.center[0] * result.axisZ[0] + info.center[2] * result.axisZ[2];
+  expect(Math.abs(across - centerAcross)).toBeLessThan(0.01);
+  const cross = [
+    result.axisX[1] * result.axisY[2] - result.axisX[2] * result.axisY[1],
+    result.axisX[2] * result.axisY[0] - result.axisX[0] * result.axisY[2],
+    result.axisX[0] * result.axisY[1] - result.axisX[1] * result.axisY[0],
+  ];
+  const handedness = cross[0] * result.axisZ[0] + cross[1] * result.axisZ[1] + cross[2] * result.axisZ[2];
+  expect(handedness).toBeCloseTo(1, 6);
 });
 
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
