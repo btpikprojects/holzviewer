@@ -16045,6 +16045,11 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
+    head.dataset.rowIndex = String(rowIndex);
+    head.classList.toggle(
+      'is-selected',
+      state.facadeRowSelection === true && state.facadeSelected?.rowIndex === rowIndex,
+    );
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
     head.setAttribute('aria-expanded', String(expanded));
@@ -16175,9 +16180,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       renderFacadeSheetPanel(false);
     };
     const selectAndFocus = () => {
-      const target = sheets.find((item) => isFacadeSheetVisible(item)) || null;
-      if (!target) return;
-      selectFacadeSheet(target);
+      if (!selectFacadeRow(rowIndex)) return;
       focusObjects([row.group]);
     };
     caret.addEventListener('click', (event) => {
@@ -16379,7 +16382,10 @@ function renderFacadeSheetPanel(openPanel = false) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
-      item.classList.toggle('is-selected', state.facadeSelected === sheet);
+      item.dataset.rowIndex = String(rowIndex);
+      const rowSelected = state.facadeRowSelection === true
+        && state.facadeSelected?.rowIndex === rowIndex;
+      item.classList.toggle('is-selected', rowSelected || state.facadeSelected === sheet);
       item.classList.toggle('is-hidden', sheet.hidden === true);
 
       const sheetName = document.createElement('span');
@@ -16504,6 +16510,7 @@ function renderFacadeDetailGroups(host, entries) {
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
+    head.dataset.rowIndex = String(groupEntries[0].rowIndex);
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
     head.setAttribute('aria-expanded', String(expanded));
@@ -16608,6 +16615,7 @@ function renderFacadeDetailGroups(host, entries) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
+      item.dataset.rowIndex = String(entry.rowIndex);
       item.classList.toggle('is-selected', state.facadeSelected?.row === entry.row);
       const itemLength = document.createElement('span');
       itemLength.className = 'facade-sheet-length';
@@ -16880,9 +16888,12 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     ));
     if (sheet && isFacadeSheetVisible(sheet)) {
       state.facadeSelected = sheet;
-      buildFacadeSheetOutline(sheet);
+      state.facadeRowSelection = state.facadeRowSelection
+        && sheet.rowIndex === preserveSelection.rowIndex;
+      refreshFacadeSelectionOutline();
     } else {
       state.facadeSelected = null;
+      state.facadeRowSelection = false;
       clearFacadeSheetOutline();
     }
   } else if (state.facadeSelected && (
@@ -16890,6 +16901,7 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     || !isFacadeSheetVisible(state.facadeSelected)
   )) {
     state.facadeSelected = null;
+    state.facadeRowSelection = false;
     clearFacadeSheetOutline();
   }
 
@@ -17095,8 +17107,7 @@ function applyFacadeRoughness(value) {
   syncFacadeRoughnessControl();
 }
 
-function buildFacadeSheetOutline(sheet) {
-  clearFacadeSheetOutline();
+function appendFacadeSheetOutline(sheet) {
   if (!isFacadeSheetVisible(sheet)) return;
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
@@ -17126,6 +17137,30 @@ function buildFacadeSheetOutline(sheet) {
   facadeSelectionGroup.visible = true;
 }
 
+function buildFacadeSheetOutline(sheet) {
+  clearFacadeSheetOutline();
+  appendFacadeSheetOutline(sheet);
+}
+
+function buildFacadeRowOutline(row) {
+  clearFacadeSheetOutline();
+  if (!row) return;
+  for (const sheet of state.facadeSheets) {
+    if (sheet.row !== row) continue;
+    appendFacadeSheetOutline(sheet);
+  }
+}
+
+function refreshFacadeSelectionOutline() {
+  const sheet = state.facadeSelected;
+  if (!sheet) {
+    clearFacadeSheetOutline();
+    return;
+  }
+  if (state.facadeRowSelection) buildFacadeRowOutline(sheet.row);
+  else buildFacadeSheetOutline(sheet);
+}
+
 function facadeCornerSheetAccept(captured = new Map()) {
   return (candidate) => {
     if (!isFacadeSheetVisible(candidate)) return false;
@@ -17147,9 +17182,18 @@ function updateFacadeCornerSheetHighlight(sheet) {
   }
 }
 
-function selectFacadeSheet(sheet) {
+function selectFacadeSheet(sheet, options = {}) {
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
+
+  let rowSelection = options.row === true;
+  if (options.fromScene === true && !rowSelection) {
+    // First click selects the whole row; clicking it again narrows down to
+    // the individual sheet under the cursor.
+    const sameRow = Number.isInteger(sheet.rowIndex)
+      && state.facadeSelected?.rowIndex === sheet.rowIndex;
+    rowSelection = !sameRow;
+  }
 
   if (state.facadeMode) {
     state.facadeStage = 'first';
@@ -17159,6 +17203,7 @@ function selectFacadeSheet(sheet) {
   }
 
   state.facadeSelected = sheet;
+  state.facadeRowSelection = rowSelection;
   if (sheet.row?.params?.kind === 'base') {
     state.facadeBaseHandleRow = sheet.rowIndex;
   } else {
@@ -17183,7 +17228,7 @@ function selectFacadeSheet(sheet) {
     state.facadeExpandedRows.add(sheet.rowIndex);
   }
   clearSelection();
-  buildFacadeSheetOutline(sheet);
+  refreshFacadeSelectionOutline();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(true);
 
@@ -17192,6 +17237,105 @@ function selectFacadeSheet(sheet) {
       .querySelector('.facade-sheet-item.is-selected')
       ?.scrollIntoView({ block: 'nearest' });
   });
+}
+
+function selectFacadeRow(rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row) return false;
+  const sheet = state.facadeSheets.find((item) => (
+    item.row === row && isFacadeSheetVisible(item)
+  ));
+  if (!sheet) return false;
+  selectFacadeSheet(sheet, { row: true });
+  return true;
+}
+
+let facadeContextTarget = null;
+
+function facadeRowMenuName(rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row) return '';
+  const params = row.params || {};
+  const element = (state.facadeElements || []).find((item) => item.id === params.elementId);
+  if (element?.name) return element.name;
+  if (params.kind === 'roof') return t('facadeRoofGroup');
+  if (params.kind === 'base') return t('facadeBaseGroup');
+  if (params.kind === 'blende') return t('facadeBlendeGroup');
+  return `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+}
+
+function syncFacadeContextMenuLabels() {
+  if (dom.facadeContextColorLabel) dom.facadeContextColorLabel.textContent = t('facadeContextColor');
+  if (dom.facadeContextMoveLabel) dom.facadeContextMoveLabel.textContent = t('facadeContextMove');
+  if (dom.facadeContextResizeLabel) dom.facadeContextResizeLabel.textContent = t('facadeContextResize');
+  if (dom.facadeContextCutLabel) dom.facadeContextCutLabel.textContent = t('facadeContextCut');
+  if (dom.facadeContextDeleteLabel) dom.facadeContextDeleteLabel.textContent = t('facadeContextDelete');
+  dom.facadeContextMenu?.setAttribute('aria-label', t('facadeContextTitle'));
+}
+
+function openFacadeContextMenu(clientX, clientY, rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row || !dom.facadeContextMenu) return false;
+  facadeContextTarget = { rowIndex };
+  syncFacadeContextMenuLabels();
+  if (dom.facadeContextTitle) dom.facadeContextTitle.textContent = facadeRowMenuName(rowIndex);
+  if (dom.facadeContextColorDot) {
+    dom.facadeContextColorDot.style.background =
+      (row.params?.color || state.facadeColor || '#c7d0da').toLowerCase();
+  }
+  dom.facadeContextMenu.hidden = false;
+  dom.facadeContextMenu.setAttribute('aria-hidden', 'false');
+  const rect = dom.facadeContextMenu.getBoundingClientRect();
+  const pad = 10;
+  const x = Math.min(Math.max(pad, clientX), Math.max(pad, window.innerWidth - rect.width - pad));
+  const y = Math.min(Math.max(pad, clientY), Math.max(pad, window.innerHeight - rect.height - pad));
+  dom.facadeContextMenu.style.left = `${Math.round(x)}px`;
+  dom.facadeContextMenu.style.top = `${Math.round(y)}px`;
+  return true;
+}
+
+function closeFacadeContextMenu() {
+  facadeContextTarget = null;
+  if (!dom.facadeContextMenu) return;
+  dom.facadeContextMenu.hidden = true;
+  dom.facadeContextMenu.setAttribute('aria-hidden', 'true');
+}
+
+function runFacadeContextAction(action) {
+  const target = facadeContextTarget;
+  closeFacadeContextMenu();
+  if (!target) return;
+  const { rowIndex } = target;
+  if (!state.facadeRows?.[rowIndex]) return;
+  if (action !== 'delete') selectFacadeRow(rowIndex);
+  if (action === 'color') {
+    setFacadeColorOpen(true, rowIndex);
+    return;
+  }
+  if (action === 'move' || action === 'resize') {
+    if (state.facadeEditRow !== rowIndex) {
+      state.facadeEditRow = rowIndex;
+      updateFacadeModePanel();
+    }
+    setFacadeEditMode(action);
+    return;
+  }
+  if (action === 'cut') {
+    startFacadeWallCut(rowIndex);
+    return;
+  }
+  if (action === 'delete') deleteFacadeRow(rowIndex);
+}
+
+function handleFacadeContextMenuAt(clientX, clientY, rowIndex = null) {
+  if (Number.isInteger(rowIndex)) return openFacadeContextMenu(clientX, clientY, rowIndex);
+  if (!state.facadeRows?.length) return false;
+  const sheet = pickFacadeSheetAt(clientX, clientY);
+  if (!sheet) {
+    closeFacadeContextMenu();
+    return false;
+  }
+  return openFacadeContextMenu(clientX, clientY, sheet.rowIndex);
 }
 
 const FACADE_COLORS = [
@@ -17475,6 +17619,7 @@ function clearFacadeSelection() {
   hideFacadeElevationHandles();
   hideFacadeRotationHandles();
   state.facadeEditRow = null;
+  state.facadeRowSelection = false;
   updateFacadeModePanel();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
@@ -24610,7 +24755,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24696,7 +24841,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24726,7 +24871,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24756,7 +24901,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24790,7 +24935,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24820,7 +24965,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -24851,7 +24996,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   if (preferSheet) {
     const existingSheet = pickFacadeSheetAt(clientX, clientY);
     if (existingSheet) {
-      selectFacadeSheet(existingSheet);
+      selectFacadeSheet(existingSheet, { fromScene: true });
       return;
     }
   }
@@ -24883,7 +25028,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   if (!hit) {
     const existingSheet = pickFacadeSheetAt(clientX, clientY);
     if (existingSheet) {
-      selectFacadeSheet(existingSheet);
+      selectFacadeSheet(existingSheet, { fromScene: true });
       return;
     }
     toast(t('facadeNoHit'), 'info', 2200);
@@ -29041,6 +29186,35 @@ function registerFacadeEvents() {
     if (dom.facadeBaseAdjust.contains(event.target)) return;
     commitFacadeChangeAdjust();
   }, true);
+
+  dom.facadeContextMenu?.querySelectorAll('[data-facade-action]').forEach((button) => {
+    button.addEventListener('click', () => runFacadeContextAction(button.dataset.facadeAction));
+  });
+  dom.canvas.addEventListener('contextmenu', (event) => {
+    if (state.walkMode) return;
+    if (handleFacadeContextMenuAt(event.clientX, event.clientY)) event.preventDefault();
+  });
+  dom.facadeGroups?.addEventListener('contextmenu', (event) => {
+    const target = event.target.closest?.('[data-row-index]');
+    const rowIndex = Number(target?.dataset?.rowIndex);
+    if (!Number.isInteger(rowIndex)) return;
+    if (!openFacadeContextMenu(event.clientX, event.clientY, rowIndex)) return;
+    event.preventDefault();
+  });
+  window.addEventListener('pointerdown', (event) => {
+    if (dom.facadeContextMenu?.hidden !== false) return;
+    if (event.target.closest?.('#facadeContextMenu')) return;
+    closeFacadeContextMenu();
+  }, true);
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (dom.facadeContextMenu?.hidden !== false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeFacadeContextMenu();
+  }, true);
+  window.addEventListener('resize', closeFacadeContextMenu);
+  window.addEventListener('blur', closeFacadeContextMenu);
 }
 
 // ---- 92-facade-rotation.js ----
@@ -29724,7 +29898,7 @@ syncToolbar();
 applyLanguage();
 setBootProgress(62, t('bootLoadingLibrary'));
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius };
 }
 
 let lastViewKey = '';

@@ -2907,6 +2907,244 @@ test('Obere Metallkappe row resizes by handles and by length/width fields', asyn
   expect(undone.effectiveWidth).toBeCloseTo(3.6, 3);
 });
 
+async function setupFacadeRowForSelection(page) {
+  await page.addInitScript(() => {
+    try { localStorage.setItem('daeStudioLang', 'ru'); } catch {}
+  });
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/gable/gable.obj',
+    'tests/fixtures/gable/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+  return page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.length = 0;
+    while (d.facadeGroup.children.length) d.facadeGroup.remove(d.facadeGroup.children[0]);
+    const params = {
+      elementId: 'wandtrapezblech',
+      origin: [0, 1, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 4,
+      length: 4,
+      bottomY: 1,
+      offset: 0,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 3,
+      bottomProfile: [{ t: 0, y: 1 }, { t: 4, y: 1 }],
+    };
+    const group = d.buildFacadeRow(params);
+    d.state.facadeRows.push({ group, params });
+    d.refreshFacadeSheets(false);
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    d.camera.position.set(2, 3.2, 12);
+    d.controls.target.set(2, 2.2, 0);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const sheet = d.state.facadeSheets[1];
+    const world = sheet.origin.clone()
+      .addScaledVector(sheet.axisX, sheet.leftOffset + sheet.visibleWidth / 2);
+    world.y = sheet.bottomY + 1.5;
+    world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
+    const view = world.clone().project(d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      sheets: d.state.facadeSheets.length,
+    };
+  });
+}
+
+test('3D facade selection picks the whole row first and one sheet on the second click', async ({ page }) => {
+  test.setTimeout(120000);
+  const screen = await setupFacadeRowForSelection(page);
+  expect(screen.sheets).toBe(4);
+
+  const first = await page.evaluate(({ x, y }) => {
+    const d = globalThis.__holzDebug;
+    d.handleFacadeClick(x, y, { altKey: true });
+    return {
+      rowSelection: d.state.facadeRowSelection,
+      rowIndex: d.state.facadeSelected?.rowIndex,
+      outline: d.facadeSelectionGroup.children.length,
+      editRow: d.state.facadeEditRow,
+    };
+  }, screen);
+  expect(first.rowSelection).toBe(true);
+  expect(first.rowIndex).toBe(0);
+  expect(first.outline).toBe(4);
+  expect(first.editRow).toBe(0);
+
+  const second = await page.evaluate(({ x, y }) => {
+    const d = globalThis.__holzDebug;
+    d.handleFacadeClick(x, y, { altKey: true });
+    return {
+      rowSelection: d.state.facadeRowSelection,
+      rowIndex: d.state.facadeSelected?.rowIndex,
+      sheetIndex: d.state.facadeSelected?.index,
+      outline: d.facadeSelectionGroup.children.length,
+    };
+  }, screen);
+  expect(second.rowSelection).toBe(false);
+  expect(second.rowIndex).toBe(0);
+  expect(second.sheetIndex).toBe(1);
+  expect(second.outline).toBe(1);
+
+  // Another sheet of the same row stays a single-sheet selection.
+  const third = await page.evaluate(({ x, y }) => {
+    const d = globalThis.__holzDebug;
+    const sheet = d.state.facadeSheets[2];
+    const world = sheet.origin.clone()
+      .addScaledVector(sheet.axisX, sheet.leftOffset + sheet.visibleWidth / 2);
+    world.y = sheet.bottomY + 1.5;
+    world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
+    const view = world.clone().project(d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    d.handleFacadeClick(
+      rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      { altKey: true },
+    );
+    return {
+      rowSelection: d.state.facadeRowSelection,
+      sheetIndex: d.state.facadeSelected?.index,
+      outline: d.facadeSelectionGroup.children.length,
+    };
+  }, screen);
+  expect(third.rowSelection).toBe(false);
+  expect(third.sheetIndex).toBe(2);
+  expect(third.outline).toBe(1);
+
+  // The facade list row head selects every element of the row again.
+  const listed = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const findHead = () => [...globalThis.document.querySelectorAll('.facade-elements-group-head')]
+      .find((node) => node.dataset.rowIndex === '0');
+    findHead().click();
+    const items = [...globalThis.document.querySelectorAll('.facade-sheet-item')]
+      .filter((node) => node.dataset.rowIndex === '0');
+    return {
+      rowSelection: d.state.facadeRowSelection,
+      outline: d.facadeSelectionGroup.children.length,
+      selectedItems: items.filter((node) => node.classList.contains('is-selected')).length,
+      totalItems: items.length,
+      headSelected: findHead()?.classList.contains('is-selected') === true,
+    };
+  });
+  expect(listed.rowSelection).toBe(true);
+  expect(listed.outline).toBe(4);
+  expect(listed.selectedItems).toBe(listed.totalItems);
+  expect(listed.headSelected).toBe(true);
+});
+
+test('facade context menu opens on right click and runs row actions', async ({ page }) => {
+  test.setTimeout(150000);
+  const screen = await setupFacadeRowForSelection(page);
+
+  const rightClick = (point) => page.evaluate(({ x, y }) => {
+    const d = globalThis.__holzDebug;
+    d.renderer.domElement.dispatchEvent(new globalThis.MouseEvent('contextmenu', {
+      clientX: x,
+      clientY: y,
+      bubbles: true,
+      cancelable: true,
+    }));
+    const menu = globalThis.document.querySelector('#facadeContextMenu');
+    return {
+      hidden: menu.hidden,
+      title: globalThis.document.querySelector('#facadeContextTitle')?.textContent,
+      items: [...menu.querySelectorAll('[data-facade-action]')]
+        .map((node) => node.dataset.facadeAction),
+      labels: [...menu.querySelectorAll('[data-facade-action] span:not(.facade-context-dot)')]
+        .map((node) => node.textContent),
+      left: menu.style.left,
+      top: menu.style.top,
+    };
+  }, point);
+
+  const opened = await rightClick(screen);
+  expect(opened.hidden).toBe(false);
+  expect(opened.title).toBe('Wandtrapezblech');
+  expect(opened.items).toEqual(['color', 'move', 'resize', 'cut', 'delete']);
+  expect(opened.labels).toEqual(['Изменить цвет', 'Переместить', 'Длина/Ширина', 'Подрез', 'Удалить']);
+  expect(opened.left).not.toBe('');
+  expect(opened.top).not.toBe('');
+
+  // Escape closes the menu only.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#facadeContextMenu')).toBeHidden();
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeMode)).toBe(true);
+
+  // Cut starts the classic cut session on the row.
+  await rightClick(screen);
+  await page.locator('#facadeContextMenu [data-facade-action="cut"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeCutMode)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeCutMode)).toBe(false);
+
+  // Color opens the RAL picker for the row.
+  await rightClick(screen);
+  await page.locator('#facadeContextMenu [data-facade-action="color"]').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeVisible();
+  await page.locator('#btnFacadeColorClose').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeHidden();
+
+  // Resize and move switch the edit mode of the row.
+  await rightClick(screen);
+  await page.locator('#facadeContextMenu [data-facade-action="resize"]').click();
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeEditMode)).toBe('resize');
+  await rightClick(screen);
+  await page.locator('#facadeContextMenu [data-facade-action="move"]').click();
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeEditMode)).toBe('move');
+
+  // Right click in the list opens the same menu.
+  const listed = await page.evaluate(() => {
+    const item = globalThis.document.querySelector('.facade-sheet-item[data-row-index="0"]');
+    item.dispatchEvent(new globalThis.MouseEvent('contextmenu', {
+      clientX: 320,
+      clientY: 260,
+      bubbles: true,
+      cancelable: true,
+    }));
+    const menu = globalThis.document.querySelector('#facadeContextMenu');
+    return { hidden: menu.hidden, title: globalThis.document.querySelector('#facadeContextTitle')?.textContent };
+  });
+  expect(listed.hidden).toBe(false);
+  expect(listed.title).toBe('Wandtrapezblech');
+
+  // Delete removes the row and undo restores it.
+  await page.locator('#facadeContextMenu [data-facade-action="delete"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+});
+
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');

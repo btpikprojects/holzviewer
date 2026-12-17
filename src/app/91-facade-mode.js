@@ -114,8 +114,7 @@ function applyFacadeRoughness(value) {
   syncFacadeRoughnessControl();
 }
 
-function buildFacadeSheetOutline(sheet) {
-  clearFacadeSheetOutline();
+function appendFacadeSheetOutline(sheet) {
   if (!isFacadeSheetVisible(sheet)) return;
   const mesh = sheet.mesh;
   if (!mesh?.geometry) return;
@@ -145,6 +144,30 @@ function buildFacadeSheetOutline(sheet) {
   facadeSelectionGroup.visible = true;
 }
 
+function buildFacadeSheetOutline(sheet) {
+  clearFacadeSheetOutline();
+  appendFacadeSheetOutline(sheet);
+}
+
+function buildFacadeRowOutline(row) {
+  clearFacadeSheetOutline();
+  if (!row) return;
+  for (const sheet of state.facadeSheets) {
+    if (sheet.row !== row) continue;
+    appendFacadeSheetOutline(sheet);
+  }
+}
+
+function refreshFacadeSelectionOutline() {
+  const sheet = state.facadeSelected;
+  if (!sheet) {
+    clearFacadeSheetOutline();
+    return;
+  }
+  if (state.facadeRowSelection) buildFacadeRowOutline(sheet.row);
+  else buildFacadeSheetOutline(sheet);
+}
+
 function facadeCornerSheetAccept(captured = new Map()) {
   return (candidate) => {
     if (!isFacadeSheetVisible(candidate)) return false;
@@ -166,9 +189,18 @@ function updateFacadeCornerSheetHighlight(sheet) {
   }
 }
 
-function selectFacadeSheet(sheet) {
+function selectFacadeSheet(sheet, options = {}) {
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
+
+  let rowSelection = options.row === true;
+  if (options.fromScene === true && !rowSelection) {
+    // First click selects the whole row; clicking it again narrows down to
+    // the individual sheet under the cursor.
+    const sameRow = Number.isInteger(sheet.rowIndex)
+      && state.facadeSelected?.rowIndex === sheet.rowIndex;
+    rowSelection = !sameRow;
+  }
 
   if (state.facadeMode) {
     state.facadeStage = 'first';
@@ -178,6 +210,7 @@ function selectFacadeSheet(sheet) {
   }
 
   state.facadeSelected = sheet;
+  state.facadeRowSelection = rowSelection;
   if (sheet.row?.params?.kind === 'base') {
     state.facadeBaseHandleRow = sheet.rowIndex;
   } else {
@@ -202,7 +235,7 @@ function selectFacadeSheet(sheet) {
     state.facadeExpandedRows.add(sheet.rowIndex);
   }
   clearSelection();
-  buildFacadeSheetOutline(sheet);
+  refreshFacadeSelectionOutline();
   renderFacadeSheetPanel(false);
   setFacadePanelOpen(true);
 
@@ -211,6 +244,105 @@ function selectFacadeSheet(sheet) {
       .querySelector('.facade-sheet-item.is-selected')
       ?.scrollIntoView({ block: 'nearest' });
   });
+}
+
+function selectFacadeRow(rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row) return false;
+  const sheet = state.facadeSheets.find((item) => (
+    item.row === row && isFacadeSheetVisible(item)
+  ));
+  if (!sheet) return false;
+  selectFacadeSheet(sheet, { row: true });
+  return true;
+}
+
+let facadeContextTarget = null;
+
+function facadeRowMenuName(rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row) return '';
+  const params = row.params || {};
+  const element = (state.facadeElements || []).find((item) => item.id === params.elementId);
+  if (element?.name) return element.name;
+  if (params.kind === 'roof') return t('facadeRoofGroup');
+  if (params.kind === 'base') return t('facadeBaseGroup');
+  if (params.kind === 'blende') return t('facadeBlendeGroup');
+  return `${FACADE_GROUP_LABEL} ${rowIndex + 1}`;
+}
+
+function syncFacadeContextMenuLabels() {
+  if (dom.facadeContextColorLabel) dom.facadeContextColorLabel.textContent = t('facadeContextColor');
+  if (dom.facadeContextMoveLabel) dom.facadeContextMoveLabel.textContent = t('facadeContextMove');
+  if (dom.facadeContextResizeLabel) dom.facadeContextResizeLabel.textContent = t('facadeContextResize');
+  if (dom.facadeContextCutLabel) dom.facadeContextCutLabel.textContent = t('facadeContextCut');
+  if (dom.facadeContextDeleteLabel) dom.facadeContextDeleteLabel.textContent = t('facadeContextDelete');
+  dom.facadeContextMenu?.setAttribute('aria-label', t('facadeContextTitle'));
+}
+
+function openFacadeContextMenu(clientX, clientY, rowIndex) {
+  const row = state.facadeRows?.[rowIndex];
+  if (!row || !dom.facadeContextMenu) return false;
+  facadeContextTarget = { rowIndex };
+  syncFacadeContextMenuLabels();
+  if (dom.facadeContextTitle) dom.facadeContextTitle.textContent = facadeRowMenuName(rowIndex);
+  if (dom.facadeContextColorDot) {
+    dom.facadeContextColorDot.style.background =
+      (row.params?.color || state.facadeColor || '#c7d0da').toLowerCase();
+  }
+  dom.facadeContextMenu.hidden = false;
+  dom.facadeContextMenu.setAttribute('aria-hidden', 'false');
+  const rect = dom.facadeContextMenu.getBoundingClientRect();
+  const pad = 10;
+  const x = Math.min(Math.max(pad, clientX), Math.max(pad, window.innerWidth - rect.width - pad));
+  const y = Math.min(Math.max(pad, clientY), Math.max(pad, window.innerHeight - rect.height - pad));
+  dom.facadeContextMenu.style.left = `${Math.round(x)}px`;
+  dom.facadeContextMenu.style.top = `${Math.round(y)}px`;
+  return true;
+}
+
+function closeFacadeContextMenu() {
+  facadeContextTarget = null;
+  if (!dom.facadeContextMenu) return;
+  dom.facadeContextMenu.hidden = true;
+  dom.facadeContextMenu.setAttribute('aria-hidden', 'true');
+}
+
+function runFacadeContextAction(action) {
+  const target = facadeContextTarget;
+  closeFacadeContextMenu();
+  if (!target) return;
+  const { rowIndex } = target;
+  if (!state.facadeRows?.[rowIndex]) return;
+  if (action !== 'delete') selectFacadeRow(rowIndex);
+  if (action === 'color') {
+    setFacadeColorOpen(true, rowIndex);
+    return;
+  }
+  if (action === 'move' || action === 'resize') {
+    if (state.facadeEditRow !== rowIndex) {
+      state.facadeEditRow = rowIndex;
+      updateFacadeModePanel();
+    }
+    setFacadeEditMode(action);
+    return;
+  }
+  if (action === 'cut') {
+    startFacadeWallCut(rowIndex);
+    return;
+  }
+  if (action === 'delete') deleteFacadeRow(rowIndex);
+}
+
+function handleFacadeContextMenuAt(clientX, clientY, rowIndex = null) {
+  if (Number.isInteger(rowIndex)) return openFacadeContextMenu(clientX, clientY, rowIndex);
+  if (!state.facadeRows?.length) return false;
+  const sheet = pickFacadeSheetAt(clientX, clientY);
+  if (!sheet) {
+    closeFacadeContextMenu();
+    return false;
+  }
+  return openFacadeContextMenu(clientX, clientY, sheet.rowIndex);
 }
 
 const FACADE_COLORS = [
@@ -494,6 +626,7 @@ function clearFacadeSelection() {
   hideFacadeElevationHandles();
   hideFacadeRotationHandles();
   state.facadeEditRow = null;
+  state.facadeRowSelection = false;
   updateFacadeModePanel();
   if (!state.facadeSelected && !facadeSelectionGroup.children.length) return;
   state.facadeSelected = null;
@@ -7629,7 +7762,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7715,7 +7848,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7745,7 +7878,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7775,7 +7908,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7809,7 +7942,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7839,7 +7972,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     if (options.altKey) {
       const existingSheet = pickFacadeSheetAt(clientX, clientY);
       if (existingSheet) {
-        selectFacadeSheet(existingSheet);
+        selectFacadeSheet(existingSheet, { fromScene: true });
         return;
       }
     }
@@ -7870,7 +8003,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   if (preferSheet) {
     const existingSheet = pickFacadeSheetAt(clientX, clientY);
     if (existingSheet) {
-      selectFacadeSheet(existingSheet);
+      selectFacadeSheet(existingSheet, { fromScene: true });
       return;
     }
   }
@@ -7902,7 +8035,7 @@ function handleFacadeClick(clientX, clientY, options = {}) {
   if (!hit) {
     const existingSheet = pickFacadeSheetAt(clientX, clientY);
     if (existingSheet) {
-      selectFacadeSheet(existingSheet);
+      selectFacadeSheet(existingSheet, { fromScene: true });
       return;
     }
     toast(t('facadeNoHit'), 'info', 2200);
@@ -12060,6 +12193,35 @@ function registerFacadeEvents() {
     if (dom.facadeBaseAdjust.contains(event.target)) return;
     commitFacadeChangeAdjust();
   }, true);
+
+  dom.facadeContextMenu?.querySelectorAll('[data-facade-action]').forEach((button) => {
+    button.addEventListener('click', () => runFacadeContextAction(button.dataset.facadeAction));
+  });
+  dom.canvas.addEventListener('contextmenu', (event) => {
+    if (state.walkMode) return;
+    if (handleFacadeContextMenuAt(event.clientX, event.clientY)) event.preventDefault();
+  });
+  dom.facadeGroups?.addEventListener('contextmenu', (event) => {
+    const target = event.target.closest?.('[data-row-index]');
+    const rowIndex = Number(target?.dataset?.rowIndex);
+    if (!Number.isInteger(rowIndex)) return;
+    if (!openFacadeContextMenu(event.clientX, event.clientY, rowIndex)) return;
+    event.preventDefault();
+  });
+  window.addEventListener('pointerdown', (event) => {
+    if (dom.facadeContextMenu?.hidden !== false) return;
+    if (event.target.closest?.('#facadeContextMenu')) return;
+    closeFacadeContextMenu();
+  }, true);
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (dom.facadeContextMenu?.hidden !== false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeFacadeContextMenu();
+  }, true);
+  window.addEventListener('resize', closeFacadeContextMenu);
+  window.addEventListener('blur', closeFacadeContextMenu);
 }
 
 

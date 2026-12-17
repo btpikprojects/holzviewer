@@ -172,6 +172,20 @@
       <path d="m9 5 3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>
     </g>
   </symbol>
+  <symbol id="i-resize" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12h16"/>
+      <path d="m7 9-3 3 3 3M17 9l3 3-3 3"/>
+      <path d="M12 4v16" opacity=".45"/>
+    </g>
+  </symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6" cy="6" r="2.6"/>
+      <circle cx="6" cy="18" r="2.6"/>
+      <path d="M8.2 7.6 20 18M8.2 16.4 20 6"/>
+    </g>
+  </symbol>
 </svg>
 
 <section class="boot-loader" id="bootLoader" aria-label="Загрузка ParkPlan Studio" aria-hidden="false">
@@ -511,6 +525,31 @@
     <span id="facadeBaseAdjustLengthLabel">Длина ряда</span>
     <span class="facade-base-adjust-length"><span id="facadeBaseAdjustLength">0</span> <span id="facadeBaseAdjustLengthUnit">мм</span></span>
   </div>
+</div>
+
+<div class="facade-context-menu" id="facadeContextMenu" role="menu" aria-hidden="true" hidden>
+  <p class="facade-context-title" id="facadeContextTitle">Элемент фасада</p>
+  <button type="button" class="facade-context-item" data-facade-action="color" role="menuitem">
+    <span class="facade-context-dot" id="facadeContextColorDot" aria-hidden="true"></span>
+    <span id="facadeContextColorLabel">Изменить цвет</span>
+  </button>
+  <button type="button" class="facade-context-item" data-facade-action="move" role="menuitem">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-move"/></svg>
+    <span id="facadeContextMoveLabel">Переместить</span>
+  </button>
+  <button type="button" class="facade-context-item" data-facade-action="resize" role="menuitem">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-resize"/></svg>
+    <span id="facadeContextResizeLabel">Длина/Ширина</span>
+  </button>
+  <button type="button" class="facade-context-item" data-facade-action="cut" role="menuitem">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cut"/></svg>
+    <span id="facadeContextCutLabel">Подрез</span>
+  </button>
+  <span class="facade-context-sep" aria-hidden="true"></span>
+  <button type="button" class="facade-context-item is-danger" data-facade-action="delete" role="menuitem">
+    <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>
+    <span id="facadeContextDeleteLabel">Удалить</span>
+  </button>
 </div>
 
 <section class="empty" id="emptyState">
@@ -974,6 +1013,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=ab30d671ea"></script>
+<script type="module" src="src/main.js?v=ccef873564"></script>
 </body>
 </html>

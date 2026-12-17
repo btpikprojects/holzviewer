@@ -2584,6 +2584,11 @@ function renderFacadeSheetPanel(openPanel = false) {
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
+    head.dataset.rowIndex = String(rowIndex);
+    head.classList.toggle(
+      'is-selected',
+      state.facadeRowSelection === true && state.facadeSelected?.rowIndex === rowIndex,
+    );
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
     head.setAttribute('aria-expanded', String(expanded));
@@ -2714,9 +2719,7 @@ function renderFacadeSheetPanel(openPanel = false) {
       renderFacadeSheetPanel(false);
     };
     const selectAndFocus = () => {
-      const target = sheets.find((item) => isFacadeSheetVisible(item)) || null;
-      if (!target) return;
-      selectFacadeSheet(target);
+      if (!selectFacadeRow(rowIndex)) return;
       focusObjects([row.group]);
     };
     caret.addEventListener('click', (event) => {
@@ -2918,7 +2921,10 @@ function renderFacadeSheetPanel(openPanel = false) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
-      item.classList.toggle('is-selected', state.facadeSelected === sheet);
+      item.dataset.rowIndex = String(rowIndex);
+      const rowSelected = state.facadeRowSelection === true
+        && state.facadeSelected?.rowIndex === rowIndex;
+      item.classList.toggle('is-selected', rowSelected || state.facadeSelected === sheet);
       item.classList.toggle('is-hidden', sheet.hidden === true);
 
       const sheetName = document.createElement('span');
@@ -3043,6 +3049,7 @@ function renderFacadeDetailGroups(host, entries) {
 
     const head = document.createElement('div');
     head.className = 'facade-elements-group-head';
+    head.dataset.rowIndex = String(groupEntries[0].rowIndex);
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
     head.setAttribute('aria-expanded', String(expanded));
@@ -3147,6 +3154,7 @@ function renderFacadeDetailGroups(host, entries) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'facade-sheet-item';
+      item.dataset.rowIndex = String(entry.rowIndex);
       item.classList.toggle('is-selected', state.facadeSelected?.row === entry.row);
       const itemLength = document.createElement('span');
       itemLength.className = 'facade-sheet-length';
@@ -3419,9 +3427,12 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     ));
     if (sheet && isFacadeSheetVisible(sheet)) {
       state.facadeSelected = sheet;
-      buildFacadeSheetOutline(sheet);
+      state.facadeRowSelection = state.facadeRowSelection
+        && sheet.rowIndex === preserveSelection.rowIndex;
+      refreshFacadeSelectionOutline();
     } else {
       state.facadeSelected = null;
+      state.facadeRowSelection = false;
       clearFacadeSheetOutline();
     }
   } else if (state.facadeSelected && (
@@ -3429,6 +3440,7 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
     || !isFacadeSheetVisible(state.facadeSelected)
   )) {
     state.facadeSelected = null;
+    state.facadeRowSelection = false;
     clearFacadeSheetOutline();
   }
 

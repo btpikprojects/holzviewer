@@ -181,6 +181,7 @@ export const state = {
   facadeRows: [],
   facadeSheets: [],
   facadeSelected: null,
+  facadeRowSelection: false,
   facadePanelOpen: false,
   facadeExpandedRows: new Set(),
   facadeCollapsedTypes: new Set(),
