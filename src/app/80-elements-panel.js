@@ -676,7 +676,10 @@ function updateCameraClipPlanes() {
   if (!state.hasModel) return;
 
   const distance = camera.position.distanceTo(controls.target);
-  const near = Math.max(distance * 0.001, 0.000001);
+  // A near plane kept proportional to the orbit distance preserves depth
+  // precision at any zoom level, so flush facade sheets stop bleeding through
+  // each other when the camera is far away.
+  const near = Math.max(distance * 0.01, 0.000001);
   const far = Math.max(distance * 10, state.radius * 200, 100);
 
   const nearChanged = Math.abs(camera.near - near) > Math.max(near * 0.01, 1e-9);

@@ -104,6 +104,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1.15, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.065;
+const orbitBaseDamping = controls.dampingFactor;
 controls.enableRotate = false;
 controls.rotateSpeed = 0.72;
 controls.zoomSpeed = 0.9;
@@ -11772,7 +11773,10 @@ function updateCameraClipPlanes() {
   if (!state.hasModel) return;
 
   const distance = camera.position.distanceTo(controls.target);
-  const near = Math.max(distance * 0.001, 0.000001);
+  // A near plane kept proportional to the orbit distance preserves depth
+  // precision at any zoom level, so flush facade sheets stop bleeding through
+  // each other when the camera is far away.
+  const near = Math.max(distance * 0.01, 0.000001);
   const far = Math.max(distance * 10, state.radius * 200, 100);
 
   const nearChanged = Math.abs(camera.near - near) > Math.max(near * 0.01, 1e-9);
@@ -12833,8 +12837,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   if (state.walkMode) return;
   activePointers.add(event.pointerId);
   if (state.customOrbit) {
-    state.customOrbit.pendingYaw = 0;
-    state.customOrbit.pendingPitch = 0;
+    flushCustomOrbit();
     finalizeCustomOrbit();
   }
   if (activePointers.size > 1) {
@@ -12914,7 +12917,19 @@ window.addEventListener('pointermove', (event) => {
   const dy = event.clientY - canvasPress.y;
   if (!canvasPress.moved && Math.hypot(dx, dy) > 6) {
     canvasPress.moved = true;
-    const pivot = pickScenePointAt(canvasPress.x, canvasPress.y) || controls.target.clone();
+    const targetDistance = camera.position.distanceTo(controls.target);
+    let pivot = pickScenePointAt(canvasPress.x, canvasPress.y) || controls.target.clone();
+    // Keep the orbit radius near the current focus distance: a pivot on a
+    // nearby facade sheet made the same drag feel slow, a far wall made it
+    // sweep too fast.
+    if (targetDistance > 1e-6) {
+      const toPivot = pivot.clone().sub(camera.position);
+      const pivotDistance = toPivot.length();
+      if (pivotDistance > 1e-6) {
+        const clamped = THREE.MathUtils.clamp(pivotDistance, targetDistance * 0.5, targetDistance * 2);
+        pivot = camera.position.clone().addScaledVector(toPivot.multiplyScalar(1 / pivotDistance), clamped);
+      }
+    }
     state.customOrbit = {
       pivot,
       pendingYaw: 0,
@@ -12922,7 +12937,7 @@ window.addEventListener('pointermove', (event) => {
       active: true,
       lastX: canvasPress.x,
       lastY: canvasPress.y,
-      targetDistance: camera.position.distanceTo(controls.target),
+      targetDistance,
     };
     clearZoomTracking();
   }
@@ -12981,8 +12996,9 @@ window.addEventListener('pointerup', (event) => {
   canvasPress = null;
 
   if (state.customOrbit && press.moved) {
-    state.customOrbit.pendingYaw = 0;
-    state.customOrbit.pendingPitch = 0;
+    // Apply whatever rotation is still pending so the same drag always turns
+    // the view by the same angle, no matter the frame rate.
+    flushCustomOrbit();
     finalizeCustomOrbit();
     return;
   }
@@ -16856,6 +16872,10 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
   state.facadeSheets = [];
 
   state.facadeRows.forEach((row, rowIndex) => {
+    if (!row.depthLayerApplied) {
+      row.depthLayerApplied = true;
+      applyFacadeDepthLayer(row.group);
+    }
     const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
       ? row.params.hiddenSheets
       : []);
@@ -17010,6 +17030,33 @@ const FACADE_DETAIL_SEAT = 0;
 // physical gap to the wood.
 const FACADE_DEPTH_BIAS_FACTOR = -1;
 const FACADE_DEPTH_BIAS_UNITS = -2;
+// Rows that sit flush against each other are coplanar within a few millimetres,
+// which the depth buffer cannot separate at distance. Every row gets its own
+// polygon offset layer (in depth-buffer units, so it works at any distance)
+// instead of every facade material sharing one bias.
+const FACADE_DEPTH_LAYERS = 8;
+const FACADE_DEPTH_LAYER_STEP = 2;
+let facadeDepthLayer = 0;
+
+function applyFacadeDepthLayer(group) {
+  if (!group) return;
+  const layer = facadeDepthLayer % FACADE_DEPTH_LAYERS;
+  facadeDepthLayer += 1;
+  const units = FACADE_DEPTH_BIAS_UNITS - layer * FACADE_DEPTH_LAYER_STEP;
+  const seen = new Set();
+  group.traverse((child) => {
+    const materials = Array.isArray(child.material)
+      ? child.material
+      : (child.material ? [child.material] : []);
+    for (const material of materials) {
+      if (!material || seen.has(material)) continue;
+      seen.add(material);
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = FACADE_DEPTH_BIAS_FACTOR;
+      material.polygonOffsetUnits = units;
+    }
+  });
+}
 const FACADE_BLENDE_MIN_WIDTH = 0.2;
 const FACADE_BLENDE_MAX_WIDTH = FACADE_MAX_ROW_SIZE;
 
@@ -17725,6 +17772,7 @@ function clearFacadeRows() {
   for (const row of state.facadeRows) {
     disposeFacadeRowGroup(row.group);
   }
+  facadeDepthLayer = 0;
   state.facadeRows = [];
   state.facadeSelected = null;
   state.facadeSheets = [];
@@ -29938,7 +29986,7 @@ syncToolbar();
 applyLanguage();
 setBootProgress(62, t('bootLoadingLibrary'));
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, flushCustomOrbit, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius };
 }
 
 let lastViewKey = '';
@@ -30001,6 +30049,11 @@ function animate(now) {
     updateCustomOrbit(delta);
   } else {
     controls.autoRotate = state.autoRotate && state.hasModel && !state.tween;
+    // OrbitControls damps once per frame; scale the factor by frame time so
+    // pan and zoom inertia feel the same at any frame rate.
+    if (controls.enableDamping) {
+      controls.dampingFactor = 1 - Math.pow(1 - orbitBaseDamping, Math.max(delta, 1e-4) * 60);
+    }
     controls.update(delta);
   }
 

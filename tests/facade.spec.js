@@ -4460,6 +4460,67 @@ test('facade materials bias depth so far sheets do not z-fight with wood', async
   expect(result.wood?.polygonOffset).toBe(false);
 });
 
+test('facade rows get distinct depth biases so adjacent sheets stop z-fighting', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles('tests/fixtures/detail/board.obj');
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await page.evaluate(() => {
+    globalThis.document.querySelector('#btnCloseElements')?.click();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const makeParams = (y) => ({
+      elementId: 'wandtrapezblech',
+      origin: [0, y, 0],
+      axisX: [1, 0, 0],
+      axisY: [0, 1, 0],
+      axisZ: [0, 0, 1],
+      width: 1.0839,
+      height: 1,
+      effectiveWidth: 1.035,
+      count: 2,
+      length: 2.2,
+      bottomY: y,
+      offset: 0.07,
+      color: '#c7d0da',
+      manualWall: true,
+      manualHeight: 2,
+    });
+    const first = d.buildFacadeRow(makeParams(1));
+    const second = d.buildFacadeRow(makeParams(2));
+    d.state.facadeRows.push(
+      { group: first, params: makeParams(1) },
+      { group: second, params: makeParams(2) },
+    );
+    d.refreshFacadeSheets(false);
+    const unitsOf = (group) => {
+      const seen = new Set();
+      group.traverse((child) => {
+        const materials = Array.isArray(child.material)
+          ? child.material
+          : (child.material ? [child.material] : []);
+        for (const material of materials) {
+          if (material?.polygonOffset) seen.add(material.polygonOffsetUnits);
+        }
+      });
+      return [...seen];
+    };
+    return { first: unitsOf(first), second: unitsOf(second) };
+  });
+  expect(result.first).toEqual([-2]);
+  expect(result.second).toEqual([-4]);
+});
+
 test('facade metal loads the HDR environment and honors the roughness slider', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto('/?debug');

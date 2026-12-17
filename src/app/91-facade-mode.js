@@ -17,6 +17,33 @@ const FACADE_DETAIL_SEAT = 0;
 // physical gap to the wood.
 const FACADE_DEPTH_BIAS_FACTOR = -1;
 const FACADE_DEPTH_BIAS_UNITS = -2;
+// Rows that sit flush against each other are coplanar within a few millimetres,
+// which the depth buffer cannot separate at distance. Every row gets its own
+// polygon offset layer (in depth-buffer units, so it works at any distance)
+// instead of every facade material sharing one bias.
+const FACADE_DEPTH_LAYERS = 8;
+const FACADE_DEPTH_LAYER_STEP = 2;
+let facadeDepthLayer = 0;
+
+function applyFacadeDepthLayer(group) {
+  if (!group) return;
+  const layer = facadeDepthLayer % FACADE_DEPTH_LAYERS;
+  facadeDepthLayer += 1;
+  const units = FACADE_DEPTH_BIAS_UNITS - layer * FACADE_DEPTH_LAYER_STEP;
+  const seen = new Set();
+  group.traverse((child) => {
+    const materials = Array.isArray(child.material)
+      ? child.material
+      : (child.material ? [child.material] : []);
+    for (const material of materials) {
+      if (!material || seen.has(material)) continue;
+      seen.add(material);
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = FACADE_DEPTH_BIAS_FACTOR;
+      material.polygonOffsetUnits = units;
+    }
+  });
+}
 const FACADE_BLENDE_MIN_WIDTH = 0.2;
 const FACADE_BLENDE_MAX_WIDTH = FACADE_MAX_ROW_SIZE;
 
@@ -732,6 +759,7 @@ function clearFacadeRows() {
   for (const row of state.facadeRows) {
     disposeFacadeRowGroup(row.group);
   }
+  facadeDepthLayer = 0;
   state.facadeRows = [];
   state.facadeSelected = null;
   state.facadeSheets = [];

@@ -3395,6 +3395,10 @@ function refreshFacadeSheets(openPanel = false, preserveSelection = null) {
   state.facadeSheets = [];
 
   state.facadeRows.forEach((row, rowIndex) => {
+    if (!row.depthLayerApplied) {
+      row.depthLayerApplied = true;
+      applyFacadeDepthLayer(row.group);
+    }
     const hiddenSheets = new Set(Array.isArray(row.params?.hiddenSheets)
       ? row.params.hiddenSheets
       : []);

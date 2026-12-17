@@ -310,8 +310,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   if (state.walkMode) return;
   activePointers.add(event.pointerId);
   if (state.customOrbit) {
-    state.customOrbit.pendingYaw = 0;
-    state.customOrbit.pendingPitch = 0;
+    flushCustomOrbit();
     finalizeCustomOrbit();
   }
   if (activePointers.size > 1) {
@@ -391,7 +390,19 @@ window.addEventListener('pointermove', (event) => {
   const dy = event.clientY - canvasPress.y;
   if (!canvasPress.moved && Math.hypot(dx, dy) > 6) {
     canvasPress.moved = true;
-    const pivot = pickScenePointAt(canvasPress.x, canvasPress.y) || controls.target.clone();
+    const targetDistance = camera.position.distanceTo(controls.target);
+    let pivot = pickScenePointAt(canvasPress.x, canvasPress.y) || controls.target.clone();
+    // Keep the orbit radius near the current focus distance: a pivot on a
+    // nearby facade sheet made the same drag feel slow, a far wall made it
+    // sweep too fast.
+    if (targetDistance > 1e-6) {
+      const toPivot = pivot.clone().sub(camera.position);
+      const pivotDistance = toPivot.length();
+      if (pivotDistance > 1e-6) {
+        const clamped = THREE.MathUtils.clamp(pivotDistance, targetDistance * 0.5, targetDistance * 2);
+        pivot = camera.position.clone().addScaledVector(toPivot.multiplyScalar(1 / pivotDistance), clamped);
+      }
+    }
     state.customOrbit = {
       pivot,
       pendingYaw: 0,
@@ -399,7 +410,7 @@ window.addEventListener('pointermove', (event) => {
       active: true,
       lastX: canvasPress.x,
       lastY: canvasPress.y,
-      targetDistance: camera.position.distanceTo(controls.target),
+      targetDistance,
     };
     clearZoomTracking();
   }
@@ -458,8 +469,9 @@ window.addEventListener('pointerup', (event) => {
   canvasPress = null;
 
   if (state.customOrbit && press.moved) {
-    state.customOrbit.pendingYaw = 0;
-    state.customOrbit.pendingPitch = 0;
+    // Apply whatever rotation is still pending so the same drag always turns
+    // the view by the same angle, no matter the frame rate.
+    flushCustomOrbit();
     finalizeCustomOrbit();
     return;
   }
