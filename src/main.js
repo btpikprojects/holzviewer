@@ -26607,7 +26607,7 @@ function facadeDetailFrameRows(hit, {
     const axisZ = normal.clone();
     const origin = pointAt(left, box.max.y - FACADE_DETAIL_WIDTH, front);
     rows.push(facadeDetailRowParams({
-      elementId, origin, axisX, axisY, axisZ, length: width, color,
+      elementId, origin, axisX, axisY, axisZ, length: width, color, stretch: true,
     }));
   }
 
@@ -26620,7 +26620,7 @@ function facadeDetailFrameRows(hit, {
     const origin = pointAt(left, box.min.y - FACADE_DETAIL_BELOW, back + FACADE_DETAIL_WIDTH)
       .addScaledVector(axisZ, -FACADE_DETAIL_SEAT);
     rows.push(facadeDetailRowParams({
-      elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color,
+      elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color, stretch: true,
     }));
   }
 
@@ -26633,7 +26633,7 @@ function facadeDetailFrameRows(hit, {
     const origin = pointAt(right, box.max.y, back + FACADE_DETAIL_WIDTH)
       .addScaledVector(axisZ, -FACADE_DETAIL_SEAT);
     rows.push(facadeDetailRowParams({
-      elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color,
+      elementId, origin, axisX, axisY, axisZ, length: height + FACADE_DETAIL_BELOW, color, stretch: true,
     }));
   }
 

@@ -6171,7 +6171,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expect(top.count).toBe(1);
   expect(top.pieces).toHaveLength(1);
   expect(top.pieces[0].visibleWidth).toBeCloseTo(0.55, 3);
-  expect(top.pieces[0].clipPlanes).toBe(1);
+  expect(top.pieces[0].clipPlanes).toBe(0);
   const topRunEnd = top.origin[0]
     + (top.pieces[0].left + top.pieces[0].visibleWidth) * top.axisX[0];
   expect(topRunEnd).toBeCloseTo(maxX, 3);
@@ -6188,12 +6188,13 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expectAxis(left.axisY, [0, 0, -1]);
   expectAxis(left.axisZ, [-1, 0, 0]);
   expect(left.length).toBeCloseTo(3.01, 3);
-  expect(left.count).toBe(4);
-  expect(left.pieces.map((piece) => piece.visibleWidth)).toEqual([1, 1, 1, 0.01]);
+  expect(left.count).toBe(1);
+  expect(left.pieces).toHaveLength(1);
   const leftLast = left.pieces[left.pieces.length - 1];
   const leftRunEnd = left.origin[1] + (leftLast.left + leftLast.visibleWidth) * left.axisX[1];
   expect(leftRunEnd).toBeCloseTo(3, 3);
-  expect(leftLast.clipPlanes).toBe(1);
+  expect(leftLast.visibleWidth).toBeCloseTo(3.01, 3);
+  expect(leftLast.clipPlanes).toBe(0);
 
   expect(right.elementId).toBe('detail1-blende');
   expect(right.origin[0]).toBeCloseTo(maxX, 3);
@@ -6203,11 +6204,12 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
   expectAxis(right.axisY, [0, 0, -1]);
   expectAxis(right.axisZ, [1, 0, 0]);
   expect(right.length).toBeCloseTo(3.01, 3);
-  expect(right.count).toBe(4);
+  expect(right.count).toBe(1);
   const rightLast = right.pieces[right.pieces.length - 1];
   const rightRunEnd = right.origin[1] + (rightLast.left + rightLast.visibleWidth) * right.axisX[1];
   expect(rightRunEnd).toBeCloseTo(-0.01, 3);
-  expect(rightLast.clipPlanes).toBe(1);
+  expect(rightLast.visibleWidth).toBeCloseTo(3.01, 3);
+  expect(rightLast.clipPlanes).toBe(0);
 
   // A second click on the same board must not add another Detail 1 frame.
   await page.mouse.click(frameScreen.x, frameScreen.y);
@@ -6226,7 +6228,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
     };
   });
   expect(frameRestored.rows).toBe(3);
-  expect(frameRestored.sheets).toBe(9);
+  expect(frameRestored.sheets).toBe(3);
   expect(frameRestored.elements.filter((id) => id === 'detail1-blende')).toHaveLength(3);
   await page.evaluate(() => globalThis.__holzDebug.clearFacadeRows());
 
@@ -6550,11 +6552,11 @@ test('Detail 1 auto places frames on every Blende and spans every opening', asyn
   expect(spans.every((row) => Math.abs(row.length - 0.275) < 0.002)).toBe(true);
 
   expect(result.typeName).toBe('Detail 1');
-  expect(result.typeCount).toBe('21');
+  expect(result.typeCount).toBe('9');
   expect(result.groups).toHaveLength(3);
   const groups = [...result.groups].sort((a, b) => Number(a.count) - Number(b.count));
   expect(groups.map((group) => group.name)).toEqual(['Detail 1', 'Detail 1', 'Detail 1']);
-  expect(groups.map((group) => group.count)).toEqual(['2', '3', '16']);
+  expect(groups.map((group) => group.count)).toEqual(['2', '3', '4']);
   expect(groups[0].length).toContain('0,275');
   expect(groups[1].length).toContain('0,55');
   expect(groups[2].length).toContain('3,01');
