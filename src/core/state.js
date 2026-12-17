@@ -108,6 +108,7 @@ export const state = {
   facadeBaseMode: false,
   facadeBlendeMode: false,
   facadeCapMode: false,
+  facadeCapFlip: false,
   facadeTopCapManualMode: false,
   facadeTopCapManualStage: 'first',
   facadeTopCapManual: null,

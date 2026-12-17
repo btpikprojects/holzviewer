@@ -216,6 +216,7 @@ export const dom = {
   facadeContextCutLabel: $('#facadeContextCutLabel'),
   facadeContextDeleteLabel: $('#facadeContextDeleteLabel'),
   btnFacadeSheets: $('#btnFacadeSheets'),
+  btnFacadeCapFlip: $('#btnFacadeCapFlip'),
   facadeModePanel: $('#facadeModePanel'),
   facadeModeTitle: $('#facadeModeTitle'),
   btnFacadeModeMove: $('#btnFacadeModeMove'),

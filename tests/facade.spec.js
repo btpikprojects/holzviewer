@@ -3284,6 +3284,151 @@ test('facade context menu opens on right click and runs row actions', async ({ p
   await expect(page.locator('#facadeContextMenu')).toBeHidden();
 });
 
+test('Einlaufblech and BSH3 cap any timber and follow the clicked side with a flip', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/purlin-roof/gable.obj',
+    'tests/fixtures/purlin-roof/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'BSH3' }).click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await expect(page.locator('#btnFacadeCapFlip')).toBeVisible();
+  await expect(page.locator('#btnFacadeCapFlip')).toHaveAttribute('aria-pressed', 'false');
+
+  const probe = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    const beam = d.state.elements.find((element) => /^StabA0$/.test(element.name))
+      || d.state.elements.find((element) => !d.state.facadeConcreteTargets?.includes(element));
+    const box = new d.THREE.Box3().setFromObject(beam.object);
+    const center = box.getCenter(new d.THREE.Vector3());
+    const savedCamera = {
+      position: d.camera.position.clone(),
+      quaternion: d.camera.quaternion.clone(),
+      target: d.controls.target.clone(),
+    };
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const front = project(new d.THREE.Vector3(center.x, center.y, box.max.z - 0.001));
+    const frontB = project(new d.THREE.Vector3(center.x + 2, center.y, box.max.z - 0.001));
+    const read = (screen) => {
+      const hit = d.pickFacadeCapPoint(screen.x, screen.y);
+      return hit ? {
+        element: hit.element?.name || null,
+        side: hit.sideDirection?.toArray().map((value) => +value.toFixed(3)) || null,
+        long: hit.longAxis?.toArray().map((value) => +value.toFixed(3)) || null,
+        topY: +hit.topY.toFixed(3),
+      } : null;
+    };
+    const frontRead = read(front);
+    // The back face is only visible from behind, so move the camera there.
+    d.camera.position.set(center.x, center.y, box.min.z - 10);
+    d.controls.target.set(center.x, center.y, box.min.z);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    const back = project(new d.THREE.Vector3(center.x, center.y, box.min.z + 0.001));
+    const backRead = read(back);
+    // Restore the original camera so later placements use the same view.
+    d.camera.position.copy(savedCamera.position);
+    d.camera.quaternion.copy(savedCamera.quaternion);
+    d.controls.target.copy(savedCamera.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    return {
+      beamName: beam.name,
+      beamSize: box.getSize(new d.THREE.Vector3()).toArray().map((value) => +value.toFixed(2)),
+      front: frontRead,
+      back: backRead,
+      frontScreen: front,
+      frontBScreen: frontB,
+    };
+  });
+  expect(probe.front).not.toBeNull();
+  expect(probe.front.element).toBe(probe.beamName);
+  expect(probe.front.long[0]).toBeCloseTo(1, 3);
+  expect(probe.front.long[2]).toBeCloseTo(0, 3);
+  // Clicking the front face aims the profile forward, the back face backward.
+  expect(probe.front.side[2]).toBeGreaterThan(0.9);
+  expect(probe.back.side[2]).toBeLessThan(-0.9);
+
+  const placed = await page.evaluate(({ a, b }) => {
+    const d = globalThis.__holzDebug;
+    const start = d.pickFacadeCapPoint(a.x, a.y);
+    const end = d.pickFacadeCapPoint(b.x, b.y);
+    d.createFacadeCapRow(start, end);
+    const row = d.state.facadeRows[0];
+    if (!row) return null;
+    const sheet = row.group.children.find((child) => child.userData.facadeSheet);
+    const before = sheet.quaternion.clone();
+    // Select the sheet so the row settings (with the flip button) render.
+    d.selectFacadeSheet(sheet);
+    const flip = globalThis.document.querySelector('.facade-flip-btn');
+    flip?.click();
+    const flippedRow = d.state.facadeRows[0];
+    const flippedSheet = flippedRow.group.children.find((child) => child.userData.facadeSheet);
+    return {
+      axisZ: row.params.axisZ,
+      axisX: row.params.axisX,
+      length: row.params.length,
+      elementId: row.params.elementId,
+      flipCapBefore: row.params.flipCap === true,
+      flipButton: Boolean(flip),
+      flipCapAfter: flippedRow.params.flipCap === true,
+      quaternionTurn: before.angleTo(flippedSheet.quaternion),
+    };
+  }, { a: probe.frontScreen, b: probe.frontBScreen });
+  expect(placed).not.toBeNull();
+  expect(placed.elementId).toBe('bsh3');
+  expect(placed.length).toBeCloseTo(2, 1);
+  expect(placed.axisZ[2]).toBeGreaterThan(0.9);
+  expect(placed.flipCapBefore).toBe(false);
+  expect(placed.flipButton).toBe(true);
+  expect(placed.flipCapAfter).toBe(true);
+  expect(placed.quaternionTurn).toBeCloseTo(Math.PI, 2);
+
+  // The HUD flip button reverses the direction for the next placement.
+  await page.locator('#btnFacadeCapFlip').click();
+  await expect(page.locator('#btnFacadeCapFlip')).toHaveAttribute('aria-pressed', 'true');
+  const flipped = await page.evaluate(({ a, b }) => {
+    const d = globalThis.__holzDebug;
+    const start = d.pickFacadeCapPoint(a.x, a.y);
+    const end = d.pickFacadeCapPoint(b.x, b.y);
+    d.createFacadeCapRow(start, end);
+    const rows = d.state.facadeRows;
+    const row = rows[rows.length - 1];
+    return row ? { axisZ: row.params.axisZ, flipCap: row.params.flipCap === true } : null;
+  }, { a: probe.frontScreen, b: probe.frontBScreen });
+  expect(flipped).not.toBeNull();
+  expect(flipped.flipCap).toBe(true);
+  expect(flipped.axisZ[2]).toBeLessThan(-0.9);
+});
+
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');

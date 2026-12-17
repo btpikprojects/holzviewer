@@ -2048,6 +2048,13 @@ function buildFacadeCap(params) {
     const mesh = new THREE.Mesh(geometry, sheetMaterial);
     mesh.position.copy(origin).addScaledVector(axisX, leftOffset);
     mesh.quaternion.setFromRotationMatrix(basis);
+    if (params.flipCap === true) {
+      // A half turn around the local up axis points the profile to the other
+      // side of the board; the profile is symmetric along its run.
+      mesh.quaternion.multiply(
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI),
+      );
+    }
     mesh.userData.ownsFacadeMaterial = ownsMaterial;
 
     const sheetData = {
@@ -5050,6 +5057,7 @@ async function enterFacadeMode() {
   clearFacadeWallCutPreview();
   state.facadeGatesMode = false;
   state.facadeGateFirst = null;
+  state.facadeCapFlip = false;
   clearFacadeGatePreview();
 
   state.facadeRoofMode = state.facadeElement?.placement === 'roof';
@@ -9214,14 +9222,22 @@ function createFacadeCapRow(startHit, endHit) {
   const midpoint = startHit.point.clone().add(endHit.point).multiplyScalar(0.5);
   midpoint.y = 0;
   const perpendicular = new THREE.Vector3(-axisX.z, 0, axisX.x);
-  const front = facadeFrontNormal();
-  if (front && Math.abs(perpendicular.dot(front)) > 0.2) {
-    if (perpendicular.dot(front) < 0) perpendicular.negate();
+  const sideDirection = startHit.sideDirection?.clone?.();
+  if (state.facadeElement?.capFlip === true && sideDirection
+    && sideDirection.lengthSq() > 1e-8) {
+    // The side of the board that was clicked decides where the profile points.
+    if (perpendicular.dot(sideDirection) < 0) perpendicular.negate();
   } else {
-    const toCamera = camera.position.clone().sub(midpoint);
-    toCamera.y = 0;
-    if (perpendicular.dot(toCamera) < 0) perpendicular.negate();
+    const front = facadeFrontNormal();
+    if (front && Math.abs(perpendicular.dot(front)) > 0.2) {
+      if (perpendicular.dot(front) < 0) perpendicular.negate();
+    } else {
+      const toCamera = camera.position.clone().sub(midpoint);
+      toCamera.y = 0;
+      if (perpendicular.dot(toCamera) < 0) perpendicular.negate();
+    }
   }
+  if (state.facadeCapFlip === true) perpendicular.negate();
   const axisZ = perpendicular.normalize();
   const axisY = new THREE.Vector3(0, 1, 0);
   // The profile is extruded along local X, which must form a right-handed
@@ -9278,6 +9294,7 @@ function createFacadeCapRow(startHit, endHit) {
     color: facadeElementColor(state.facadeElement),
     strip: true,
     cap: true,
+    ...(state.facadeCapFlip === true ? { flipCap: true } : {}),
   };
 
   let placed = 0;
@@ -12176,6 +12193,10 @@ function registerFacadeEvents() {
 
   dom.btnFacadeSheets.addEventListener('click', () => {
     setFacadePanelOpen(!state.facadePanelOpen);
+  });
+  dom.btnFacadeCapFlip?.addEventListener('click', () => {
+    state.facadeCapFlip = !state.facadeCapFlip;
+    updateFacadeHud();
   });
   dom.btnCloseFacadeElements.addEventListener('click', () => setFacadePanelOpen(false));
   dom.btnCollapseAllFacadeGroups.addEventListener('click', collapseAllFacadeGroups);

@@ -761,7 +761,7 @@ function pickFacadeBoardEdgePoint(clientX, clientY, edge = 'top') {
   const size = bbox.getSize(new THREE.Vector3());
   const edgeY = edge === 'bottom' ? bbox.min.y : bbox.max.y;
   if (size.y < 0.01) return null;
-  if (Math.max(size.x, size.z) < 0.5) return null;
+  if (Math.max(size.x, size.z) < 0.25) return null;
 
   facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
   facadeRaycaster.near = 0;
@@ -790,11 +790,9 @@ function pickFacadeBoardEdgePoint(clientX, clientY, edge = 'top') {
   if (!hitPoint) hitPoint = pickScenePointAt(clientX, clientY);
   if (!hitPoint) return null;
 
-  const nearEdge = edge === 'bottom'
-    ? hitPoint.y <= edgeY + 0.35
-    : hitPoint.y >= edgeY - 0.35;
-  if (!nearEdge) return null;
-
+  // Any point on the timber is accepted: the cap always sits on its top (or
+  // bottom) edge, so tall posts and beams no longer have to be clicked within
+  // a narrow band near the edge.
   if (resolvedHit) {
     const snapped = snapFacadeEdgePoint(resolvedHit, clientX, clientY);
     const snapOffset = Math.abs(snapped.point.clone().sub(hitPoint).dot(normal));
@@ -808,6 +806,29 @@ function pickFacadeBoardEdgePoint(clientX, clientY, edge = 'top') {
     }
   }
 
+  // True board direction from the timber itself (world-aligned bounding boxes
+  // are wrong for rotated boards), plus the side of the board that was clicked
+  // so cap profiles can point that way.
+  const board = facadeTopCapBoardFrame(resolvedHit?.object || element.object);
+  const longAxis = board?.axis?.clone?.()
+    || (size.x >= size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1));
+  longAxis.y = 0;
+  if (longAxis.lengthSq() < 1e-8) return null;
+  longAxis.normalize();
+  const perpendicular = new THREE.Vector3(-longAxis.z, 0, longAxis.x);
+  // The clicked face decides the side: a click on the front/back face points
+  // the profile that way. A top-face click is ambiguous and keeps the caller's
+  // default.
+  const horizontalNormal = normal.clone();
+  horizontalNormal.y = 0;
+  let sideDirection = null;
+  if (horizontalNormal.lengthSq() > 0.25) {
+    horizontalNormal.normalize();
+    sideDirection = perpendicular.dot(horizontalNormal) < 0
+      ? perpendicular.clone().negate()
+      : perpendicular.clone();
+  }
+
   return {
     point: hitPoint,
     normal,
@@ -819,9 +840,8 @@ function pickFacadeBoardEdgePoint(clientX, clientY, edge = 'top') {
     boardBox: bbox,
     topY: bbox.max.y,
     bottomY: bbox.min.y,
-    longAxis: size.x >= size.z
-      ? new THREE.Vector3(1, 0, 0)
-      : new THREE.Vector3(0, 0, 1),
+    longAxis,
+    sideDirection,
   };
 }
 
@@ -2015,6 +2035,7 @@ function updateFacadeModePanel() {
 function updateFacadeHud() {
   if (!dom.facadeHudText || !dom.facadeHudMeta) return;
   updateFacadeModePanel();
+  if (dom.btnFacadeCapFlip) dom.btnFacadeCapFlip.hidden = true;
 
   if (state.facadeCutMode) {
     if (state.facadeCutKind === 'opening') {
@@ -2168,6 +2189,13 @@ function updateFacadeHud() {
         ? t('facadeCapHintSecond')
         : t('facadeCapHintFirst');
       dom.facadeHudMeta.textContent = t('facadeCapHintMeta');
+    }
+    if (dom.btnFacadeCapFlip && state.facadeElement?.capFlip === true) {
+      dom.btnFacadeCapFlip.hidden = false;
+      dom.btnFacadeCapFlip.textContent = t('facadeCapFlip');
+      dom.btnFacadeCapFlip.title = t('facadeCapFlipHint');
+      dom.btnFacadeCapFlip.setAttribute('aria-pressed', String(state.facadeCapFlip === true));
+      dom.btnFacadeCapFlip.classList.toggle('is-active', state.facadeCapFlip === true);
     }
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
@@ -2903,6 +2931,37 @@ function renderFacadeSheetPanel(openPanel = false) {
       }
     }
     if (!isGatesRow) settings.append(colorButton);
+
+    const capElement = (state.facadeElements || []).find((item) => item.id === rowParams.elementId);
+    if (rowParams.kind === 'blende' && rowParams.cap === true && capElement?.capFlip === true) {
+      const flipButton = document.createElement('button');
+      flipButton.type = 'button';
+      flipButton.className = 'facade-color-btn facade-flip-btn';
+      flipButton.title = t('facadeCapFlipHint');
+      const flipDot = document.createElement('span');
+      flipDot.className = 'facade-color-dot';
+      flipDot.style.background = 'transparent';
+      flipDot.style.border = '1px dashed var(--muted)';
+      const flipLabel = document.createElement('span');
+      flipLabel.className = 'facade-setting-label';
+      flipLabel.textContent = t('facadeCapFlip');
+      const flipState = document.createElement('span');
+      flipState.className = 'facade-color-name';
+      flipState.textContent = rowParams.flipCap === true ? t('facadeCapFlipOn') : t('facadeCapFlipOff');
+      flipButton.append(flipDot, flipLabel, flipState);
+      flipButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const before = cloneFacadeParams(row.params);
+        const next = cloneFacadeParams(row.params);
+        next.flipCap = before.flipCap !== true;
+        replaceFacadeAnyRow(rowIndex, before);
+        recordHistoryAction(t('historyFacade'), () => {
+          replaceFacadeAnyRow(rowIndex, next);
+        });
+      });
+      settings.append(flipButton);
+    }
+
     settings.append(createFacadeCoordinateSettings(row, rowIndex));
     if (rowParams.kind !== 'base' && (!rowParams.cap || rowParams.under)) {
       settings.prepend(offsetRow);
