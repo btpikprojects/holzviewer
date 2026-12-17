@@ -318,7 +318,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     canvasPress = null;
     return;
   }
-  if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
+  if ((!state.hasModel && !state.cameraPlacement) || !event.isPrimary || event.button !== 0) return;
   if (startFacadeBaseDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -465,6 +465,11 @@ window.addEventListener('pointerup', (event) => {
   }
 
   if (press.moved || performance.now() - press.time > 900) return;
+
+  if (state.cameraPlacement) {
+    commitCameraPlacement(event.clientX, event.clientY);
+    return;
+  }
 
   if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
     if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
@@ -642,12 +647,12 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.code === 'KeyQ' || event.code === 'BracketLeft' || event.code === 'ArrowLeft') {
       event.preventDefault();
-      rotateCameraPlacement(1, 'yaw');
+      rotateCameraPlacement(1, event.shiftKey ? 'roll' : 'yaw');
       return;
     }
     if (event.code === 'KeyE' || event.code === 'BracketRight' || event.code === 'ArrowRight') {
       event.preventDefault();
-      rotateCameraPlacement(-1, 'yaw');
+      rotateCameraPlacement(-1, event.shiftKey ? 'roll' : 'yaw');
       return;
     }
     if (event.code === 'ArrowUp') {

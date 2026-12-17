@@ -100,6 +100,12 @@ After a Move, Length/width, or Rotate handle drag, the row change panel opens wi
 
 Every facade row supports local X/Y/Z rotation through the generic row transform. A row stores an optional `rotation` quaternion and a `rotationPivot` point in its params; `buildFacadeAnyRow` builds the row in its base `origin`/axes and then applies the rotation to the finished group, rotating internal clipping planes with it. New row builders must build in the base frame and must not bake the rotation into their own geometry; they inherit rotation, persistence, rings, and fields by going through `buildFacadeAnyRow`. Any plane that must stay in world space is marked `userCut`; UI that reads row positions uses `facadeRowFrame`/`facadeRowBaseRay`. Old payloads without `rotation`/`rotationPivot` load unchanged.
 
+## Cameras
+
+The `Камеры` library places Hikvision turret, panorama, fisheye and mini-dome cameras plus wall mounts on model surfaces, ceilings, ground or mounts. Plain `LMB` drag always orbits the 3D view around the cursor, including while a camera is being placed. `Alt+LMB` drag rotates a camera's view (pan/tilt for adjustable heads; around its own optical axis for fixed cameras), `Alt+Shift+LMB` (or `Alt+LMB` on fixed cameras) rolls any camera around its own axis, and `Q`/`E` (plus arrows for aim, `Shift+Q`/`E` for roll) adjust placement. Every live view tile has roll buttons in addition to pan/tilt for adjustable cameras, and a fixed fisheye also offers roll and reset.
+
+A placed camera or mount can be selected by clicking it in 3D; after deselecting and selecting it again, the selection bar still provides roll buttons, `Alt+LMB` view rotation, `Alt+Shift+LMB` roll, and `Переставить` to move the same camera to another surface by clicking it (original hidden until commit, `Esc` cancels). Camera roll, aim and moves are captured in the undo/redo history.
+
 ## Walk mode
 
 `F` enters walk mode in first person on a sidewalk around the model. Movement uses `WASD` or the arrow keys, `Shift` runs, the mouse looks around, `Space` jumps, `V` (or the HUD view button) switches between first and third person, and `Esc` exits. Watch for the `E` hint near the Porsche Taycan GTS: `E` gets in and out; while driving `W` accelerates, `S` brakes/reverses, `A`/`D` steer, and `V` switches between the cockpit and chase views. The player has gravity, lands back on floors and collider tops, and can step over curbs up to 32 cm.

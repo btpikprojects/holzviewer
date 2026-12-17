@@ -206,9 +206,11 @@ test('mounts hold attached cameras, panorama and fisheye render with their nativ
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.aimPitch)).toBeLessThan(-0.2);
   const pitchAfterUp = await page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement.aimPitch);
   await page.mouse.move(430, 410);
+  await page.keyboard.down('Alt');
   await page.mouse.down();
   await page.mouse.move(520, 440, { steps: 6 });
   await page.mouse.up();
+  await page.keyboard.up('Alt');
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.aimYaw)).not.toBe(yawAfterQ);
   expect(await page.evaluate(() => globalThis.__holzDebug.state.cameras.length)).toBe(4);
   await page.keyboard.press('Escape');
@@ -243,6 +245,14 @@ test('mounts hold attached cameras, panorama and fisheye render with their nativ
     return corner === 0 && center > 60;
   }), null, { timeout: 10000 }).toBe(true);
 
+  await page.locator('#cameraFeeds .camera-roll-btn').first().click();
+  const rolled = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return d.state.cameras.filter((item) => item.kind === 'camera').map((item) => Math.abs(item.roll || 0));
+  });
+  expect(rolled[0]).toBeGreaterThan(0.1);
+  expect(await page.evaluate(() => [...globalThis.document.querySelectorAll('.camera-tile')].every((tile) => tile.querySelectorAll('.camera-roll-btn').length >= 2))).toBe(true);
+
   await page.locator('#btnCameraViewClose').click();
   await expect(page.locator('body')).not.toHaveClass(/camera-view-open/);
 });
@@ -270,10 +280,13 @@ test('placement aim drag, undo and redo work on cameras', async ({ page }) => {
   await page.mouse.move(wallPoint.x, wallPoint.y);
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.valid === true)).toBe(true);
 
-  // Drag while placing turns the camera head instead of placing it.
+  // Alt+LMB drag while placing turns the camera head instead of placing it.
+  await page.mouse.move(wallPoint.x, wallPoint.y);
+  await page.keyboard.down('Alt');
   await page.mouse.down();
   await page.mouse.move(wallPoint.x + 80, wallPoint.y + 30, { steps: 6 });
   await page.mouse.up();
+  await page.keyboard.up('Alt');
   await expect.poll(() => page.evaluate(() => Math.abs(globalThis.__holzDebug.state.cameraPlacement?.aimYaw || 0))).toBeGreaterThan(0.3);
   const dragged = await page.evaluate(() => ({
     aimYaw: globalThis.__holzDebug.state.cameraPlacement.aimYaw,
@@ -566,6 +579,234 @@ test('coverage preview starts at each lens, follows aim and is clipped by obstac
   await expect(page.locator('body')).not.toHaveClass(/camera-coverage-on/);
   await expect(page.locator('#cameraCoverageHud')).toBeHidden();
   expect(await page.evaluate(() => globalThis.__holzDebug.cameraCoverageGroup.visible)).toBe(false);
+});
+
+test('camera view rotates with Alt+LMB while placing, plain LMB orbits the scene, and Alt+Shift+LMB rolls', async ({ page }) => {
+  await loadGableFixture(page);
+  const wallPoint = await projectWorld(page, 5, 2.2, 0.8);
+  await page.locator('#btnCameras').click();
+  await page.locator('.camera-card[data-camera-item="turret-8mp"]').click();
+  await expect(page.locator('body')).toHaveClass(/camera-placing/);
+  await page.mouse.move(wallPoint.x, wallPoint.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.valid === true)).toBe(true);
+
+  const viewBefore = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      position: d.camera.position.toArray(),
+      quaternion: d.camera.quaternion.toArray(),
+    };
+  });
+
+  // Plain LMB drag during placement rotates the 3D view and keeps placement active.
+  await page.mouse.down();
+  await page.mouse.move(wallPoint.x + 70, wallPoint.y + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate((before) => {
+    const d = globalThis.__holzDebug;
+    return d.camera.position.toArray().some((value, index) => Math.abs(value - before.position[index]) > 0.05)
+      || d.camera.quaternion.toArray().some((value, index) => Math.abs(value - before.quaternion[index]) > 0.01);
+  }, viewBefore)).toBe(true);
+  const afterOrbit = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      aimYaw: d.state.cameraPlacement?.aimYaw || 0,
+      aimPitch: d.state.cameraPlacement?.aimPitch || 0,
+      count: d.state.cameras.length,
+      placing: globalThis.document.body.classList.contains('camera-placing'),
+    };
+  });
+  expect(afterOrbit).toEqual({ aimYaw: 0, aimPitch: 0, count: 0, placing: true });
+
+  // Alt+LMB rotates the camera view (aim) instead of orbiting the scene.
+  const point = await projectWorld(page, 5, 2.2, 0.8);
+  await page.mouse.move(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.valid === true)).toBe(true);
+  const orbitPosition = await page.evaluate(() => globalThis.__holzDebug.camera.position.toArray());
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(point.x + 70, point.y + 28, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(() => page.evaluate(() => Math.abs(globalThis.__holzDebug.state.cameraPlacement?.aimYaw || 0))).toBeGreaterThan(0.3);
+  const afterAim = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      aimYaw: d.state.cameraPlacement.aimYaw,
+      aimPitch: d.state.cameraPlacement.aimPitch,
+      count: d.state.cameras.length,
+      orbit: d.camera.position.toArray(),
+    };
+  });
+  expect(afterAim.aimPitch).toBeGreaterThan(0.1);
+  expect(afterAim.count).toBe(0);
+  expect(afterAim.orbit.every((value, index) => Math.abs(value - orbitPosition[index]) < 1e-6)).toBe(true);
+
+  // Alt+Shift+LMB spins every camera around its optical axis (roll) during placement.
+  await page.mouse.move(point.x + 20, point.y + 20);
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.move(point.x + 100, point.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
+  await expect.poll(() => page.evaluate(() => Math.abs(globalThis.__holzDebug.state.cameraPlacement?.roll || 0))).toBeGreaterThan(0.2);
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement.aimYaw)).toBeCloseTo(afterAim.aimYaw, 5);
+
+  const placementRoll = await page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement.roll);
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameras.length)).toBe(1);
+  const placed = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const record = d.state.cameras[0];
+    return {
+      aimYaw: record.aimYaw,
+      aimPitch: record.aimPitch,
+      roll: record.roll,
+      selected: d.state.cameraSelected === record.id,
+    };
+  });
+  expect(placed.aimYaw).toBeCloseTo(afterAim.aimYaw, 5);
+  expect(placed.aimPitch).toBeCloseTo(afterAim.aimPitch, 5);
+  expect(placed.roll).toBeCloseTo(placementRoll, 5);
+  expect(placed.selected).toBe(true);
+});
+
+test('all cameras roll around their axis after reselecting, rotate view with Alt+LMB, and can be moved', async ({ page }) => {
+  await loadGableFixture(page);
+  await placeFromLibrary(page, 'turret-8mp', await projectWorld(page, 5, 2.4, -1.0));
+  const recordId = await page.evaluate(() => globalThis.__holzDebug.state.cameras[0].id);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/camera-selected/);
+
+  const center = await projectRecordCenter(page, recordId);
+  await page.mouse.click(center.x, center.y);
+  await expect(page.locator('body')).toHaveClass(/camera-selected/);
+  await expect(page.locator('#btnCameraSelectedMove')).toBeVisible();
+  await expect(page.locator('#btnCameraSelectedRollLeft')).toBeVisible();
+  await expect(page.locator('#btnCameraSelectedRollRight')).toBeVisible();
+
+  await page.locator('#btnCameraSelectedRollRight').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameras[0].roll || 0)).toBeGreaterThan(0.2);
+  await page.locator('#btnCameraSelectedRollLeft').click();
+  await expect.poll(() => page.evaluate(() => Math.abs(globalThis.__holzDebug.state.cameras[0].roll || 0))).toBeLessThan(1e-6);
+
+  // Alt+Shift+LMB rolls the reselected camera around its own axis on the canvas.
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.mouse.move(620, 360);
+  await page.mouse.down();
+  await page.mouse.move(700, 360, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
+  await expect.poll(() => page.evaluate(() => Math.abs(globalThis.__holzDebug.state.cameras[0].roll || 0))).toBeGreaterThan(0.2);
+  const rollBeforeAim = await page.evaluate(() => globalThis.__holzDebug.state.cameras[0].roll);
+
+  // Alt+LMB rotates the selected camera view without orbiting the scene.
+  const beforeAim = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      aimYaw: d.state.cameras[0].aimYaw || 0,
+      aimPitch: d.state.cameras[0].aimPitch || 0,
+      orbit: d.camera.position.toArray(),
+    };
+  });
+  await page.keyboard.down('Alt');
+  await page.mouse.move(620, 360);
+  await page.mouse.down();
+  await page.mouse.move(700, 390, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(() => page.evaluate((before) => {
+    const record = globalThis.__holzDebug.state.cameras[0];
+    return Math.abs((record.aimYaw || 0) - before.aimYaw) > 0.3 && Math.abs((record.aimPitch || 0) - before.aimPitch) > 0.1;
+  }, beforeAim)).toBe(true);
+  const afterAim = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    return {
+      roll: d.state.cameras[0].roll,
+      orbit: d.camera.position.toArray(),
+    };
+  });
+  expect(afterAim.roll).toBeCloseTo(rollBeforeAim, 6);
+  expect(afterAim.orbit.every((value, index) => Math.abs(value - beforeAim.orbit[index]) < 1e-6)).toBe(true);
+
+  // Reposition the camera through the selection bar without creating a second record.
+  const oldPosition = await page.evaluate(() => globalThis.__holzDebug.state.cameras[0].group.position.toArray());
+  await page.locator('#btnCameraSelectedMove').click();
+  await expect(page.locator('body')).toHaveClass(/camera-placing/);
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.cameras[0].group.visible)).toBe(false);
+  const newPoint = await projectWorld(page, 5, 2.2, 0.9);
+  await page.mouse.move(newPoint.x, newPoint.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement?.valid === true)).toBe(true);
+  const historyBefore = await page.evaluate(() => globalThis.__holzDebug.state.historyUndo.length);
+  await page.mouse.click(newPoint.x, newPoint.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.cameraPlacement === null)).toBe(true);
+  const moved = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const record = d.state.cameras[0];
+    return {
+      id: record.id,
+      count: d.state.cameras.length,
+      position: record.group.position.toArray(),
+      visible: record.group.visible,
+      selected: d.state.cameraSelected === record.id,
+      history: d.state.historyUndo.length,
+    };
+  });
+  expect(moved.id).toBe(recordId);
+  expect(moved.count).toBe(1);
+  expect(moved.visible).toBe(true);
+  expect(moved.selected).toBe(true);
+  expect(moved.history).toBe(historyBefore + 1);
+  expect(Math.hypot(...moved.position.map((value, index) => value - oldPosition[index]))).toBeGreaterThan(0.1);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(({ id, oldPosition: old }) => {
+    const record = globalThis.__holzDebug.state.cameras.find((item) => item.id === id);
+    if (!record) return false;
+    return Math.hypot(...record.group.position.toArray().map((value, index) => value - old[index])) < 1e-4;
+  }, { id: recordId, oldPosition })).toBe(true);
+});
+
+test('all camera types support roll in the live view, including fixed fisheye cameras', async ({ page }) => {
+  await loadGableFixture(page);
+  const turretId = await placeDirect(page, 'turret-8mp', [5, 2.6, -1.4], [-1, 0, 0]);
+  const fisheyeId = await placeDirect(page, 'fisheye-12mp', [5, 1.8, 1.2], [-1, 0, 0]);
+  await page.evaluate(() => globalThis.__holzDebug.clearCameraSelection?.());
+  await page.locator('#btnCameraView').click();
+  await expect(page.locator('.camera-tile')).toHaveCount(2);
+  const lensQuaternionBefore = await page.evaluate((ids) => Object.fromEntries(ids.map((id) => {
+    const d = globalThis.__holzDebug;
+    const record = d.state.cameras.find((item) => item.id === id);
+    record.group.updateMatrixWorld(true);
+    return [id, record.lensNode.getWorldQuaternion(new d.THREE.Quaternion()).toArray()];
+  })), [turretId, fisheyeId]);
+  for (const id of [turretId, fisheyeId]) {
+    const tile = page.locator(`.camera-tile[data-camera-id="${id}"]`);
+    await expect(tile.locator('.camera-roll-btn')).toHaveCount(id === turretId ? 2 : 3);
+    await tile.locator('[data-camera-action="roll-right"]').click();
+  }
+  await expect.poll(() => page.evaluate(({ ids, before }) => ids.every((id) => {
+    const d = globalThis.__holzDebug;
+    const record = d.state.cameras.find((item) => item.id === id);
+    if (!record || Math.abs(record.roll || 0) <= 0.2) return false;
+    record.group.updateMatrixWorld(true);
+    const q = record.lensNode.getWorldQuaternion(new d.THREE.Quaternion());
+    const q0 = new d.THREE.Quaternion().fromArray(before[id]);
+    return q.angleTo(q0) > 0.2;
+  }), { ids: [turretId, fisheyeId], before: lensQuaternionBefore })).toBe(true);
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    for (const record of d.state.cameras) d.applyCameraAimLive(record, record.aimYaw || 0, record.aimPitch || 0, 0);
+  });
+  await expect.poll(() => page.evaluate((ids) => ids.every((id) => {
+    const record = globalThis.__holzDebug.state.cameras.find((item) => item.id === id);
+    return Math.abs(record?.roll || 0) < 1e-6;
+  }), [turretId, fisheyeId])).toBe(true);
+  await page.locator('#btnCameraViewClose').click();
 });
 
 test('placed camera or mount can be selected in 3D and removed with Delete', async ({ page }) => {

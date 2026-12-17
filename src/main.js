@@ -2905,7 +2905,6 @@ function updateWalkCarCamera() {
 
 const CAMERA_AXIS_X = new THREE.Vector3(1, 0, 0);
 const CAMERA_AXIS_Y = new THREE.Vector3(0, 1, 0);
-const CAMERA_AXIS_Z = new THREE.Vector3(0, 0, 1);
 const CAMERA_MODEL_YAW_STEP = Math.PI / 12;
 
 let cameraSharedMaterials = null;
@@ -3358,14 +3357,14 @@ function buildMount140Model() {
   return group;
 }
 
-function cameraApplyModelAim(model, yaw = 0, pitch = 0) {
+function cameraApplyModelAim(model, yaw = 0, pitch = 0, roll = 0) {
   const head = model?.userData?.aimHead;
   const mode = model?.userData?.aimMode;
   if (!head || mode === 'fixed') return;
   if (mode === 'head') {
-    head.rotation.set((model.userData.aimBaseTilt || 0) + pitch, yaw, 0, 'YXZ');
+    head.rotation.set((model.userData.aimBaseTilt || 0) + pitch, yaw, roll, 'YXZ');
   } else if (mode === 'lens') {
-    head.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    head.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
   }
 }
 
@@ -3426,11 +3425,13 @@ let cameraPlacementTransform = null;
 let cameraPlacementBase = null;
 let cameraPlacementClient = null;
 let cameraPlacementPress = null;
+let cameraSelectedDrag = null;
 let cameraSelectionBoxHelper = null;
 let cameraApplyingHistory = false;
 
 const CAMERA_AIM_DRAG_RADIANS_PER_PX = 0.009;
-const CAMERA_ROLL_DRAG_STEPS_PER_PX = 0.018;
+const CAMERA_ROLL_DRAG_RADIANS_PER_PX = 0.009;
+const CAMERA_ROLL_STEP_RADIANS = Math.PI / 12;
 
 function cameraItemLabel(item) {
   return item?.label?.[language] || item?.label?.ru || item?.productName || '';
@@ -3477,20 +3478,57 @@ function cameraClampAim(item, yaw = 0, pitch = 0) {
 function cameraAimReadout(record) {
   const yawDeg = Math.round(THREE.MathUtils.radToDeg(record?.aimYaw || 0));
   const pitchDeg = Math.round(THREE.MathUtils.radToDeg(record?.aimPitch || 0));
+  const rollDeg = Math.round(THREE.MathUtils.radToDeg(record?.roll || 0));
   const formatAngle = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}°`;
-  return `PAN ${formatAngle(yawDeg)} · TILT ${formatAngle(pitchDeg)}`;
+  return `PAN ${formatAngle(yawDeg)} · TILT ${formatAngle(pitchDeg)} · ROLL ${formatAngle(rollDeg)}`;
+}
+
+function cameraApplyRecordOrientation(record, previousRoll = record.roll || 0) {
+  if (!record || record.kind !== 'camera') return;
+  const item = getCameraItem(record.itemId);
+  if (item?.aim) {
+    cameraApplyModelAim(record.group, record.aimYaw || 0, record.aimPitch || 0, record.roll || 0);
+  } else {
+    const delta = (Number(record.roll) || 0) - (Number(previousRoll) || 0);
+    if (Math.abs(delta) > 1e-9) record.group.rotateZ(delta);
+  }
+  record.group.updateMatrixWorld(true);
+}
+
+// Applies a live view change (pan/tilt for aim heads, roll around the optical
+// axis for every camera) to the placed model and its dependent helpers.
+function cameraApplyViewLive(record, yaw, pitch, roll = record.roll || 0) {
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || record.kind !== 'camera' || !item) return false;
+  const clamped = item.aim ? cameraClampAim(item, yaw, pitch) : { yaw: 0, pitch: 0 };
+  const nextRoll = Number(roll) || 0;
+  if (Math.abs(clamped.yaw - (record.aimYaw || 0)) < 1e-7
+    && Math.abs(clamped.pitch - (record.aimPitch || 0)) < 1e-7
+    && Math.abs(nextRoll - (record.roll || 0)) < 1e-7) {
+    return false;
+  }
+  const previousRoll = record.roll || 0;
+  record.aimYaw = clamped.yaw;
+  record.aimPitch = clamped.pitch;
+  record.roll = nextRoll;
+  cameraApplyRecordOrientation(record, previousRoll);
+  if (state.cameraSelected === record.id) updateCameraSelectionHelper(record);
+  if (state.cameraCoverage) markCameraCoverageDirty(record.id);
+  markCameraFeedDirty(record.id);
+  updateCameraAimUi(record);
+  return true;
 }
 
 function cameraApplyRecordAim(record, options = {}) {
   if (!record || record.kind !== 'camera') return;
   const item = getCameraItem(record.itemId);
+  const previousRoll = record.roll || 0;
   if (item?.aim) {
     const clamped = cameraClampAim(item, record.aimYaw, record.aimPitch);
     record.aimYaw = clamped.yaw;
     record.aimPitch = clamped.pitch;
-    cameraApplyModelAim(record.group, clamped.yaw, clamped.pitch);
   }
-  record.group.updateMatrixWorld(true);
+  cameraApplyRecordOrientation(record, previousRoll);
   if (state.cameraSelected === record.id && !options.silent) updateCameraSelectionHelper(record);
   if (state.cameraCoverage && !options.silent) markCameraCoverageDirty(record.id);
 }
@@ -3617,18 +3655,10 @@ function cameraBuildPlacementTransform(base, item, placement) {
   const aim = item?.aim
     ? cameraClampAim(item, placement?.aimYaw || 0, placement?.aimPitch || 0)
     : { yaw: 0, pitch: 0 };
-  const quaternion = base.baseQuaternion.clone();
-  if (!item?.aim) {
-    const yawStep = Number(placement?.yawStep) || 0;
-    const yawQuaternion = new THREE.Quaternion().setFromAxisAngle(
-      CAMERA_AXIS_Z,
-      yawStep * CAMERA_MODEL_YAW_STEP,
-    );
-    quaternion.multiply(yawQuaternion).normalize();
-  }
+  const roll = Number(placement?.roll) || 0;
   return {
     position: base.position.clone(),
-    quaternion,
+    quaternion: base.baseQuaternion.clone(),
     snap: base.snap.clone(),
     normal: base.normal.clone(),
     attached: base.attached,
@@ -3636,6 +3666,7 @@ function cameraBuildPlacementTransform(base, item, placement) {
     baseQuaternion: base.baseQuaternion.clone(),
     aimYaw: aim.yaw,
     aimPitch: aim.pitch,
+    roll,
   };
 }
 
@@ -3821,9 +3852,35 @@ function updateCameraSelectionUi() {
   const isCamera = record.kind === 'camera';
   if (dom.btnCameraSelectedView) dom.btnCameraSelectedView.hidden = !isCamera;
   dom.btnCameraSelectedViewLabel.textContent = t('cameraSelectedView');
+  if (dom.btnCameraSelectedMove) {
+    dom.btnCameraSelectedMove.hidden = !isCamera;
+    dom.btnCameraSelectedMove.title = t('cameraSelectedMoveHint');
+    dom.btnCameraSelectedMove.setAttribute('aria-label', t('cameraSelectedMoveHint'));
+  }
+  if (dom.btnCameraSelectedMoveLabel) dom.btnCameraSelectedMoveLabel.textContent = t('cameraSelectedMove');
+  if (dom.btnCameraSelectedRollLeft) {
+    dom.btnCameraSelectedRollLeft.hidden = !isCamera;
+    dom.btnCameraSelectedRollLeft.title = t('cameraRollLeft');
+    dom.btnCameraSelectedRollLeft.setAttribute('aria-label', t('cameraRollLeft'));
+  }
+  if (dom.btnCameraSelectedRollRight) {
+    dom.btnCameraSelectedRollRight.hidden = !isCamera;
+    dom.btnCameraSelectedRollRight.title = t('cameraRollRight');
+    dom.btnCameraSelectedRollRight.setAttribute('aria-label', t('cameraRollRight'));
+  }
   dom.btnCameraSelectedDeleteLabel.textContent = t('cameraSelectedDelete');
   dom.btnCameraSelectedClose.setAttribute('aria-label', t('cameraSelectedClose'));
   updateCameraSelectionHelper(record);
+}
+
+function rotateSelectedCameraRoll(direction) {
+  const record = state.cameraSelected ? cameraRecordById(state.cameraSelected) : null;
+  if (!record || record.kind !== 'camera') return false;
+  const delta = (Number(direction) || 0) * CAMERA_ROLL_STEP_RADIANS;
+  recordHistoryAction(t('historyCameraRoll'), () => {
+    cameraApplyViewLive(record, record.aimYaw || 0, record.aimPitch || 0, (record.roll || 0) + delta);
+  }, { force: true });
+  return true;
 }
 
 function clearCameraSelection() {
@@ -3895,6 +3952,7 @@ function placeCameraObject(itemId, transform, options = {}) {
   const aim = item.aim
     ? cameraClampAim(item, options.aimYaw ?? transform?.aimYaw ?? 0, options.aimPitch ?? transform?.aimPitch ?? 0)
     : { yaw: 0, pitch: 0 };
+  const roll = Number(options.roll ?? transform?.roll ?? 0) || 0;
   const record = {
     id: recordId,
     itemId: item.id,
@@ -3907,6 +3965,7 @@ function placeCameraObject(itemId, transform, options = {}) {
     anchorQuaternion: quaternion.clone(),
     aimYaw: aim.yaw,
     aimPitch: aim.pitch,
+    roll,
   };
   group.userData.cameraObjectId = record.id;
   group.traverse((child) => {
@@ -3921,8 +3980,10 @@ function placeCameraObject(itemId, transform, options = {}) {
   });
 
   cameraRigGroup.add(group);
-  if (item.aim) cameraApplyModelAim(group, record.aimYaw, record.aimPitch);
+  if (item.aim) cameraApplyModelAim(group, record.aimYaw, record.aimPitch, record.roll);
+  else if (roll) group.rotateZ(roll);
   group.updateMatrixWorld(true);
+  record.anchorQuaternion.copy(group.quaternion);
   state.cameras.push(record);
   if (!cameraApplyingHistory) {
     updateCameraCounts();
@@ -4008,6 +4069,7 @@ function cameraCaptureHistoryState() {
     attachedTo: record.attachedTo || null,
     aimYaw: record.aimYaw || 0,
     aimPitch: record.aimPitch || 0,
+    roll: record.roll || 0,
   }));
 }
 
@@ -4030,6 +4092,7 @@ function cameraApplyHistoryState(cameraSnapshot, selectedId) {
             attachedTo: entry.attachedTo,
             aimYaw: entry.aimYaw,
             aimPitch: entry.aimPitch,
+            roll: entry.roll || 0,
             silent: true,
           },
         );
@@ -4041,8 +4104,10 @@ function cameraApplyHistoryState(cameraSnapshot, selectedId) {
         record.attachedTo = entry.attachedTo || null;
         record.aimYaw = entry.aimYaw || 0;
         record.aimPitch = entry.aimPitch || 0;
+        record.roll = entry.roll || 0;
         const item = getCameraItem(record.itemId);
-        if (item?.aim) cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch);
+        if (item?.aim) cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch, record.roll);
+        record.group.visible = true;
         record.group.updateMatrixWorld(true);
       }
     }
@@ -4073,17 +4138,27 @@ function cameraApplyHistoryState(cameraSnapshot, selectedId) {
 
 function cancelCameraPlacement() {
   if (!state.cameraPlacement && !cameraPlacementGhost) return;
+  const placement = state.cameraPlacement;
   disposeCameraPlacementGhost();
   cameraPlacementTransform = null;
   cameraPlacementBase = null;
   cameraPlacementClient = null;
   cameraPlacementPress = null;
+  cameraSelectedDrag = null;
   state.cameraPlacement = null;
   document.body.classList.remove('camera-placing');
   dom.cameraPlaceHud?.classList.remove('is-invalid');
+  if (placement?.repositionId) {
+    const record = cameraRecordById(placement.repositionId);
+    if (record) {
+      record.group.visible = true;
+      record.group.updateMatrixWorld(true);
+      selectCameraObject(record.id);
+    }
+  }
 }
 
-function startCameraPlacement(itemId) {
+function startCameraPlacement(itemId, options = {}) {
   const item = getCameraItem(itemId);
   if (!item) return false;
   cancelCameraPlacement();
@@ -4113,15 +4188,20 @@ function startCameraPlacement(itemId) {
 
   cameraPlacementTransform = null;
   cameraPlacementClient = null;
+  const initialAim = item.aim
+    ? cameraClampAim(item, options.initialAimYaw || 0, options.initialAimPitch || 0)
+    : { yaw: 0, pitch: 0 };
   state.cameraPlacement = {
     itemId: item.id,
     kind: item.kind,
-    yawStep: 0,
-    aimYaw: 0,
-    aimPitch: 0,
+    roll: Number(options.initialRoll) || 0,
+    aimYaw: initialAim.yaw,
+    aimPitch: initialAim.pitch,
     valid: false,
     attached: false,
     attachMountId: null,
+    repositionId: options.repositionId || null,
+    repositionBefore: options.repositionBefore || null,
   };
   document.body.classList.add('camera-placing');
   updateCameraPlaceHud();
@@ -4130,6 +4210,57 @@ function startCameraPlacement(itemId) {
   const centerY = dom.canvas.getBoundingClientRect().top + dom.canvas.clientHeight * 0.5;
   updateCameraPlacementPreview(centerX, centerY);
   return true;
+}
+
+function startCameraReposition(id) {
+  const record = cameraRecordById(id);
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || record.kind !== 'camera' || !item) return false;
+  const before = captureHistoryState();
+  const started = startCameraPlacement(item.id, {
+    repositionId: record.id,
+    repositionBefore: before,
+    initialAimYaw: record.aimYaw || 0,
+    initialAimPitch: record.aimPitch || 0,
+    initialRoll: record.roll || 0,
+  });
+  if (!started) return false;
+  const active = cameraRecordById(record.id);
+  if (active) {
+    active.group.visible = false;
+    active.group.updateMatrixWorld(true);
+  }
+  return true;
+}
+
+function applyCameraRecordTransform(record, item, transform) {
+  if (!record || !item) return null;
+  const position = transform.position?.isVector3
+    ? transform.position.clone()
+    : new THREE.Vector3().fromArray(transform.position || [0, 0, 0]);
+  const quaternion = transform.quaternion?.isQuaternion
+    ? transform.quaternion.clone()
+    : new THREE.Quaternion().fromArray(transform.quaternion || [0, 0, 0, 1]);
+  const aim = item.aim
+    ? cameraClampAim(item, transform.aimYaw ?? record.aimYaw ?? 0, transform.aimPitch ?? record.aimPitch ?? 0)
+    : { yaw: 0, pitch: 0 };
+  const roll = Number(transform.roll ?? record.roll ?? 0) || 0;
+  record.group.visible = true;
+  record.group.position.copy(position);
+  record.group.quaternion.copy(quaternion).normalize();
+  record.attachedTo = transform.attached ? (transform.mountId || null) : null;
+  record.anchorPosition.copy(position);
+  record.anchorQuaternion.copy(quaternion);
+  record.aimYaw = aim.yaw;
+  record.aimPitch = aim.pitch;
+  record.roll = roll;
+  if (item.aim) cameraApplyModelAim(record.group, aim.yaw, aim.pitch, roll);
+  else if (roll) record.group.rotateZ(roll);
+  record.anchorQuaternion.copy(record.group.quaternion);
+  record.group.updateMatrixWorld(true);
+  markCameraFeedDirty(record.id);
+  if (state.cameraCoverage) markCameraCoverageDirty(record.id);
+  return record;
 }
 
 function applyCameraPlacementOrientation(base = cameraPlacementBase) {
@@ -4148,7 +4279,8 @@ function applyCameraPlacementOrientation(base = cameraPlacementBase) {
   state.cameraPlacement.attachMountId = transform.mountId;
   cameraPlacementGhost.position.copy(transform.position);
   cameraPlacementGhost.quaternion.copy(transform.quaternion);
-  cameraApplyModelAim(cameraPlacementGhost, transform.aimYaw, transform.aimPitch);
+  if (item.aim) cameraApplyModelAim(cameraPlacementGhost, transform.aimYaw, transform.aimPitch, transform.roll);
+  else if (transform.roll) cameraPlacementGhost.rotateZ(transform.roll);
   cameraPlacementGhost.visible = true;
   if (cameraPlacementRing) {
     cameraPlacementRing.visible = !transform.attached;
@@ -4191,7 +4323,7 @@ function rotateCameraPlacement(deltaSteps, axis = 'yaw') {
   if (!state.cameraPlacement) return;
   const item = getCameraItem(state.cameraPlacement.itemId);
   if (!item) return;
-  const step = cameraAimStep(item);
+  const step = item.aim ? cameraAimStep(item) : CAMERA_MODEL_YAW_STEP;
   if (item.aim) {
     if (axis === 'pitch') {
       state.cameraPlacement.aimPitch = THREE.MathUtils.clamp(
@@ -4199,6 +4331,8 @@ function rotateCameraPlacement(deltaSteps, axis = 'yaw') {
         THREE.MathUtils.degToRad(item.aim.pitchMin),
         THREE.MathUtils.degToRad(item.aim.pitchMax),
       );
+    } else if (axis === 'roll') {
+      state.cameraPlacement.roll = (Number(state.cameraPlacement.roll) || 0) + deltaSteps * step;
     } else {
       state.cameraPlacement.aimYaw = THREE.MathUtils.clamp(
         (state.cameraPlacement.aimYaw || 0) + deltaSteps * step,
@@ -4206,8 +4340,8 @@ function rotateCameraPlacement(deltaSteps, axis = 'yaw') {
         THREE.MathUtils.degToRad(item.aim.yawLimit),
       );
     }
-  } else if (axis === 'yaw') {
-    state.cameraPlacement.yawStep = (Number(state.cameraPlacement.yawStep) || 0) + deltaSteps;
+  } else if (axis === 'yaw' || axis === 'roll') {
+    state.cameraPlacement.roll = (Number(state.cameraPlacement.roll) || 0) + deltaSteps * step;
   }
   if (cameraPlacementBase && state.cameraPlacement.valid) {
     applyCameraPlacementOrientation(cameraPlacementBase);
@@ -4228,6 +4362,7 @@ function commitCameraPlacement(clientX, clientY) {
     return null;
   }
   const item = getCameraItem(state.cameraPlacement.itemId);
+  const placement = state.cameraPlacement;
   const transform = {
     position: cameraPlacementTransform.position.clone(),
     quaternion: cameraPlacementTransform.quaternion.clone(),
@@ -4235,7 +4370,20 @@ function commitCameraPlacement(clientX, clientY) {
     mountId: cameraPlacementTransform.mountId,
     aimYaw: cameraPlacementTransform.aimYaw,
     aimPitch: cameraPlacementTransform.aimPitch,
+    roll: cameraPlacementTransform.roll,
   };
+  if (placement.repositionId) {
+    const record = cameraRecordById(placement.repositionId);
+    const before = placement.repositionBefore;
+    cancelCameraPlacement();
+    if (!record) return null;
+    applyCameraRecordTransform(record, item, transform);
+    selectCameraObject(record.id);
+    if (state.cameraViewOpen) renderCameraViewUi();
+    if (state.cameraCoverage) markCameraCoverageDirty(record.id);
+    if (before) recordHistoryStateChange(t('historyCameraMove'), before);
+    return record;
+  }
   cancelCameraPlacement();
   let record = null;
   recordHistoryAction(
@@ -4245,6 +4393,7 @@ function commitCameraPlacement(clientX, clientY) {
         attachMountId: transform.mountId,
         aimYaw: transform.aimYaw,
         aimPitch: transform.aimPitch,
+        roll: transform.roll,
       });
       if (record) selectCameraObject(record.id);
     },
@@ -4278,9 +4427,13 @@ function cameraPointerInsideCanvas(event) {
 function onCameraPlacementPointerDown(event) {
   if (!state.cameraPlacement) return;
   if (event.button !== 0) return;
+  // Plain LMB keeps rotating the 3D view (handled by the shared orbit code);
+  // Alt+LMB rotates the camera view / roll, and Alt+Shift+LMB only rolls.
+  if (!event.altKey) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   updateCameraPlacementPreview(event.clientX, event.clientY);
+  const item = getCameraItem(state.cameraPlacement.itemId);
   cameraPlacementPress = {
     id: event.pointerId,
     x: event.clientX,
@@ -4288,9 +4441,10 @@ function onCameraPlacementPointerDown(event) {
     time: performance.now(),
     moved: false,
     base: cameraPlacementBase,
+    mode: item?.aim && !event.shiftKey ? 'aim' : 'roll',
     startAimYaw: Number(state.cameraPlacement.aimYaw) || 0,
     startAimPitch: Number(state.cameraPlacement.aimPitch) || 0,
-    startYawStep: Number(state.cameraPlacement.yawStep) || 0,
+    startRoll: Number(state.cameraPlacement.roll) || 0,
   };
 }
 
@@ -4299,10 +4453,12 @@ function onCameraPlacementPointerMove(event) {
   if (!cameraPointerInsideCanvas(event) && !cameraPlacementPress) return;
   // Let right/middle mouse panning through to OrbitControls while placing.
   if (event.buttons && !(event.buttons & 1)) return;
-  event.stopImmediatePropagation();
 
   const press = cameraPlacementPress;
   if (press && (event.buttons & 1)) {
+    if (event.pointerId !== press.id) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
     const dx = event.clientX - press.x;
     const dy = event.clientY - press.y;
     if (!press.moved && Math.hypot(dx, dy) <= 4) return;
@@ -4313,7 +4469,7 @@ function onCameraPlacementPointerMove(event) {
     if (!press.base) return;
     const item = getCameraItem(state.cameraPlacement.itemId);
     if (!item) return;
-    if (item.aim) {
+    if (press.mode === 'aim') {
       const clamped = cameraClampAim(
         item,
         press.startAimYaw - dx * CAMERA_AIM_DRAG_RADIANS_PER_PX,
@@ -4322,14 +4478,17 @@ function onCameraPlacementPointerMove(event) {
       state.cameraPlacement.aimYaw = clamped.yaw;
       state.cameraPlacement.aimPitch = clamped.pitch;
     } else {
-      state.cameraPlacement.yawStep = press.startYawStep - dx * CAMERA_ROLL_DRAG_STEPS_PER_PX;
+      state.cameraPlacement.roll = press.startRoll - dx * CAMERA_ROLL_DRAG_RADIANS_PER_PX;
     }
     applyCameraPlacementOrientation(press.base);
     return;
   }
 
+  // While a plain LMB drag is orbiting the scene, leave pointer events alone.
+  if (event.buttons) return;
+
   const now = performance.now();
-  if (state.cameraPlacementLastHoverAt && now - state.cameraPlacementLastHoverAt < 24 && !cameraPlacementPress) {
+  if (state.cameraPlacementLastHoverAt && now - state.cameraPlacementLastHoverAt < 24) {
     return;
   }
   state.cameraPlacementLastHoverAt = now;
@@ -4351,18 +4510,85 @@ function onCameraPlacementPointerLeave() {
 function onCameraPlacementPointerUp(event) {
   if (!state.cameraPlacement || !cameraPlacementPress) return;
   if (event.pointerId !== cameraPlacementPress.id) return;
-  const press = cameraPlacementPress;
   cameraPlacementPress = null;
   if (event.button !== 0) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  const moved = press.moved || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6;
-  if (moved || performance.now() - press.time > 1600) return;
-  commitCameraPlacement(event.clientX, event.clientY);
 }
 
 function onCameraPlacementPointerCancel() {
   cameraPlacementPress = null;
+}
+
+function onCameraSelectedPointerDown(event) {
+  if (state.cameraPlacement) return;
+  if (event.button !== 0 || !event.altKey) return;
+  if (!state.cameraSelected) return;
+  const record = cameraRecordById(state.cameraSelected);
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || record.kind !== 'camera' || !item) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  cameraSelectedDrag = {
+    pointerId: event.pointerId,
+    id: record.id,
+    x: event.clientX,
+    y: event.clientY,
+    moved: false,
+    mode: item.aim && !event.shiftKey ? 'aim' : 'roll',
+    startYaw: Number(record.aimYaw) || 0,
+    startPitch: Number(record.aimPitch) || 0,
+    startRoll: Number(record.roll) || 0,
+    before: captureHistoryState(),
+  };
+}
+
+function onCameraSelectedPointerMove(event) {
+  const drag = cameraSelectedDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) <= 3) return;
+  drag.moved = true;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const record = cameraRecordById(drag.id);
+  const item = record ? getCameraItem(record.itemId) : null;
+  if (!record || record.kind !== 'camera' || !item) return;
+  if (drag.mode === 'aim') {
+    const clamped = cameraClampAim(
+      item,
+      drag.startYaw - dx * CAMERA_AIM_DRAG_RADIANS_PER_PX,
+      drag.startPitch + dy * CAMERA_AIM_DRAG_RADIANS_PER_PX,
+    );
+    cameraApplyViewLive(record, clamped.yaw, clamped.pitch, record.roll || 0);
+  } else {
+    cameraApplyViewLive(
+      record,
+      record.aimYaw || 0,
+      record.aimPitch || 0,
+      drag.startRoll - dx * CAMERA_ROLL_DRAG_RADIANS_PER_PX,
+    );
+  }
+}
+
+function onCameraSelectedPointerUp(event) {
+  const drag = cameraSelectedDrag;
+  if (!drag) return;
+  if (event.pointerId !== undefined && event.pointerId !== drag.pointerId) return;
+  cameraSelectedDrag = null;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (drag.moved) {
+    const label = drag.mode === 'roll' ? t('historyCameraRoll') : t('historyCameraAim');
+    recordHistoryStateChange(label, drag.before);
+  }
+}
+
+function onCameraSelectedPointerCancel(event) {
+  if (!cameraSelectedDrag) return;
+  if (event?.pointerId !== undefined && event.pointerId !== cameraSelectedDrag.pointerId) return;
+  cameraSelectedDrag = null;
 }
 
 function ensureCameraThumbnails() {
@@ -4565,6 +4791,19 @@ function syncCameraLanguage() {
   dom.cameraViewLiveNote.textContent = t('cameraViewLiveNote');
   dom.btnCameraPlaceCancel.textContent = t('cameraPlaceCancel');
   dom.btnCameraSelectedClose.setAttribute('aria-label', t('cameraSelectedClose'));
+  if (dom.btnCameraSelectedMoveLabel) dom.btnCameraSelectedMoveLabel.textContent = t('cameraSelectedMove');
+  if (dom.btnCameraSelectedMove) {
+    dom.btnCameraSelectedMove.title = t('cameraSelectedMoveHint');
+    dom.btnCameraSelectedMove.setAttribute('aria-label', t('cameraSelectedMoveHint'));
+  }
+  if (dom.btnCameraSelectedRollLeft) {
+    dom.btnCameraSelectedRollLeft.title = t('cameraRollLeft');
+    dom.btnCameraSelectedRollLeft.setAttribute('aria-label', t('cameraRollLeft'));
+  }
+  if (dom.btnCameraSelectedRollRight) {
+    dom.btnCameraSelectedRollRight.title = t('cameraRollRight');
+    dom.btnCameraSelectedRollRight.setAttribute('aria-label', t('cameraRollRight'));
+  }
   renderCameraLibrary();
   updateCameraCounts();
   updateCameraPlaceHud();
@@ -4618,6 +4857,11 @@ function registerCameraEvents() {
       openCameraViewWithFocus(state.cameraSelected);
     }
   });
+  dom.btnCameraSelectedMove?.addEventListener('click', () => {
+    if (state.cameraSelected) startCameraReposition(state.cameraSelected);
+  });
+  dom.btnCameraSelectedRollLeft?.addEventListener('click', () => rotateSelectedCameraRoll(-1));
+  dom.btnCameraSelectedRollRight?.addEventListener('click', () => rotateSelectedCameraRoll(1));
   dom.btnCameraSelectedDelete?.addEventListener('click', deleteSelectedCameraObject);
 
   dom.canvas.addEventListener('pointerdown', onCameraPlacementPointerDown, true);
@@ -4625,6 +4869,10 @@ function registerCameraEvents() {
   dom.canvas.addEventListener('pointerleave', onCameraPlacementPointerLeave, true);
   window.addEventListener('pointerup', onCameraPlacementPointerUp, true);
   window.addEventListener('pointercancel', onCameraPlacementPointerCancel, true);
+  dom.canvas.addEventListener('pointerdown', onCameraSelectedPointerDown, true);
+  window.addEventListener('pointermove', onCameraSelectedPointerMove, true);
+  window.addEventListener('pointerup', onCameraSelectedPointerUp, true);
+  window.addEventListener('pointercancel', onCameraSelectedPointerCancel, true);
 }
 
 // ---- 07-camera-view.js ----
@@ -5121,10 +5369,10 @@ function cameraMakeIconUse(id, className = 'icon-svg') {
   return svg;
 }
 
-function cameraMakeAimButton(action, iconId, label) {
+function cameraMakeAimButton(action, iconId, label, className = 'camera-aim-btn') {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'camera-aim-btn';
+  button.className = className;
   button.dataset.cameraAction = action;
   button.title = label;
   button.setAttribute('aria-label', label);
@@ -5140,23 +5388,8 @@ function updateCameraAimUi(record) {
   if (aimNode) aimNode.textContent = cameraAimReadout(record);
 }
 
-function applyCameraAimLive(record, yaw, pitch) {
-  const item = record ? getCameraItem(record.itemId) : null;
-  if (!record || !item?.aim) return false;
-  const clamped = cameraClampAim(item, yaw, pitch);
-  if (Math.abs(clamped.yaw - (record.aimYaw || 0)) < 1e-7
-    && Math.abs(clamped.pitch - (record.aimPitch || 0)) < 1e-7) {
-    return false;
-  }
-  record.aimYaw = clamped.yaw;
-  record.aimPitch = clamped.pitch;
-  cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch);
-  record.group.updateMatrixWorld(true);
-  if (state.cameraSelected === record.id) updateCameraSelectionHelper(record);
-  if (state.cameraCoverage) markCameraCoverageDirty(record.id);
-  markCameraFeedDirty(record.id);
-  updateCameraAimUi(record);
-  return true;
+function applyCameraAimLive(record, yaw, pitch, roll = record?.roll || 0) {
+  return cameraApplyViewLive(record, yaw, pitch, roll);
 }
 
 function onCameraFeedAimPointerDown(event) {
@@ -5357,23 +5590,33 @@ function renderCameraViewUi() {
     product.className = 'camera-tile-product';
     product.textContent = item.productName;
     product.title = item.productName;
+    const aimControls = document.createElement('div');
+    aimControls.className = 'camera-tile-aim';
     if (item.aim) {
-      const aimControls = document.createElement('div');
-      aimControls.className = 'camera-tile-aim';
       aimControls.append(
         cameraMakeAimButton('aim-left', 'i-arrow-left', t('cameraAimLeft')),
         cameraMakeAimButton('aim-up', 'i-arrow-up', t('cameraAimUp')),
         cameraMakeAimButton('aim-down', 'i-arrow-down', t('cameraAimDown')),
         cameraMakeAimButton('aim-right', 'i-arrow-right', t('cameraAimRight')),
-        cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset')),
       );
-      foot.append(product, aimControls);
-    } else {
+    }
+    aimControls.append(
+      cameraMakeAimButton('roll-left', 'i-rotate-left', t('cameraRollLeft'), 'camera-roll-btn'),
+      cameraMakeAimButton('roll-right', 'i-rotate-right', t('cameraRollRight'), 'camera-roll-btn'),
+    );
+    aimControls.append(
+      item.aim
+        ? cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset'))
+        : cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset'), 'camera-roll-btn'),
+    );
+    foot.append(product);
+    if (!item.aim) {
       const meta = document.createElement('span');
       meta.className = 'camera-tile-meta';
       meta.textContent = `${t('cameraAimFixed')} · H ${cameraFormatNumber(item.optics.hfov)}° / V ${cameraFormatNumber(item.optics.vfov)}°`;
-      foot.append(product, meta);
+      foot.append(meta);
     }
+    foot.append(aimControls);
 
     tile.append(head, screen, foot);
     dom.cameraFeeds.append(tile);
@@ -5420,6 +5663,25 @@ function handleCameraFeedsClick(event) {
     deleteCameraObject(id);
     return;
   }
+  if (action === 'roll-left' || action === 'roll-right' || action === 'aim-reset') {
+    const record = cameraRecordById(id);
+    if (!record || record.kind !== 'camera') return;
+    recordHistoryAction(
+      t(action === 'aim-reset' ? 'historyCameraAim' : 'historyCameraRoll'),
+      () => {
+        if (action === 'aim-reset') {
+          applyCameraAimLive(record, 0, 0, 0);
+          return;
+        }
+        const delta = (action === 'roll-left' ? -1 : 1) * CAMERA_ROLL_STEP_RADIANS;
+        applyCameraAimLive(record, record.aimYaw || 0, record.aimPitch || 0, (record.roll || 0) + delta);
+      },
+      { force: true },
+    );
+    markCameraFeedDirty(id);
+    renderCameraFeed(record);
+    return;
+  }
   if (action && action.startsWith('aim-')) {
     const record = cameraRecordById(id);
     const item = record ? getCameraItem(record.itemId) : null;
@@ -5427,10 +5689,6 @@ function handleCameraFeedsClick(event) {
     recordHistoryAction(
       t('historyCameraAim'),
       () => {
-        if (action === 'aim-reset') {
-          applyCameraAimLive(record, 0, 0);
-          return;
-        }
         const step = cameraAimStep(item);
         let yaw = record.aimYaw || 0;
         let pitch = record.aimPitch || 0;
@@ -12573,7 +12831,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     canvasPress = null;
     return;
   }
-  if (!state.hasModel || !event.isPrimary || event.button !== 0) return;
+  if ((!state.hasModel && !state.cameraPlacement) || !event.isPrimary || event.button !== 0) return;
   if (startFacadeBaseDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -12720,6 +12978,11 @@ window.addEventListener('pointerup', (event) => {
   }
 
   if (press.moved || performance.now() - press.time > 900) return;
+
+  if (state.cameraPlacement) {
+    commitCameraPlacement(event.clientX, event.clientY);
+    return;
+  }
 
   if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
     if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
@@ -12897,12 +13160,12 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.code === 'KeyQ' || event.code === 'BracketLeft' || event.code === 'ArrowLeft') {
       event.preventDefault();
-      rotateCameraPlacement(1, 'yaw');
+      rotateCameraPlacement(1, event.shiftKey ? 'roll' : 'yaw');
       return;
     }
     if (event.code === 'KeyE' || event.code === 'BracketRight' || event.code === 'ArrowRight') {
       event.preventDefault();
-      rotateCameraPlacement(-1, 'yaw');
+      rotateCameraPlacement(-1, event.shiftKey ? 'roll' : 'yaw');
       return;
     }
     if (event.code === 'ArrowUp') {

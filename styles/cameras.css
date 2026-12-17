@@ -587,9 +587,10 @@
 
   .camera-tile-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px 8px;
     padding: 7px 9px 7px 11px;
     border-top: 1px solid var(--line);
   }
@@ -621,7 +622,8 @@
     gap: 3px;
   }
 
-  .camera-aim-btn {
+  .camera-aim-btn,
+  .camera-roll-btn {
     width: 23px;
     height: 23px;
     display: grid;
@@ -635,15 +637,18 @@
     transition: color .16s, border-color .16s, background .16s;
   }
 
-  .camera-aim-btn svg { width: 12px; height: 12px; }
+  .camera-aim-btn svg,
+  .camera-roll-btn svg { width: 12px; height: 12px; }
 
-  .camera-aim-btn:hover {
+  .camera-aim-btn:hover,
+  .camera-roll-btn:hover {
     color: var(--text);
     border-color: rgba(215, 255, 99, .36);
     background: rgba(215, 255, 99, .08);
   }
 
-  .camera-aim-btn[data-camera-action="aim-reset"] {
+  .camera-aim-btn[data-camera-action="aim-reset"],
+  .camera-roll-btn[data-camera-action="aim-reset"] {
     margin-left: 2px;
     color: var(--accent);
     border-color: rgba(215, 255, 99, .22);

@@ -2,7 +2,6 @@
 
 const CAMERA_AXIS_X = new THREE.Vector3(1, 0, 0);
 const CAMERA_AXIS_Y = new THREE.Vector3(0, 1, 0);
-const CAMERA_AXIS_Z = new THREE.Vector3(0, 0, 1);
 const CAMERA_MODEL_YAW_STEP = Math.PI / 12;
 
 let cameraSharedMaterials = null;
@@ -455,14 +454,14 @@ function buildMount140Model() {
   return group;
 }
 
-function cameraApplyModelAim(model, yaw = 0, pitch = 0) {
+function cameraApplyModelAim(model, yaw = 0, pitch = 0, roll = 0) {
   const head = model?.userData?.aimHead;
   const mode = model?.userData?.aimMode;
   if (!head || mode === 'fixed') return;
   if (mode === 'head') {
-    head.rotation.set((model.userData.aimBaseTilt || 0) + pitch, yaw, 0, 'YXZ');
+    head.rotation.set((model.userData.aimBaseTilt || 0) + pitch, yaw, roll, 'YXZ');
   } else if (mode === 'lens') {
-    head.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    head.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
   }
 }
 

@@ -491,10 +491,10 @@ function cameraMakeIconUse(id, className = 'icon-svg') {
   return svg;
 }
 
-function cameraMakeAimButton(action, iconId, label) {
+function cameraMakeAimButton(action, iconId, label, className = 'camera-aim-btn') {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'camera-aim-btn';
+  button.className = className;
   button.dataset.cameraAction = action;
   button.title = label;
   button.setAttribute('aria-label', label);
@@ -510,23 +510,8 @@ function updateCameraAimUi(record) {
   if (aimNode) aimNode.textContent = cameraAimReadout(record);
 }
 
-function applyCameraAimLive(record, yaw, pitch) {
-  const item = record ? getCameraItem(record.itemId) : null;
-  if (!record || !item?.aim) return false;
-  const clamped = cameraClampAim(item, yaw, pitch);
-  if (Math.abs(clamped.yaw - (record.aimYaw || 0)) < 1e-7
-    && Math.abs(clamped.pitch - (record.aimPitch || 0)) < 1e-7) {
-    return false;
-  }
-  record.aimYaw = clamped.yaw;
-  record.aimPitch = clamped.pitch;
-  cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch);
-  record.group.updateMatrixWorld(true);
-  if (state.cameraSelected === record.id) updateCameraSelectionHelper(record);
-  if (state.cameraCoverage) markCameraCoverageDirty(record.id);
-  markCameraFeedDirty(record.id);
-  updateCameraAimUi(record);
-  return true;
+function applyCameraAimLive(record, yaw, pitch, roll = record?.roll || 0) {
+  return cameraApplyViewLive(record, yaw, pitch, roll);
 }
 
 function onCameraFeedAimPointerDown(event) {
@@ -727,23 +712,33 @@ function renderCameraViewUi() {
     product.className = 'camera-tile-product';
     product.textContent = item.productName;
     product.title = item.productName;
+    const aimControls = document.createElement('div');
+    aimControls.className = 'camera-tile-aim';
     if (item.aim) {
-      const aimControls = document.createElement('div');
-      aimControls.className = 'camera-tile-aim';
       aimControls.append(
         cameraMakeAimButton('aim-left', 'i-arrow-left', t('cameraAimLeft')),
         cameraMakeAimButton('aim-up', 'i-arrow-up', t('cameraAimUp')),
         cameraMakeAimButton('aim-down', 'i-arrow-down', t('cameraAimDown')),
         cameraMakeAimButton('aim-right', 'i-arrow-right', t('cameraAimRight')),
-        cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset')),
       );
-      foot.append(product, aimControls);
-    } else {
+    }
+    aimControls.append(
+      cameraMakeAimButton('roll-left', 'i-rotate-left', t('cameraRollLeft'), 'camera-roll-btn'),
+      cameraMakeAimButton('roll-right', 'i-rotate-right', t('cameraRollRight'), 'camera-roll-btn'),
+    );
+    aimControls.append(
+      item.aim
+        ? cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset'))
+        : cameraMakeAimButton('aim-reset', 'i-reset', t('cameraAimReset'), 'camera-roll-btn'),
+    );
+    foot.append(product);
+    if (!item.aim) {
       const meta = document.createElement('span');
       meta.className = 'camera-tile-meta';
       meta.textContent = `${t('cameraAimFixed')} · H ${cameraFormatNumber(item.optics.hfov)}° / V ${cameraFormatNumber(item.optics.vfov)}°`;
-      foot.append(product, meta);
+      foot.append(meta);
     }
+    foot.append(aimControls);
 
     tile.append(head, screen, foot);
     dom.cameraFeeds.append(tile);
@@ -790,6 +785,25 @@ function handleCameraFeedsClick(event) {
     deleteCameraObject(id);
     return;
   }
+  if (action === 'roll-left' || action === 'roll-right' || action === 'aim-reset') {
+    const record = cameraRecordById(id);
+    if (!record || record.kind !== 'camera') return;
+    recordHistoryAction(
+      t(action === 'aim-reset' ? 'historyCameraAim' : 'historyCameraRoll'),
+      () => {
+        if (action === 'aim-reset') {
+          applyCameraAimLive(record, 0, 0, 0);
+          return;
+        }
+        const delta = (action === 'roll-left' ? -1 : 1) * CAMERA_ROLL_STEP_RADIANS;
+        applyCameraAimLive(record, record.aimYaw || 0, record.aimPitch || 0, (record.roll || 0) + delta);
+      },
+      { force: true },
+    );
+    markCameraFeedDirty(id);
+    renderCameraFeed(record);
+    return;
+  }
   if (action && action.startsWith('aim-')) {
     const record = cameraRecordById(id);
     const item = record ? getCameraItem(record.itemId) : null;
@@ -797,10 +811,6 @@ function handleCameraFeedsClick(event) {
     recordHistoryAction(
       t('historyCameraAim'),
       () => {
-        if (action === 'aim-reset') {
-          applyCameraAimLive(record, 0, 0);
-          return;
-        }
         const step = cameraAimStep(item);
         let yaw = record.aimYaw || 0;
         let pitch = record.aimPitch || 0;
