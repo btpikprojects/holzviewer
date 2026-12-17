@@ -195,11 +195,11 @@ function selectFacadeSheet(sheet, options = {}) {
 
   let rowSelection = options.row === true;
   if (options.fromScene === true && !rowSelection) {
-    // First click selects the whole row; clicking it again narrows down to
-    // the individual sheet under the cursor.
+    // First click selects the whole row; clicking a row that is already
+    // selected as a row narrows down to the individual sheet under the cursor.
     const sameRow = Number.isInteger(sheet.rowIndex)
       && state.facadeSelected?.rowIndex === sheet.rowIndex;
-    rowSelection = !sameRow;
+    rowSelection = !(sameRow && state.facadeRowSelection === true);
   }
 
   if (state.facadeMode) {
@@ -316,7 +316,13 @@ function runFacadeContextAction(action) {
   if (!state.facadeRows?.[rowIndex]) return;
   if (action !== 'delete') selectFacadeRow(rowIndex);
   if (action === 'color') {
-    setFacadeColorOpen(true, rowIndex);
+    const row = state.facadeRows[rowIndex];
+    if (row?.params?.elementId === 'gates') {
+      // Gate rows carry four materials; the context action colors Gates.
+      setFacadeColorOpen(true, rowIndex, null, null, { rowIndex, materialId: 'Gates' });
+    } else {
+      setFacadeColorOpen(true, rowIndex);
+    }
     return;
   }
   if (action === 'move' || action === 'resize') {
@@ -666,9 +672,23 @@ function pickFacadeSheetAt(clientX, clientY, accept = null, options = {}) {
       }
       const sheet = node?.userData?.facadeSheet;
       if (!sheet || seen.has(sheet)) continue;
-      seen.add(sheet);
       if (!isFacadeSheetVisible(sheet)) continue;
       if (accept && !accept(sheet)) continue;
+      // The GPU clips cut sheets but their triangles still cover the cut-away
+      // area for raycasting, so a hit on the clipped side of a cut plane must
+      // not select the sheet and must not block what stands behind it.
+      const clippingPlanes = node.material?.clippingPlanes;
+      if (clippingPlanes?.length) {
+        let clippedAway = false;
+        for (const plane of clippingPlanes) {
+          if (plane.distanceToPoint(hit.point) < -1e-4) {
+            clippedAway = true;
+            break;
+          }
+        }
+        if (clippedAway) continue;
+      }
+      seen.add(sheet);
       return sheet;
     }
     return null;
@@ -8006,6 +8026,15 @@ function handleFacadeClick(clientX, clientY, options = {}) {
       selectFacadeSheet(existingSheet, { fromScene: true });
       return;
     }
+  } else {
+    // A plain click on an already placed sheet selects it (whole row first,
+    // then the individual sheet) instead of starting another wall row on the
+    // wood behind it.
+    const existingSheet = pickFacadeSheetAt(clientX, clientY);
+    if (existingSheet) {
+      selectFacadeSheet(existingSheet, { fromScene: true });
+      return;
+    }
   }
 
   let hit = state.facadeBaseMode
@@ -12197,7 +12226,18 @@ function registerFacadeEvents() {
   dom.facadeContextMenu?.querySelectorAll('[data-facade-action]').forEach((button) => {
     button.addEventListener('click', () => runFacadeContextAction(button.dataset.facadeAction));
   });
+  let facadeRightPress = null;
+  dom.canvas.addEventListener('pointerdown', (event) => {
+    if (event.button === 2) facadeRightPress = { x: event.clientX, y: event.clientY };
+  }, true);
   dom.canvas.addEventListener('contextmenu', (event) => {
+    // RMB pans the scene; a menu must only follow a right click, not a drag.
+    const press = facadeRightPress;
+    facadeRightPress = null;
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) {
+      closeFacadeContextMenu();
+      return;
+    }
     if (state.walkMode) return;
     if (handleFacadeContextMenuAt(event.clientX, event.clientY)) event.preventDefault();
   });

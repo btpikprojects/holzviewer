@@ -3016,7 +3016,8 @@ test('3D facade selection picks the whole row first and one sheet on the second 
   expect(second.sheetIndex).toBe(1);
   expect(second.outline).toBe(1);
 
-  // Another sheet of the same row stays a single-sheet selection.
+  // Another sheet of the same row while a single sheet is selected selects
+  // the row again; the next click narrows to the clicked sheet.
   const third = await page.evaluate(({ x, y }) => {
     const d = globalThis.__holzDebug;
     const sheet = d.state.facadeSheets[2];
@@ -3026,20 +3027,31 @@ test('3D facade selection picks the whole row first and one sheet on the second 
     world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
     const view = world.clone().project(d.camera);
     const rect = d.renderer.domElement.getBoundingClientRect();
-    d.handleFacadeClick(
+    const click = () => d.handleFacadeClick(
       rect.left + (view.x * 0.5 + 0.5) * rect.width,
       rect.top + (-view.y * 0.5 + 0.5) * rect.height,
       { altKey: true },
     );
-    return {
+    click();
+    const rowAgain = {
       rowSelection: d.state.facadeRowSelection,
-      sheetIndex: d.state.facadeSelected?.index,
       outline: d.facadeSelectionGroup.children.length,
     };
+    click();
+    return {
+      rowAgain,
+      sheet: {
+        rowSelection: d.state.facadeRowSelection,
+        sheetIndex: d.state.facadeSelected?.index,
+        outline: d.facadeSelectionGroup.children.length,
+      },
+    };
   }, screen);
-  expect(third.rowSelection).toBe(false);
-  expect(third.sheetIndex).toBe(2);
-  expect(third.outline).toBe(1);
+  expect(third.rowAgain.rowSelection).toBe(true);
+  expect(third.rowAgain.outline).toBe(4);
+  expect(third.sheet.rowSelection).toBe(false);
+  expect(third.sheet.sheetIndex).toBe(2);
+  expect(third.sheet.outline).toBe(1);
 
   // The facade list row head selects every element of the row again.
   const listed = await page.evaluate(() => {
@@ -3061,6 +3073,73 @@ test('3D facade selection picks the whole row first and one sheet on the second 
   expect(listed.outline).toBe(4);
   expect(listed.selectedItems).toBe(listed.totalItems);
   expect(listed.headSelected).toBe(true);
+
+  // Outside facade mode a plain click follows the same row-first rule.
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeMode)).toBe(false);
+  const normal = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.tween = null;
+    d.clearFacadeSelection();
+    const sheet = d.state.facadeSheets[1];
+    const world = sheet.origin.clone()
+      .addScaledVector(sheet.axisX, sheet.leftOffset + sheet.visibleWidth / 2);
+    world.y = sheet.bottomY + 1.5;
+    world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
+    const view = world.clone().project(d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+    };
+  });
+  await page.mouse.click(normal.x, normal.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRowSelection)).toBe(true);
+  expect(await page.evaluate(() => globalThis.__holzDebug.facadeSelectionGroup.children.length)).toBe(4);
+  await page.mouse.click(normal.x, normal.y);
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRowSelection)).toBe(false);
+  expect(await page.evaluate(() => globalThis.__holzDebug.facadeSelectionGroup.children.length)).toBe(1);
+});
+
+test('clipped facade sheets do not block picking', async ({ page }) => {
+  test.setTimeout(120000);
+  await setupFacadeRowForSelection(page);
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const box = new d.THREE.Box3().setFromObject(row.group);
+    // Keep only the bottom 0.3 m of the row; everything above is cut away.
+    d.applyFacadeWallCut(0, {
+      normal: new d.THREE.Vector3(0, -1, 0),
+      point: new d.THREE.Vector3(0, box.min.y + 0.3, 0),
+    });
+    // The render loop refreshes world matrices every frame; the test does it
+    // explicitly so the rebuilt row can be raycast right away.
+    d.facadeGroup.updateMatrixWorld(true);
+    const sheet = d.state.facadeSheets[1];
+    const cutPlanes = sheet.mesh.material.clippingPlanes?.length || 0;
+    const pickAt = (y) => {
+      const world = sheet.origin.clone()
+        .addScaledVector(sheet.axisX, sheet.leftOffset + sheet.visibleWidth / 2);
+      world.y = y;
+      world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
+      const view = world.clone().project(d.camera);
+      const rect = d.renderer.domElement.getBoundingClientRect();
+      const hit = d.pickFacadeSheetAt(
+        rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      );
+      return hit ? { rowIndex: hit.rowIndex, index: hit.index } : null;
+    };
+    return {
+      cutPlanes,
+      kept: pickAt(box.min.y + 0.12),
+      cutAway: pickAt(box.min.y + 1.5),
+    };
+  });
+  expect(result.cutPlanes).toBeGreaterThan(0);
+  expect(result.kept).toEqual({ rowIndex: 0, index: 1 });
+  expect(result.cutAway).toBeNull();
 });
 
 test('facade context menu opens on right click and runs row actions', async ({ page }) => {
@@ -3143,6 +3222,66 @@ test('facade context menu opens on right click and runs row actions', async ({ p
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(0);
   await page.keyboard.press('Control+z');
   await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  // A gate row routes the color action to the Gates material.
+  const gates = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'gates',
+        kind: 'blende',
+        origin: [0, 0, 0],
+        axisX: [1, 0, 0],
+        axisY: [0, 1, 0],
+        axisZ: [0, 0, 1],
+        width: 2.9,
+        height: 3.4,
+      },
+    });
+    const rowIndex = d.state.facadeRows.length - 1;
+    d.openFacadeContextMenu(320, 320, rowIndex);
+    globalThis.document.querySelector('#facadeContextMenu [data-facade-action="color"]').click();
+    return {
+      materialId: d.state.facadeColorGate?.materialId,
+      rowIndex: d.state.facadeColorGate?.rowIndex,
+      overlay: !globalThis.document.querySelector('#facadeColorOverlay')?.hidden,
+    };
+  });
+  expect(gates.materialId).toBe('Gates');
+  expect(gates.rowIndex).toBe(1);
+  expect(gates.overlay).toBe(true);
+  await page.locator('#btnFacadeColorClose').click();
+  await expect(page.locator('#facadeColorOverlay')).toBeHidden();
+
+  // RMB pans the scene; a drag must not open the menu, a still right click must.
+  const projectSheet = () => page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.tween = null;
+    const sheet = d.state.facadeSheets[1];
+    const world = sheet.origin.clone()
+      .addScaledVector(sheet.axisX, sheet.leftOffset + sheet.visibleWidth / 2);
+    world.y = sheet.bottomY + 1.5;
+    world.addScaledVector(new d.THREE.Vector3().fromArray(d.state.facadeRows[0].params.axisZ), 0.03);
+    const view = world.clone().project(d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const x = rect.left + (view.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-view.y * 0.5 + 0.5) * rect.height;
+    return { x, y, sheetThere: Boolean(d.pickFacadeSheetAt(x, y)) };
+  });
+  const dragPoint = await projectSheet();
+  expect(dragPoint.sheetThere).toBe(true);
+  await page.mouse.move(dragPoint.x, dragPoint.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(dragPoint.x + 80, dragPoint.y, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  await expect(page.locator('#facadeContextMenu')).toBeHidden();
+  const clickPoint = await projectSheet();
+  expect(clickPoint.sheetThere).toBe(true);
+  await page.mouse.click(clickPoint.x, clickPoint.y, { button: 'right' });
+  await expect(page.locator('#facadeContextMenu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#facadeContextMenu')).toBeHidden();
 });
 
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {

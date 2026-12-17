@@ -488,7 +488,7 @@ window.addEventListener('pointerup', (event) => {
   if (!state.hideMode) {
     const sheet = pickFacadeSheetAt(event.clientX, event.clientY);
     if (sheet) {
-      selectFacadeSheet(sheet);
+      selectFacadeSheet(sheet, { fromScene: true });
       return;
     }
   }
