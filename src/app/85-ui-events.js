@@ -760,7 +760,8 @@ window.addEventListener('keydown', (event) => {
     }
     if (state.facadeMode) {
       event.preventDefault();
-      if (state.facadeRoofManualMode) cancelFacadeManualRoof();
+      if (state.facadeTopCapManualMode) cancelFacadeManualTopCap();
+      else if (state.facadeRoofManualMode) cancelFacadeManualRoof();
       else if (state.facadeCutMode) cancelFacadeWallCut();
       else exitFacadeMode();
       return;

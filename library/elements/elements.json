@@ -104,6 +104,22 @@
       "roughness": 0.12
     },
     {
+      "id": "obere-metallkappe",
+      "name": "Obere Metallkappe",
+      "obj": "library/elements/obere-metallkappe.obj",
+      "width": 3.7,
+      "height": 0.1,
+      "effectiveWidth": 3.6,
+      "overlap": 0.1,
+      "color": "#383e42",
+      "placement": "cap",
+      "anchor": "top",
+      "rotateY": 90,
+      "capAuto": true,
+      "capManualPoints": true,
+      "roughness": 0.12
+    },
+    {
       "id": "bsh2",
       "name": "BSH2",
       "obj": "library/elements/bsh2.obj",

@@ -4720,6 +4720,9 @@ async function ensureFacadeElement(element = null) {
     const materialNames = sourceMaterials.map((material, index) => (
       String(material?.name || '').trim() || `Material ${index + 1}`
     ));
+    if (Number.isFinite(Number(target.rotateY)) && Number(target.rotateY) !== 0) {
+      geometry.rotateY(THREE.MathUtils.degToRad(Number(target.rotateY)));
+    }
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
@@ -4827,6 +4830,10 @@ async function enterFacadeMode() {
   state.facadeRoofManualStage = 'eave-first';
   state.facadeRoofManual = null;
   clearFacadeManualRoofPreview();
+  state.facadeTopCapManualMode = false;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeTopCapManual = null;
+  clearFacadeManualTopCapPreview();
   state.facadeCutMode = false;
   state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
@@ -4905,6 +4912,10 @@ function exitFacadeMode() {
   state.facadeRoofManualStage = 'eave-first';
   state.facadeRoofManual = null;
   clearFacadeManualRoofPreview();
+  state.facadeTopCapManualMode = false;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeTopCapManual = null;
+  clearFacadeManualTopCapPreview();
   state.facadeCutMode = false;
   state.facadeCutKind = 'plane';
   state.facadeCutStage = 'plane';
@@ -5695,6 +5706,332 @@ function cancelFacadeManualRoof() {
   state.facadeRoofManualStage = 'eave-first';
   state.facadeRoofManual = null;
   exitFacadeMode();
+}
+
+let facadeManualTopCapPreview = null;
+let facadeManualTopCapPreviewAt = 0;
+
+function clearFacadeManualTopCapPreview() {
+  if (!facadeManualTopCapPreview) return;
+  facadeManualTopCapPreview.removeFromParent();
+  facadeManualTopCapPreview.traverse((object) => {
+    object.geometry?.dispose?.();
+    if (Array.isArray(object.material)) object.material.forEach((material) => material?.dispose?.());
+    else object.material?.dispose?.();
+  });
+  facadeManualTopCapPreview = null;
+}
+
+// The upper metal cap is laid on the top face of a wooden member and centered
+// across its thickness. A full-length click and the manual two-point mode share
+// the same row frame; the manual frame replaces the automatic full extent with
+// the snapped distance between the two picked points.
+function facadeTopCapAxisZ(axisX, referencePoint, referenceBox = null) {
+  const perpendicular = new THREE.Vector3(-axisX.z, 0, axisX.x);
+  const front = facadeFrontNormal();
+  if (front && Math.abs(perpendicular.dot(front)) > 0.2) {
+    if (perpendicular.dot(front) < 0) perpendicular.negate();
+  } else {
+    const center = referenceBox && !referenceBox.isEmpty()
+      ? referenceBox.getCenter(new THREE.Vector3())
+      : referencePoint;
+    const toCamera = camera.position.clone().sub(center);
+    toCamera.y = 0;
+    if (perpendicular.dot(toCamera) < 0) perpendicular.negate();
+  }
+  if (perpendicular.lengthSq() < 1e-8) return null;
+  return perpendicular.normalize();
+}
+
+function facadeTopCapAutoFrame(hit) {
+  const box = hit?.boardBox?.clone?.();
+  if (!box || box.isEmpty()) return null;
+  const topY = Number.isFinite(Number(hit.topY)) ? Number(hit.topY) : box.max.y;
+  const size = box.getSize(new THREE.Vector3());
+  const axisX = hit.longAxis?.clone?.()
+    || (size.x >= size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1));
+  if (axisX.lengthSq() < 1e-8) return null;
+  axisX.normalize();
+  const axisY = new THREE.Vector3(0, 1, 0);
+  const center = box.getCenter(new THREE.Vector3());
+  let axisZ = facadeTopCapAxisZ(axisX, center, box);
+  if (!axisZ) return null;
+  // Keep a right-handed basis: if the outward side needed the opposite Z, X
+  // must turn as well.
+  if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) {
+    axisX.negate();
+    axisZ = facadeTopCapAxisZ(axisX, center, box);
+    if (!axisZ) return null;
+    if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) axisZ.negate();
+  }
+  const projX = facadeBoxProjection(box, axisX);
+  const projZ = facadeBoxProjection(box, axisZ);
+  const length = projX.max - projX.min;
+  if (!(length >= 0.2)) return null;
+  const origin = new THREE.Vector3()
+    .addScaledVector(axisX, projX.min)
+    .addScaledVector(axisZ, (projZ.min + projZ.max) / 2);
+  origin.y = topY;
+  return { origin, axisX, axisY, axisZ, length, topY, woodWidth: projZ.max - projZ.min };
+}
+
+function facadeTopCapManualFrame(startHit, endHit) {
+  if (!startHit?.point || !endHit?.point) return null;
+  const topY = Number(startHit.topY);
+  const endTopY = Number(endHit.topY);
+  if (!Number.isFinite(topY) || !Number.isFinite(endTopY)) return null;
+  if (Math.abs(topY - endTopY) > 0.25) return null;
+  const raw = endHit.point.clone().sub(startHit.point);
+  raw.y = 0;
+  if (raw.lengthSq() < 0.04) return null;
+  raw.normalize();
+  let axisX = raw.clone();
+  const longAxis = startHit.longAxis?.clone?.() || endHit.longAxis?.clone?.() || null;
+  if (longAxis && longAxis.lengthSq() > 1e-8) {
+    longAxis.normalize();
+    if (Math.abs(axisX.dot(longAxis)) >= 0.5) {
+      axisX = longAxis.dot(axisX) >= 0 ? longAxis.clone() : longAxis.clone().negate();
+    }
+  }
+  const axisY = new THREE.Vector3(0, 1, 0);
+  const referenceBox = startHit.boardBox || endHit.boardBox || null;
+  const midpoint = startHit.point.clone().add(endHit.point).multiplyScalar(0.5);
+  const axisZ = facadeTopCapAxisZ(axisX, midpoint, referenceBox);
+  if (!axisZ) return null;
+  if (new THREE.Vector3().crossVectors(axisX, axisY).dot(axisZ) < 0) axisX.negate();
+  const startAlong = startHit.point.dot(axisX);
+  const endAlong = endHit.point.dot(axisX);
+  const length = Math.abs(endAlong - startAlong);
+  if (!(length >= 0.2)) return null;
+  const minAlong = Math.min(startAlong, endAlong);
+  let centerZ;
+  if (referenceBox && !referenceBox.isEmpty()) {
+    const projZ = facadeBoxProjection(referenceBox, axisZ);
+    centerZ = (projZ.min + projZ.max) / 2;
+  } else {
+    centerZ = (startHit.point.dot(axisZ) + endHit.point.dot(axisZ)) / 2;
+  }
+  const origin = new THREE.Vector3()
+    .addScaledVector(axisX, minAlong)
+    .addScaledVector(axisZ, centerZ);
+  origin.y = topY;
+  return { origin, axisX, axisY, axisZ, length, topY };
+}
+
+function facadeTopCapParamsFromFrame(frame, element, options = {}) {
+  if (!frame || !element) return null;
+  const info = state.facadeGeometries?.[element.id] || null;
+  const width = Number(info?.base?.width) || Number(element.width) || 3.7;
+  const height = Number(info?.base?.height) || Number(element.height) || 0.1;
+  const effectiveWidth = Number(element.effectiveWidth)
+    || Math.max(0.05, width - (Number(element.overlap) || 0.1));
+  const length = Number(frame.length);
+  if (!(length >= 0.05) || !(width > 0.01) || !(height > 0.001)) return null;
+  const count = Math.max(1, Math.min(200,
+    Math.ceil((length - width) / Math.max(effectiveWidth, 1e-6)) + 1));
+  const gap = FACADE_CAP_BOARD_GAP;
+  const origin = frame.origin.clone();
+  origin.y = frame.topY + gap;
+  return {
+    kind: 'blende',
+    elementId: element.id,
+    origin: origin.toArray(),
+    axisX: frame.axisX.toArray(),
+    axisY: frame.axisY.toArray(),
+    axisZ: frame.axisZ.toArray(),
+    width,
+    height,
+    rowHeight: height,
+    effectiveWidth,
+    count,
+    length,
+    bottomY: frame.topY + gap - height,
+    offset: 0,
+    color: facadeElementColor(element),
+    strip: true,
+    cap: true,
+    centeredTopCap: true,
+    ...(options.auto === true ? { autoTopCap: true } : {}),
+  };
+}
+
+function createFacadeTopCapRow(params) {
+  let placed = 0;
+  recordHistoryAction(t('historyFacade'), () => {
+    const group = buildFacadeCap(params);
+    if (!group) return;
+    placed = group.children.length;
+    state.facadeRows.push({ group, params });
+    state.facadeExpandedRows.add(state.facadeRows.length - 1);
+    refreshFacadeSheets(true);
+  });
+  return placed;
+}
+
+function createFacadeAutoTopCapRow(hit) {
+  const element = state.facadeElement;
+  const frame = facadeTopCapAutoFrame(hit);
+  const params = frame ? facadeTopCapParamsFromFrame(frame, element, { auto: true }) : null;
+  if (!params) {
+    toast(t('facadeTopCapNoHit'), 'info', 2600);
+    return 0;
+  }
+  const placed = createFacadeTopCapRow(params);
+  if (placed > 0) toast(t('facadeTopCapPlaced', { n: placed }), 'info', 2600);
+  else toast(t('facadeBadRow'), 'warn', 2600);
+  resetFacadeRoofPlacement();
+  return placed;
+}
+
+function createFacadeManualTopCapRow(startHit, endHit) {
+  const element = state.facadeElement;
+  const frame = facadeTopCapManualFrame(startHit, endHit);
+  const params = frame ? facadeTopCapParamsFromFrame(frame, element) : null;
+  if (!params) {
+    toast(t('facadeTopCapManualBad'), 'info', 2600);
+    return 0;
+  }
+  const placed = createFacadeTopCapRow(params);
+  if (placed > 0) toast(t('facadeTopCapManualPlaced', { n: placed }), 'info', 2600);
+  else toast(t('facadeBadRow'), 'warn', 2600);
+  return placed;
+}
+
+function updateFacadeManualTopCapPreview(frame, force = false) {
+  if (!frame) {
+    clearFacadeManualTopCapPreview();
+    return;
+  }
+  const now = performance.now();
+  if (!force && now - facadeManualTopCapPreviewAt < 30) return;
+  facadeManualTopCapPreviewAt = now;
+  clearFacadeManualTopCapPreview();
+
+  const info = state.facadeGeometries?.[state.facadeElement?.id] || null;
+  const profileWidth = Number(info?.base?.depth) || 0.14;
+  const halfWidth = profileWidth / 2;
+  const start = frame.origin.clone();
+  const end = start.clone().addScaledVector(frame.axisX, frame.length);
+  const z = frame.axisZ;
+  const positions = [];
+  const corners = [
+    start.clone().addScaledVector(z, -halfWidth),
+    end.clone().addScaledVector(z, -halfWidth),
+    end.clone().addScaledVector(z, halfWidth),
+    start.clone().addScaledVector(z, halfWidth),
+  ];
+  for (let index = 0; index < corners.length; index += 1) {
+    const a = corners[index];
+    const b = corners[(index + 1) % corners.length];
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  }
+  const seam = Math.max(0.2, Number(state.facadeElement?.effectiveWidth) || 1);
+  for (let t = seam; t < frame.length - 0.01; t += seam) {
+    const a = start.clone().addScaledVector(frame.axisX, t).addScaledVector(z, -halfWidth);
+    const b = start.clone().addScaledVector(frame.axisX, t).addScaledVector(z, halfWidth);
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const lines = new THREE.LineSegments(
+    geometry,
+    new THREE.LineBasicMaterial({
+      color: 0x9be7ff,
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+      toneMapped: false,
+    }),
+  );
+  lines.renderOrder = 1005;
+  const group = new THREE.Group();
+  group.name = 'Facade manual top cap preview';
+  group.add(lines);
+  facadeManualTopCapPreview = group;
+  scene.add(group);
+}
+
+function updateFacadeManualTopCapPointer(clientX, clientY, hit) {
+  if (!state.facadeTopCapManualMode) return;
+  if (state.facadeTopCapManualStage === 'second' && state.facadeTopCapManual?.startHit) {
+    if (!hit) {
+      clearFacadeManualTopCapPreview();
+      return;
+    }
+    const frame = facadeTopCapManualFrame(state.facadeTopCapManual.startHit, hit);
+    updateFacadeManualTopCapPreview(frame);
+    return;
+  }
+  if (!hit) clearFacadeManualTopCapPreview();
+}
+
+function handleFacadeManualTopCapClick(clientX, clientY) {
+  const hit = pickFacadeCapPoint(clientX, clientY);
+  if (!hit) {
+    toast(t('facadeTopCapNoHit'), 'info', 2400);
+    return;
+  }
+  if (state.facadeTopCapManualStage === 'first') {
+    state.facadeTopCapManual = { startHit: hit };
+    state.facadeTopCapManualStage = 'second';
+    state.facadeStage = 'second';
+    setFacadeMarker(hit.point);
+    clearFacadeManualTopCapPreview();
+    updateFacadeHud();
+    return;
+  }
+  const startHit = state.facadeTopCapManual?.startHit;
+  if (!startHit) {
+    state.facadeTopCapManualStage = 'first';
+    state.facadeStage = 'first';
+    updateFacadeHud();
+    return;
+  }
+  const placed = createFacadeManualTopCapRow(startHit, hit);
+  if (placed <= 0) return;
+  clearFacadeManualTopCapPreview();
+  clearFacadeMarker();
+  state.facadeTopCapManual = null;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeStage = 'first';
+  state.facadeTopCapManualMode = false;
+  exitFacadeMode();
+}
+
+function cancelFacadeManualTopCap() {
+  clearFacadeManualTopCapPreview();
+  clearFacadeMarker();
+  state.facadeTopCapManualMode = false;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeTopCapManual = null;
+  exitFacadeMode();
+}
+
+async function startFacadeManualTopCapMode(element) {
+  if (!state.hasModel) {
+    toast(t('facadeNoModel'), 'warn', 3000);
+    return;
+  }
+  try {
+    await ensureFacadeElement(element);
+  } catch (error) {
+    console.error('Manual top cap element failed', error);
+    toast(t('facadeLoadError'), 'warn', 4000);
+    return;
+  }
+  state.facadeElement = element;
+  closeFacadeOffset();
+  setFacadeOpen(false);
+  await enterFacadeMode();
+  state.facadeCapMode = false;
+  state.facadeTopCapManualMode = true;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeTopCapManual = null;
+  state.facadeStage = 'first';
+  state.facadeStart = null;
+  clearFacadeManualTopCapPreview();
+  clearFacadeMarker();
+  updateFacadeHud();
 }
 
 let facadeGatePreviewGroup = null;
@@ -6891,6 +7228,10 @@ function startFacadeCutSession(rowIndex, kind, stage) {
   clearFacadeWallCutPreview();
   hideRulerCursor();
   state.facadeWallManualMode = false;
+  state.facadeTopCapManualMode = false;
+  state.facadeTopCapManualStage = 'first';
+  state.facadeTopCapManual = null;
+  clearFacadeManualTopCapPreview();
   state.facadeRoofMode = false;
   state.facadeBaseMode = false;
   state.facadeBlendeMode = false;
@@ -7095,6 +7436,10 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     handleFacadeWallCutClick(clientX, clientY);
     return;
   }
+  if (state.facadeTopCapManualMode) {
+    handleFacadeManualTopCapClick(clientX, clientY);
+    return;
+  }
   if (state.facadeWallManualMode) {
     handleFacadeManualWallClick(clientX, clientY);
     return;
@@ -7291,6 +7636,10 @@ function handleFacadeClick(clientX, clientY, options = {}) {
     const hit = pickFacadeCapPoint(clientX, clientY);
     if (!hit) {
       toast(t('facadeCapNoHit'), 'info', 2400);
+      return;
+    }
+    if (state.facadeElement?.capAuto === true) {
+      createFacadeAutoTopCapRow(hit);
       return;
     }
     if (state.facadeStage === 'first') {
@@ -10778,6 +11127,25 @@ function updateFacadeCursor(clientX, clientY) {
     return;
   }
 
+  if (state.facadeTopCapManualMode) {
+    const hit = pickFacadeCapPoint(clientX, clientY);
+    if (!hit) {
+      hideRulerCursor();
+      updateFacadeManualTopCapPointer(clientX, clientY, null);
+      return;
+    }
+    highlightHitFace(hit.hit);
+    positionRulerCursor(hit.point);
+    rulerCursor.material = hit.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : hit.kind === 'edge'
+        ? rulerEdgeCursorMaterial
+        : rulerSurfaceCursorMaterial;
+    rulerCursor.visible = true;
+    updateFacadeManualTopCapPointer(clientX, clientY, hit);
+    return;
+  }
+
   if (state.facadeGatesMode) {
     const hit = pickFacadeGateWoodPoint(clientX, clientY);
     if (!hit) {
@@ -10948,6 +11316,9 @@ async function renderFacadePreview(element) {
   source.updateMatrixWorld(true);
   const geometry = source.geometry.clone();
   geometry.applyMatrix4(source.matrixWorld);
+  if (Number.isFinite(Number(element.rotateY)) && Number(element.rotateY) !== 0) {
+    geometry.rotateY(THREE.MathUtils.degToRad(Number(element.rotateY)));
+  }
   geometry.computeBoundingBox();
   const box = geometry.boundingBox;
   if (!box || box.isEmpty()) throw new Error('Facade element has no bounds');
@@ -11167,6 +11538,23 @@ function renderFacadeElements() {
       manual.addEventListener('click', (event) => {
         event.stopPropagation();
         void startFacadeManualWallMode(element);
+      });
+      manual.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+      });
+      card.append(manual);
+    }
+
+    if (element.placement === 'cap' && element.capManualPoints === true) {
+      const manual = document.createElement('button');
+      manual.type = 'button';
+      manual.className = 'facade-manual-wall-btn';
+      manual.textContent = t('facadeWallManualButton');
+      manual.title = t('facadeTopCapManualTitle');
+      manual.setAttribute('aria-label', `${t('facadeTopCapManualTitle')}: ${element.name}`);
+      manual.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void startFacadeManualTopCapMode(element);
       });
       manual.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();

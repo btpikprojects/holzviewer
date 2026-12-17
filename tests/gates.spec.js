@@ -6,7 +6,7 @@ async function openGateMode(page) {
   await loadGableFixture(page);
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Ворота' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-gate-swatch')).toHaveCount(4);

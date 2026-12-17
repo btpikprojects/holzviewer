@@ -2040,6 +2040,15 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeTopCapManualMode) {
+    dom.facadeHudText.textContent = state.facadeTopCapManualStage === 'second'
+      ? t('facadeTopCapManualHintSecond')
+      : t('facadeTopCapManualHintFirst');
+    dom.facadeHudMeta.textContent = t('facadeTopCapManualMeta');
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeWallManualMode) {
     const stage = state.facadeWallManualStage;
     dom.facadeHudText.textContent = stage === 'height'
@@ -2151,10 +2160,15 @@ function updateFacadeHud() {
   }
 
   if (state.facadeCapMode) {
-    dom.facadeHudText.textContent = state.facadeStage === 'second'
-      ? t('facadeCapHintSecond')
-      : t('facadeCapHintFirst');
-    dom.facadeHudMeta.textContent = t('facadeCapHintMeta');
+    if (state.facadeElement?.capAuto === true) {
+      dom.facadeHudText.textContent = t('facadeTopCapHintFirst');
+      dom.facadeHudMeta.textContent = t('facadeTopCapHintMeta');
+    } else {
+      dom.facadeHudText.textContent = state.facadeStage === 'second'
+        ? t('facadeCapHintSecond')
+        : t('facadeCapHintFirst');
+      dom.facadeHudMeta.textContent = t('facadeCapHintMeta');
+    }
     dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
     return;
   }

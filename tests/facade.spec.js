@@ -230,7 +230,7 @@ test('roof sheet builds a gable roof from the two width edges', async ({ page })
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const roofCard = page.locator('.facade-card').filter({ hasText: 'Trapezblech Dach' });
   await expect(roofCard).toHaveCount(1);
   await expect(roofCard.locator('img')).toHaveCount(1, { timeout: 20000 });
@@ -1234,7 +1234,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Sockelprofil Rückwand Standard' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1335,7 +1335,7 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH4' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1485,7 +1485,7 @@ test('BSH1 covers the bottom of the Blende with a 120 mm overlap', async ({ page
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH1' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -1996,7 +1996,7 @@ test('BSH3 caps any board top with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH3' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2174,7 +2174,7 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   }
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Einlaufblech' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -2247,6 +2247,373 @@ test('Einlaufblech caps boards with a 200 mm overlap', async ({ page }) => {
   expect(result.pieces[2].visibleWidth).toBeCloseTo(1.1, 2);
 });
 
+test('Obere Metallkappe auto-places a centered full-length row with a 100 mm overlap', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
+  const card = page.locator('.facade-card').filter({ hasText: 'Obere Metallkappe' });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.facade-manual-wall-btn')).toHaveCount(1);
+  await card.click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeCapMode === true
+      && globalThis.__holzDebug?.state?.facadeElement?.id === 'obere-metallkappe',
+    null,
+    { timeout: 15000 },
+  );
+
+  const screen = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    const board = d.state.facadeBlendeTargets[0];
+    const bounds = new d.THREE.Box3().setFromObject(board.object);
+    const centerX = (bounds.min.x + bounds.max.x) / 2;
+    const centerZ = (bounds.min.z + bounds.max.z) / 2;
+    const topY = bounds.max.y;
+    d.camera.position.set(centerX, topY + 5, bounds.max.z + 10);
+    d.controls.target.set(centerX, topY - 0.05, centerZ);
+    d.camera.lookAt(d.controls.target);
+    d.controls.update();
+    d.camera.updateMatrixWorld(true);
+    d.renderer.render(d.scene, d.camera);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const point = new d.THREE.Vector3(centerX, topY, centerZ).project(d.camera);
+    const x = rect.left + (point.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-point.y * 0.5 + 0.5) * rect.height;
+    d.handleFacadeClick(x, y);
+    return {
+      x,
+      y,
+      bounds: { min: bounds.min.toArray(), max: bounds.max.toArray() },
+      centerZ,
+      topY,
+    };
+  });
+
+  await expect.poll(() => page.evaluate(() => globalThis.__holzDebug.state.facadeRows.length)).toBe(1);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const geometryBase = d.state.facadeGeometries?.['obere-metallkappe']?.base || null;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: Math.round(sheet.leftOffset * 1000) / 1000,
+          visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
+          minY: box.min.y,
+          maxY: box.max.y,
+          minZ: box.min.z,
+          maxZ: box.max.z,
+          clipPlanes: child.material.clippingPlanes?.length || 0,
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    const sheetCount = d.state.facadeSheets.length;
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    await d.restoreFacadeProject(snapshot);
+    return {
+      params,
+      geometryBase,
+      pieces,
+      sheetCount,
+      restoredRows: d.state.facadeRows.length,
+      restoredSheets: d.state.facadeSheets.length,
+      restoredParams: d.state.facadeRows[0]?.params || null,
+      capMode: d.state.facadeCapMode,
+    };
+  });
+
+  expect(result.params.kind).toBe('blende');
+  expect(result.params.elementId).toBe('obere-metallkappe');
+  expect(result.params.cap).toBe(true);
+  expect(result.params.strip).toBe(true);
+  expect(result.params.centeredTopCap).toBe(true);
+  expect(result.params.autoTopCap).toBe(true);
+  expect(result.params.width).toBeCloseTo(3.7, 3);
+  expect(result.params.height).toBeCloseTo(0.1, 3);
+  expect(result.params.rowHeight).toBeCloseTo(0.1, 3);
+  expect(result.params.effectiveWidth).toBeCloseTo(3.6, 3);
+  expect(result.params.count).toBe(3);
+  expect(result.params.length).toBeCloseTo(9, 2);
+  expect(result.params.color).toBe('#383e42');
+  expect(result.params.axisX[0]).toBeCloseTo(1, 6);
+  expect(result.params.axisX[1]).toBeCloseTo(0, 6);
+  expect(result.params.axisX[2]).toBeCloseTo(0, 6);
+  expect(result.params.axisY[0]).toBeCloseTo(0, 6);
+  expect(result.params.axisY[1]).toBeCloseTo(1, 6);
+  expect(result.params.axisY[2]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[0]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[1]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[2]).toBeCloseTo(1, 6);
+  expect(result.params.origin[0]).toBeCloseTo(screen.bounds.min[0], 3);
+  expect(result.params.origin[1]).toBeCloseTo(screen.topY + 0.001, 3);
+  expect(result.params.origin[2]).toBeCloseTo(screen.centerZ, 3);
+  expect(result.params.bottomY).toBeCloseTo(screen.topY + 0.001 - 0.1, 3);
+  expect(result.geometryBase.width).toBeCloseTo(3.7, 3);
+  expect(result.geometryBase.height).toBeCloseTo(0.1, 3);
+  expect(result.geometryBase.depth).toBeCloseTo(0.14, 3);
+  expect(result.sheetCount).toBe(3);
+  expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.6, 7.2]);
+  expect(result.pieces.map((piece) => piece.visibleWidth)).toEqual([3.7, 3.7, 1.8]);
+  for (const piece of result.pieces) {
+    expect(piece.minY).toBeCloseTo(screen.topY + 0.001 - 0.1, 3);
+    expect(piece.maxY).toBeCloseTo(screen.topY + 0.001, 3);
+    expect(piece.minZ).toBeCloseTo(screen.centerZ - 0.07, 3);
+    expect(piece.maxZ).toBeCloseTo(screen.centerZ + 0.07, 3);
+  }
+  expect(result.pieces[0].clipPlanes).toBe(0);
+  expect(result.pieces[1].clipPlanes).toBe(0);
+  expect(result.pieces[2].clipPlanes).toBe(1);
+  expect(result.restoredRows).toBe(1);
+  expect(result.restoredSheets).toBe(3);
+  expect(result.restoredParams?.elementId).toBe('obere-metallkappe');
+  expect(result.restoredParams?.length).toBeCloseTo(9, 2);
+  expect(result.restoredParams?.origin[2]).toBeCloseTo(screen.centerZ, 3);
+  expect(result.capMode).toBe(true);
+});
+
+test('Obere Metallkappe manual mode places a row between two snapped points', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
+  const card = page.locator('.facade-card').filter({ hasText: 'Obere Metallkappe' });
+  await card.locator('.facade-manual-wall-btn').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTopCapManualMode === true
+      && globalThis.__holzDebug?.state?.facadeElement?.id === 'obere-metallkappe',
+    null,
+    { timeout: 15000 },
+  );
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.facadeCapMode)).toBe(false);
+
+  // Freeze the camera for deterministic projections; the animation loop calls
+  // controls.update() and would otherwise damp any leftover orbit delta.
+  await page.evaluate(() => {
+    globalThis.__setupTopCapCamera = () => {
+      const d = globalThis.__holzDebug;
+      d.state.autoRotate = false;
+      d.controls.autoRotate = false;
+      d.controls.enableDamping = false;
+      d.controls.enabled = false;
+      d.state.tween = null;
+      d.state.customOrbit = null;
+      d.state.zoomTargetDistance = null;
+      const board = d.state.facadeBlendeTargets[0];
+      const bounds = new d.THREE.Box3().setFromObject(board.object);
+      const centerX = (bounds.min.x + bounds.max.x) / 2;
+      const centerZ = (bounds.min.z + bounds.max.z) / 2;
+      const topY = bounds.max.y;
+      d.camera.position.set(centerX, topY + 5, bounds.max.z + 10);
+      d.controls.target.set(centerX, topY - 0.05, centerZ);
+      d.camera.lookAt(d.controls.target);
+      d.controls.update();
+      d.camera.updateMatrixWorld(true);
+      d.renderer.render(d.scene, d.camera);
+      const rect = d.renderer.domElement.getBoundingClientRect();
+      const project = (x, y, z) => {
+        const point = new d.THREE.Vector3(x, y, z).project(d.camera);
+        return {
+          x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
+          y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
+        };
+      };
+      return { bounds, centerX, centerZ, topY, project };
+    };
+  });
+  const geometry = await page.evaluate(() => {
+    const { bounds, centerX, centerZ, topY, project } = globalThis.__setupTopCapCamera();
+    return {
+      bounds: { min: bounds.min.toArray(), max: bounds.max.toArray() },
+      centerZ,
+      topY,
+      vertex: project(bounds.min.x, topY, bounds.min.z),
+      center: project(centerX, topY, centerZ),
+    };
+  });
+  const screen = { ...geometry };
+
+  const firstPick = await page.evaluate(({ vertex, center }) => {
+    const d = globalThis.__holzDebug;
+    const { bounds, centerZ, topY, project } = globalThis.__setupTopCapCamera();
+    const length = Math.hypot(center.x - vertex.x, center.y - vertex.y) || 1;
+    const nearVertex = {
+      x: vertex.x + (center.x - vertex.x) / length * 5,
+      y: vertex.y + (center.y - vertex.y) / length * 5,
+    };
+    d.handleFacadeClick(nearVertex.x, nearVertex.y);
+    const edgeX = bounds.min.x + 6.2;
+    const edgePoint = project(edgeX, topY, bounds.min.z);
+    const edgeCenter = project(edgeX, topY, centerZ);
+    const edgeLength = Math.hypot(edgeCenter.x - edgePoint.x, edgeCenter.y - edgePoint.y) || 1;
+    const nearEdge = {
+      x: edgePoint.x + (edgeCenter.x - edgePoint.x) / edgeLength * 4,
+      y: edgePoint.y + (edgeCenter.y - edgePoint.y) / edgeLength * 4,
+    };
+    return {
+      nearVertex,
+      nearEdge,
+      kind: d.state.facadeTopCapManual?.startHit?.kind || null,
+      point: d.state.facadeTopCapManual?.startHit?.point?.toArray?.() || null,
+      marker: Boolean(d.state.facadeMarker),
+      hudVisible: !globalThis.document.querySelector('#facadeHud')?.hidden,
+      topY,
+      edgeX,
+    };
+  }, geometry);
+  expect(firstPick.kind).toBe('vertex');
+  expect(firstPick.point[0]).toBeCloseTo(screen.bounds.min[0], 3);
+  expect(firstPick.point[1]).toBeCloseTo(screen.topY, 3);
+  expect(firstPick.marker).toBe(true);
+  expect(firstPick.hudVisible).toBe(true);
+  const secondScreen = { x: firstPick.nearEdge.x, y: firstPick.nearEdge.y };
+
+  const secondPick = await page.evaluate((nearEdge) => {
+    const d = globalThis.__holzDebug;
+    globalThis.__setupTopCapCamera();
+    const hit = d.pickFacadeCapPoint(nearEdge.x, nearEdge.y);
+    d.updateFacadeManualTopCapPointer(nearEdge.x, nearEdge.y, hit);
+    return {
+      preview: Boolean(d.getFacadeManualTopCapPreview()),
+      hit: hit ? { kind: hit.kind, point: hit.point.toArray() } : null,
+    };
+  }, secondScreen);
+  expect(secondPick.preview).toBe(true);
+  expect(secondPick.hit?.kind).toBe('edge');
+  expect(secondPick.hit?.point[0]).toBeCloseTo(firstPick.edgeX, 2);
+
+  await page.evaluate((nearEdge) => {
+    const d = globalThis.__holzDebug;
+    globalThis.__setupTopCapCamera();
+    d.handleFacadeClick(nearEdge.x, nearEdge.y);
+  }, secondScreen);
+  await page.waitForTimeout(300);
+  const result = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const row = d.state.facadeRows[0];
+    const params = row.params;
+    const pieces = row.group.children
+      .filter((child) => child.userData.facadeSheet && !child.userData.facadeProxy)
+      .map((child) => {
+        const sheet = child.userData.facadeSheet;
+        const box = new d.THREE.Box3().setFromObject(child);
+        return {
+          left: Math.round(sheet.leftOffset * 1000) / 1000,
+          visibleWidth: Math.round(sheet.visibleWidth * 1000) / 1000,
+          minZ: box.min.z,
+          maxZ: box.max.z,
+        };
+      })
+      .sort((a, b) => a.left - b.left);
+    return {
+      params,
+      pieces,
+      manualMode: d.state.facadeTopCapManualMode,
+      facadeMode: d.state.facadeMode,
+      preview: Boolean(d.getFacadeManualTopCapPreview()),
+      marker: Boolean(d.state.facadeMarker),
+      history: d.state.historyUndo.length,
+      hudHidden: globalThis.document.querySelector('#facadeHud')?.getAttribute('aria-hidden'),
+    };
+  });
+  expect(result.params.kind).toBe('blende');
+  expect(result.params.elementId).toBe('obere-metallkappe');
+  expect(result.params.cap).toBe(true);
+  expect(result.params.centeredTopCap).toBe(true);
+  expect(result.params.autoTopCap).toBeUndefined();
+  expect(result.params.length).toBeCloseTo(6.2, 2);
+  expect(result.params.count).toBe(2);
+  expect(result.params.effectiveWidth).toBeCloseTo(3.6, 3);
+  expect(result.params.width).toBeCloseTo(3.7, 3);
+  expect(result.params.height).toBeCloseTo(0.1, 3);
+  expect(result.params.color).toBe('#383e42');
+  expect(result.params.origin[0]).toBeCloseTo(screen.bounds.min[0], 2);
+  expect(result.params.origin[1]).toBeCloseTo(screen.topY + 0.001, 3);
+  expect(result.params.origin[2]).toBeCloseTo(screen.centerZ, 3);
+  expect(result.params.axisX[0]).toBeCloseTo(1, 6);
+  expect(result.params.axisX[1]).toBeCloseTo(0, 6);
+  expect(result.params.axisX[2]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[0]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[1]).toBeCloseTo(0, 6);
+  expect(result.params.axisZ[2]).toBeCloseTo(1, 6);
+  expect(result.pieces.map((piece) => piece.left)).toEqual([0, 3.6]);
+  expect(result.pieces[0].visibleWidth).toBeCloseTo(3.7, 2);
+  expect(result.pieces[1].visibleWidth).toBeCloseTo(2.6, 2);
+  for (const piece of result.pieces) {
+    expect(piece.minZ).toBeCloseTo(screen.centerZ - 0.07, 3);
+    expect(piece.maxZ).toBeCloseTo(screen.centerZ + 0.07, 3);
+  }
+  expect(result.manualMode).toBe(false);
+  expect(result.facadeMode).toBe(false);
+  expect(result.preview).toBe(false);
+  expect(result.marker).toBe(false);
+  expect(result.history).toBe(1);
+  expect(result.hudHidden).toBe('true');
+
+  // Esc cancels a partial manual placement without adding a row.
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  const cardAgain = page.locator('.facade-card').filter({ hasText: 'Obere Metallkappe' });
+  await cardAgain.locator('.facade-manual-wall-btn').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeTopCapManualMode === true,
+    null,
+    { timeout: 15000 },
+  );
+  await page.evaluate((nearVertex) => {
+    globalThis.__setupTopCapCamera();
+    globalThis.__holzDebug.handleFacadeClick(nearVertex.x, nearVertex.y);
+  }, firstPick.nearVertex);
+  await page.waitForFunction(
+    () => globalThis.__holzDebug.state.facadeTopCapManualStage === 'second',
+    null,
+    { timeout: 5000 },
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => ({
+    rows: globalThis.__holzDebug.state.facadeRows.length,
+    manual: globalThis.__holzDebug.state.facadeTopCapManualMode,
+    facade: globalThis.__holzDebug.state.facadeMode,
+    preview: Boolean(globalThis.__holzDebug.getFacadeManualTopCapPreview()),
+  }))).toEqual({ rows: 1, manual: false, facade: false, preview: false });
+});
+
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
@@ -2265,7 +2632,7 @@ test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {
     globalThis.document.querySelector('#btnFacade')?.click();
   });
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Detail 4' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -2806,7 +3173,7 @@ test('Torblechkappe sits behind a vertical Blende on the concrete', async ({ pag
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -3130,7 +3497,7 @@ test('Torblende Senkrecht wraps the outside of a vertical Blende', async ({ page
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -3221,7 +3588,7 @@ test('Torblechkappe AUTO covers vertical Blenden and rebuilds on every run', asy
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblechkappe' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -3484,7 +3851,7 @@ test('Profil Außenecke wraps a 90° corner up to the sheet top', async ({ page 
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Profil Außenecke' });
   await expect(card).toHaveCount(1);
   await expect(card.locator('.facade-auto-btn')).toHaveCount(1);
@@ -4267,7 +4634,7 @@ test('Profil Außenecke AUTO places a wall/BSH3 corner once', async ({ page }) =
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
 
   await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -4372,7 +4739,7 @@ test('Profil Außenecke AUTO places a wall/BSH4 corner once', async ({ page }) =
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
 
   await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -4477,7 +4844,7 @@ test('Torblende Senkrecht AUTO covers every vertical Blende and rebuilds', async
     globalThis.document.querySelector('#btnCloseElements')?.click();
   });
   await page.locator('#btnFacade').click();
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'Torblende Senkrecht' });
   const auto = card.locator('.facade-auto-btn');
   await expect(auto).toHaveCount(1);
@@ -4575,7 +4942,7 @@ test('Torblende and Torblechkappe auto mirror the single-pitch high side', async
   });
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
 
   const result = await page.evaluate(async () => {
     const d = globalThis.__holzDebug;
@@ -4855,7 +5222,7 @@ test('BSH2 fits under the Blende with a 100 mm overlap', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const card = page.locator('.facade-card').filter({ hasText: 'BSH2' });
   await expect(card).toHaveCount(1);
   await card.click();
@@ -5038,7 +5405,7 @@ test('Detail 1 wraps a vertical board and spans a face', async ({ page }) => {
 
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1500);
-  await expect(page.locator('.facade-card')).toHaveCount(16);
+  await expect(page.locator('.facade-card')).toHaveCount(17);
   const frameCard = page.locator('.facade-card').filter({ hasText: 'Detail 1 — Blende' });
   await expect(frameCard).toHaveCount(1);
   await frameCard.click();
@@ -5966,7 +6333,11 @@ async function placeBlendeRowForHeight(page) {
     const d = globalThis.__holzDebug;
     d.state.autoRotate = false;
     d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
     d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
     const board = d.state.facadeBlendeTargets[0];
     const bounds = new d.THREE.Box3().setFromObject(board.object);
     const centerX = (bounds.min.x + bounds.max.x) / 2;
@@ -10230,7 +10601,7 @@ test('facade card color applies only to future rows of that element', async ({ p
   await page.locator('#btnFacade').click();
   await page.waitForTimeout(1200);
   const cardCount = await page.locator('.facade-card').count();
-  expect(cardCount).toBe(16);
+  expect(cardCount).toBe(17);
   expect(await page.locator('.facade-card-color').count()).toBe(cardCount);
 
   const card = page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' });
