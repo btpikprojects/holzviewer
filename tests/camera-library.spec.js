@@ -771,41 +771,145 @@ test('all cameras roll around their axis after reselecting, rotate view with Alt
   }, { id: recordId, oldPosition })).toBe(true);
 });
 
-test('all camera types support roll in the live view, including fixed fisheye cameras', async ({ page }) => {
+test('all camera types rotate their base around local Z a full 360° and use swapped pan/tilt limits', async ({ page }) => {
   await loadGableFixture(page);
-  const turretId = await placeDirect(page, 'turret-8mp', [5, 2.6, -1.4], [-1, 0, 0]);
-  const fisheyeId = await placeDirect(page, 'fisheye-12mp', [5, 1.8, 1.2], [-1, 0, 0]);
+  const ids = {
+    turret: await placeDirect(page, 'turret-8mp', [5, 2.6, -1.4], [-1, 0, 0]),
+    panorama: await placeDirect(page, 'panorama-180', [5, 2.4, 1.2], [-1, 0, 0]),
+    fisheye: await placeDirect(page, 'fisheye-12mp', [5, 1.8, -0.2], [-1, 0, 0]),
+    minidome: await placeDirect(page, 'minidome-8mp', [5, 2.0, 0.6], [-1, 0, 0]),
+  };
+
+  const limits = await page.evaluate((cameraIds) => {
+    const d = globalThis.__holzDebug;
+    const result = {};
+    for (const [name, id] of Object.entries(cameraIds)) {
+      const record = d.state.cameras.find((item) => item.id === id);
+      d.applyCameraAimLive(record, 10, 10, 0);
+      const max = { pan: record.aimYaw, tilt: record.aimPitch };
+      d.applyCameraAimLive(record, -10, -10, 0);
+      const min = { pan: record.aimYaw, tilt: record.aimPitch };
+      d.applyCameraAimLive(record, 0, 0, 0);
+      result[name] = { max, min };
+    }
+    return result;
+  }, ids);
+  const toDeg = (radians) => (radians * 180) / Math.PI;
+  expect(toDeg(limits.turret.max.pan)).toBeCloseTo(45, 5);
+  expect(toDeg(limits.turret.min.pan)).toBeCloseTo(-35, 5);
+  expect(toDeg(limits.turret.max.tilt)).toBeCloseTo(180, 5);
+  expect(toDeg(limits.turret.min.tilt)).toBeCloseTo(-180, 5);
+  expect(toDeg(limits.panorama.max.pan)).toBeCloseTo(15, 5);
+  expect(toDeg(limits.panorama.min.pan)).toBeCloseTo(-15, 5);
+  expect(toDeg(limits.panorama.max.tilt)).toBeCloseTo(45, 5);
+  expect(toDeg(limits.panorama.min.tilt)).toBeCloseTo(-45, 5);
+  expect(toDeg(limits.minidome.max.pan)).toBeCloseTo(45, 5);
+  expect(toDeg(limits.minidome.min.pan)).toBeCloseTo(-35, 5);
+  expect(toDeg(limits.minidome.max.tilt)).toBeCloseTo(180, 5);
+  expect(toDeg(limits.minidome.min.tilt)).toBeCloseTo(-180, 5);
+  expect(limits.fisheye.max).toEqual({ pan: 0, tilt: 0 });
+  expect(limits.fisheye.min).toEqual({ pan: 0, tilt: 0 });
+
   await page.evaluate(() => globalThis.__holzDebug.clearCameraSelection?.());
   await page.locator('#btnCameraView').click();
-  await expect(page.locator('.camera-tile')).toHaveCount(2);
-  const lensQuaternionBefore = await page.evaluate((ids) => Object.fromEntries(ids.map((id) => {
+  await expect(page.locator('.camera-tile')).toHaveCount(4);
+  const snapshot = (cameraIds) => page.evaluate((map) => {
     const d = globalThis.__holzDebug;
-    const record = d.state.cameras.find((item) => item.id === id);
-    record.group.updateMatrixWorld(true);
-    return [id, record.lensNode.getWorldQuaternion(new d.THREE.Quaternion()).toArray()];
-  })), [turretId, fisheyeId]);
-  for (const id of [turretId, fisheyeId]) {
+    const state = {};
+    for (const [name, id] of Object.entries(map)) {
+      const record = d.state.cameras.find((item) => item.id === id);
+      record.group.updateMatrixWorld(true);
+      const head = record.group.userData.aimHead || null;
+      const mode = record.group.userData.aimMode || null;
+      state[name] = {
+        anchor: record.anchorQuaternion.toArray(),
+        group: record.group.quaternion.toArray(),
+        lens: record.lensNode.getWorldQuaternion(new d.THREE.Quaternion()).toArray(),
+        head: head ? (mode === 'head'
+          ? [head.rotation.x, head.rotation.y, head.rotation.z, head.rotation.order]
+          : head.quaternion.toArray()) : null,
+      };
+    }
+    return state;
+  }, cameraIds);
+  const before = await snapshot(ids);
+
+  // Every live-view tile exposes a base rotation button; one click rotates the
+  // whole base around local Z without changing the head/lens pan/tilt angles.
+  for (const id of Object.values(ids)) {
     const tile = page.locator(`.camera-tile[data-camera-id="${id}"]`);
-    await expect(tile.locator('.camera-roll-btn')).toHaveCount(id === turretId ? 2 : 3);
+    await expect(tile.locator('[data-camera-action="roll-right"]')).toBeVisible();
     await tile.locator('[data-camera-action="roll-right"]').click();
   }
-  await expect.poll(() => page.evaluate(({ ids, before }) => ids.every((id) => {
-    const d = globalThis.__holzDebug;
-    const record = d.state.cameras.find((item) => item.id === id);
-    if (!record || Math.abs(record.roll || 0) <= 0.2) return false;
-    record.group.updateMatrixWorld(true);
-    const q = record.lensNode.getWorldQuaternion(new d.THREE.Quaternion());
-    const q0 = new d.THREE.Quaternion().fromArray(before[id]);
-    return q.angleTo(q0) > 0.2;
-  }), { ids: [turretId, fisheyeId], before: lensQuaternionBefore })).toBe(true);
-  await page.evaluate(() => {
-    const d = globalThis.__holzDebug;
-    for (const record of d.state.cameras) d.applyCameraAimLive(record, record.aimYaw || 0, record.aimPitch || 0, 0);
-  });
-  await expect.poll(() => page.evaluate((ids) => ids.every((id) => {
+  await expect.poll(() => page.evaluate((cameraIds) => Object.values(cameraIds).every((id) => {
     const record = globalThis.__holzDebug.state.cameras.find((item) => item.id === id);
-    return Math.abs(record?.roll || 0) < 1e-6;
-  }), [turretId, fisheyeId])).toBe(true);
+    return Math.abs((record?.roll || 0) - Math.PI / 12) < 1e-5;
+  }), ids)).toBe(true);
+
+  const afterStep = await page.evaluate(({ cameraIds, initial }) => {
+    const d = globalThis.__holzDebug;
+    const out = {};
+    for (const [name, id] of Object.entries(cameraIds)) {
+      const record = d.state.cameras.find((item) => item.id === id);
+      record.group.updateMatrixWorld(true);
+      const anchor = new d.THREE.Quaternion().fromArray(initial[name].anchor);
+      const rollQ = new d.THREE.Quaternion().setFromAxisAngle(new d.THREE.Vector3(0, 0, 1), record.roll);
+      const expected = anchor.clone().multiply(rollQ).normalize();
+      const lens = record.lensNode.getWorldQuaternion(new d.THREE.Quaternion());
+      const previousLens = new d.THREE.Quaternion().fromArray(initial[name].lens);
+      const head = record.group.userData.aimHead || null;
+      const mode = record.group.userData.aimMode || null;
+      const headNow = head ? (mode === 'head'
+        ? [head.rotation.x, head.rotation.y, head.rotation.z, head.rotation.order]
+        : head.quaternion.toArray()) : null;
+      const headSame = JSON.stringify(headNow) === JSON.stringify(initial[name].head)
+        || (headNow && initial[name].head && headNow.every((value, index) => Math.abs(value - initial[name].head[index]) < 1e-6));
+      out[name] = {
+        roll: record.roll,
+        baseMatchesAnchorZ: record.group.quaternion.angleTo(expected) < 1e-4,
+        baseRotated: record.group.quaternion.angleTo(anchor) > 0.2,
+        lensRotated: lens.angleTo(previousLens) > 0.2,
+        headSame,
+      };
+    }
+    return out;
+  }, { cameraIds: ids, initial: before });
+  for (const name of Object.keys(ids)) {
+    expect(afterStep[name].roll).toBeCloseTo(Math.PI / 12, 5);
+    expect(afterStep[name].baseMatchesAnchorZ).toBe(true);
+    expect(afterStep[name].baseRotated).toBe(true);
+    expect(afterStep[name].lensRotated).toBe(true);
+    expect(afterStep[name].headSame).toBe(true);
+  }
+
+  // Rotation is not clamped at 360°: 2π returns the original base orientation,
+  // and 3π/2 (270°) / 2π + π/2 (450°) are both accepted.
+  const fullTurn = await page.evaluate((cameraIds) => {
+    const d = globalThis.__holzDebug;
+    const out = {};
+    for (const [name, id] of Object.entries(cameraIds)) {
+      const record = d.state.cameras.find((item) => item.id === id);
+      if (!record) continue;
+      const anchor = record.anchorQuaternion.clone();
+      d.applyCameraAimLive(record, 0, 0, 2 * Math.PI);
+      record.group.updateMatrixWorld(true);
+      const fullAngle = record.group.quaternion.angleTo(anchor);
+      const fullRoll = record.roll;
+      d.applyCameraAimLive(record, 0, 0, 2 * Math.PI + Math.PI / 2);
+      record.group.updateMatrixWorld(true);
+      const extraRoll = record.roll;
+      const extraAngle = record.group.quaternion.angleTo(anchor);
+      d.applyCameraAimLive(record, 0, 0, 0);
+      out[name] = { fullAngle, fullRoll, extraRoll, extraAngle };
+    }
+    return out;
+  }, ids);
+  for (const name of Object.keys(ids)) {
+    expect(fullTurn[name].fullRoll).toBeCloseTo(2 * Math.PI, 5);
+    expect(fullTurn[name].fullAngle).toBeLessThan(1e-4);
+    expect(fullTurn[name].extraRoll).toBeCloseTo(2 * Math.PI + Math.PI / 2, 5);
+    expect(fullTurn[name].extraAngle).toBeGreaterThan(0.5);
+  }
   await page.locator('#btnCameraViewClose').click();
 });
 

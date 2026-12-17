@@ -21,7 +21,7 @@ export const CAMERA_ITEMS = [
       en: '2.8 mm · 3840×2160 · H 108° / V 59° / D 127°',
     },
     dimensions: { ru: 'Ø127.3 × 96.3 мм', de: 'Ø127,3 × 96,3 mm', en: 'Ø127.3 × 96.3 mm' },
-    aim: { yawLimit: 180, pitchMin: -35, pitchMax: 45, step: 15 },
+    aim: { panMin: -35, panMax: 45, tiltMin: -180, tiltMax: 180, step: 15 },
     optics: {
       projection: 'rectilinear',
       hfov: 108,
@@ -71,7 +71,7 @@ export const CAMERA_ITEMS = [
       en: '2 mm · 4256×1888 · H 180° / V 77° · dual sensor',
     },
     dimensions: { ru: 'Ø138.6 × 125 мм', de: 'Ø138,6 × 125 mm', en: 'Ø138.6 × 125 mm' },
-    aim: { yawLimit: 45, pitchMin: -15, pitchMax: 15, step: 10 },
+    aim: { panMin: -15, panMax: 15, tiltMin: -45, tiltMax: 45, step: 10 },
     optics: {
       projection: 'cylindrical',
       hfov: 180,
@@ -150,7 +150,7 @@ export const CAMERA_ITEMS = [
       en: '2.8 mm · 3840×2160 · H 110° / V 56.7° / D 134.1°',
     },
     dimensions: { ru: 'Ø113.6 × 72.6 мм', de: 'Ø113,6 × 72,6 mm', en: 'Ø113.6 × 72.6 mm' },
-    aim: { yawLimit: 180, pitchMin: -35, pitchMax: 45, step: 15 },
+    aim: { panMin: -35, panMax: 45, tiltMin: -180, tiltMax: 180, step: 15 },
     optics: {
       projection: 'rectilinear',
       hfov: 110,

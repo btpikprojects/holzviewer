@@ -83,12 +83,13 @@ function cameraAimStep(item) {
 function cameraClampAim(item, yaw = 0, pitch = 0) {
   const aim = item?.aim;
   if (!aim) return { yaw: 0, pitch: 0 };
-  const yawLimit = THREE.MathUtils.degToRad(Number(aim.yawLimit) || 180);
-  const pitchMin = THREE.MathUtils.degToRad(Number.isFinite(aim.pitchMin) ? aim.pitchMin : -45);
-  const pitchMax = THREE.MathUtils.degToRad(Number.isFinite(aim.pitchMax) ? aim.pitchMax : 45);
+  const panMin = THREE.MathUtils.degToRad(Number.isFinite(aim.panMin) ? aim.panMin : -45);
+  const panMax = THREE.MathUtils.degToRad(Number.isFinite(aim.panMax) ? aim.panMax : 45);
+  const tiltMin = THREE.MathUtils.degToRad(Number.isFinite(aim.tiltMin) ? aim.tiltMin : -180);
+  const tiltMax = THREE.MathUtils.degToRad(Number.isFinite(aim.tiltMax) ? aim.tiltMax : 180);
   return {
-    yaw: THREE.MathUtils.clamp(Number(yaw) || 0, -yawLimit, yawLimit),
-    pitch: THREE.MathUtils.clamp(Number(pitch) || 0, pitchMin, pitchMax),
+    yaw: THREE.MathUtils.clamp(Number(yaw) || 0, panMin, panMax),
+    pitch: THREE.MathUtils.clamp(Number(pitch) || 0, tiltMin, tiltMax),
   };
 }
 
@@ -100,20 +101,33 @@ function cameraAimReadout(record) {
   return `PAN ${formatAngle(yawDeg)} · TILT ${formatAngle(pitchDeg)} · ROLL ${formatAngle(rollDeg)}`;
 }
 
-function cameraApplyRecordOrientation(record, previousRoll = record.roll || 0) {
-  if (!record || record.kind !== 'camera') return;
-  const item = getCameraItem(record.itemId);
-  if (item?.aim) {
-    cameraApplyModelAim(record.group, record.aimYaw || 0, record.aimPitch || 0, record.roll || 0);
-  } else {
-    const delta = (Number(record.roll) || 0) - (Number(previousRoll) || 0);
-    if (Math.abs(delta) > 1e-9) record.group.rotateZ(delta);
-  }
-  record.group.updateMatrixWorld(true);
+// Rotates the whole camera base/model around its local Z axis. Roll is unbounded
+// so every camera base can make full 360° turns; aim cameras turn their head
+// (or lens) relative to that rotated base.
+function cameraApplyModelOrientation(model, item, baseQuaternion, yaw = 0, pitch = 0, roll = 0) {
+  if (!model) return;
+  const base = baseQuaternion?.isQuaternion ? baseQuaternion : new THREE.Quaternion();
+  const rollQuaternion = new THREE.Quaternion().setFromAxisAngle(CAMERA_AXIS_Z, Number(roll) || 0);
+  model.quaternion.copy(base).multiply(rollQuaternion).normalize();
+  if (item?.aim) cameraApplyModelAim(model, yaw, pitch);
+  model.updateMatrixWorld(true);
 }
 
-// Applies a live view change (pan/tilt for aim heads, roll around the optical
-// axis for every camera) to the placed model and its dependent helpers.
+function cameraApplyRecordOrientation(record) {
+  if (!record || record.kind !== 'camera') return;
+  const item = getCameraItem(record.itemId);
+  cameraApplyModelOrientation(
+    record.group,
+    item,
+    record.anchorQuaternion,
+    record.aimYaw || 0,
+    record.aimPitch || 0,
+    record.roll || 0,
+  );
+}
+
+// Applies a live view change (pan/tilt for aim heads, plus a full base rotation
+// around Z for every camera) to the placed model and its dependent helpers.
 function cameraApplyViewLive(record, yaw, pitch, roll = record.roll || 0) {
   const item = record ? getCameraItem(record.itemId) : null;
   if (!record || record.kind !== 'camera' || !item) return false;
@@ -124,11 +138,10 @@ function cameraApplyViewLive(record, yaw, pitch, roll = record.roll || 0) {
     && Math.abs(nextRoll - (record.roll || 0)) < 1e-7) {
     return false;
   }
-  const previousRoll = record.roll || 0;
   record.aimYaw = clamped.yaw;
   record.aimPitch = clamped.pitch;
   record.roll = nextRoll;
-  cameraApplyRecordOrientation(record, previousRoll);
+  cameraApplyRecordOrientation(record);
   if (state.cameraSelected === record.id) updateCameraSelectionHelper(record);
   if (state.cameraCoverage) markCameraCoverageDirty(record.id);
   markCameraFeedDirty(record.id);
@@ -139,13 +152,12 @@ function cameraApplyViewLive(record, yaw, pitch, roll = record.roll || 0) {
 function cameraApplyRecordAim(record, options = {}) {
   if (!record || record.kind !== 'camera') return;
   const item = getCameraItem(record.itemId);
-  const previousRoll = record.roll || 0;
   if (item?.aim) {
     const clamped = cameraClampAim(item, record.aimYaw, record.aimPitch);
     record.aimYaw = clamped.yaw;
     record.aimPitch = clamped.pitch;
   }
-  cameraApplyRecordOrientation(record, previousRoll);
+  cameraApplyRecordOrientation(record);
   if (state.cameraSelected === record.id && !options.silent) updateCameraSelectionHelper(record);
   if (state.cameraCoverage && !options.silent) markCameraCoverageDirty(record.id);
 }
@@ -597,10 +609,7 @@ function placeCameraObject(itemId, transform, options = {}) {
   });
 
   cameraRigGroup.add(group);
-  if (item.aim) cameraApplyModelAim(group, record.aimYaw, record.aimPitch, record.roll);
-  else if (roll) group.rotateZ(roll);
-  group.updateMatrixWorld(true);
-  record.anchorQuaternion.copy(group.quaternion);
+  cameraApplyRecordOrientation(record);
   state.cameras.push(record);
   if (!cameraApplyingHistory) {
     updateCameraCounts();
@@ -682,7 +691,7 @@ function cameraCaptureHistoryState() {
     kind: record.kind,
     model: record.model,
     position: record.group.position.toArray(),
-    quaternion: record.group.quaternion.toArray(),
+    quaternion: (record.anchorQuaternion || record.group.quaternion).toArray(),
     attachedTo: record.attachedTo || null,
     aimYaw: record.aimYaw || 0,
     aimPitch: record.aimPitch || 0,
@@ -722,8 +731,7 @@ function cameraApplyHistoryState(cameraSnapshot, selectedId) {
         record.aimYaw = entry.aimYaw || 0;
         record.aimPitch = entry.aimPitch || 0;
         record.roll = entry.roll || 0;
-        const item = getCameraItem(record.itemId);
-        if (item?.aim) cameraApplyModelAim(record.group, record.aimYaw, record.aimPitch, record.roll);
+        if (record.kind === 'camera') cameraApplyRecordOrientation(record);
         record.group.visible = true;
         record.group.updateMatrixWorld(true);
       }
@@ -864,17 +872,13 @@ function applyCameraRecordTransform(record, item, transform) {
   const roll = Number(transform.roll ?? record.roll ?? 0) || 0;
   record.group.visible = true;
   record.group.position.copy(position);
-  record.group.quaternion.copy(quaternion).normalize();
   record.attachedTo = transform.attached ? (transform.mountId || null) : null;
   record.anchorPosition.copy(position);
-  record.anchorQuaternion.copy(quaternion);
+  record.anchorQuaternion.copy(quaternion).normalize();
   record.aimYaw = aim.yaw;
   record.aimPitch = aim.pitch;
   record.roll = roll;
-  if (item.aim) cameraApplyModelAim(record.group, aim.yaw, aim.pitch, roll);
-  else if (roll) record.group.rotateZ(roll);
-  record.anchorQuaternion.copy(record.group.quaternion);
-  record.group.updateMatrixWorld(true);
+  cameraApplyRecordOrientation(record);
   markCameraFeedDirty(record.id);
   if (state.cameraCoverage) markCameraCoverageDirty(record.id);
   return record;
@@ -895,9 +899,14 @@ function applyCameraPlacementOrientation(base = cameraPlacementBase) {
   state.cameraPlacement.attached = transform.attached;
   state.cameraPlacement.attachMountId = transform.mountId;
   cameraPlacementGhost.position.copy(transform.position);
-  cameraPlacementGhost.quaternion.copy(transform.quaternion);
-  if (item.aim) cameraApplyModelAim(cameraPlacementGhost, transform.aimYaw, transform.aimPitch, transform.roll);
-  else if (transform.roll) cameraPlacementGhost.rotateZ(transform.roll);
+  cameraApplyModelOrientation(
+    cameraPlacementGhost,
+    item,
+    transform.baseQuaternion || transform.quaternion,
+    transform.aimYaw,
+    transform.aimPitch,
+    transform.roll,
+  );
   cameraPlacementGhost.visible = true;
   if (cameraPlacementRing) {
     cameraPlacementRing.visible = !transform.attached;
@@ -945,16 +954,16 @@ function rotateCameraPlacement(deltaSteps, axis = 'yaw') {
     if (axis === 'pitch') {
       state.cameraPlacement.aimPitch = THREE.MathUtils.clamp(
         (state.cameraPlacement.aimPitch || 0) + deltaSteps * step,
-        THREE.MathUtils.degToRad(item.aim.pitchMin),
-        THREE.MathUtils.degToRad(item.aim.pitchMax),
+        THREE.MathUtils.degToRad(item.aim.tiltMin),
+        THREE.MathUtils.degToRad(item.aim.tiltMax),
       );
     } else if (axis === 'roll') {
       state.cameraPlacement.roll = (Number(state.cameraPlacement.roll) || 0) + deltaSteps * step;
     } else {
       state.cameraPlacement.aimYaw = THREE.MathUtils.clamp(
         (state.cameraPlacement.aimYaw || 0) + deltaSteps * step,
-        -THREE.MathUtils.degToRad(item.aim.yawLimit),
-        THREE.MathUtils.degToRad(item.aim.yawLimit),
+        THREE.MathUtils.degToRad(item.aim.panMin),
+        THREE.MathUtils.degToRad(item.aim.panMax),
       );
     }
   } else if (axis === 'yaw' || axis === 'roll') {

@@ -39,8 +39,16 @@ test('camera catalog contains the four requested cameras and two Hikvision mount
   assert.equal(cameraSupportsAim(getCameraItem('panorama-180')), true);
   assert.equal(cameraSupportsAim(getCameraItem('fisheye-12mp')), false);
   assert.equal(cameraSupportsAim(getCameraItem('mount-zj140')), false);
-  assert.ok(getCameraItem('turret-8mp').aim.yawLimit >= 90);
-  assert.ok(getCameraItem('panorama-180').aim.yawLimit > 0);
+  const turretAim = getCameraItem('turret-8mp').aim;
+  assert.deepEqual(turretAim, { panMin: -35, panMax: 45, tiltMin: -180, tiltMax: 180, step: 15 });
+  assert.deepEqual(
+    getCameraItem('minidome-8mp').aim,
+    { panMin: -35, panMax: 45, tiltMin: -180, tiltMax: 180, step: 15 },
+  );
+  assert.deepEqual(
+    getCameraItem('panorama-180').aim,
+    { panMin: -15, panMax: 15, tiltMin: -45, tiltMax: 45, step: 10 },
+  );
 });
 
 test('camera optics use the real sensor aspect, resolution and FOV', () => {
