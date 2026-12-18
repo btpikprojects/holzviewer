@@ -335,6 +335,12 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     };
     return;
   }
+  if (event.isPrimary && event.button === 0
+    && !state.facadeMode && !state.rulerMode && !state.hideMode
+    && startSidewalkEditDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   activePointers.add(event.pointerId);
   if (state.customOrbit) {
     flushCustomOrbit();
@@ -385,6 +391,10 @@ window.addEventListener('pointermove', (event) => {
       const dy = event.clientY - canvasPress.y;
       if (Math.hypot(dx, dy) > 6) canvasPress.moved = true;
     }
+    return;
+  }
+  if (state.sidewalkDrag) {
+    updateSidewalkDrag(event.clientX, event.clientY);
     return;
   }
   if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
@@ -470,6 +480,10 @@ window.addEventListener('pointerup', (event) => {
     canvasPress = null;
     if (press.moved || performance.now() - press.time > 900) return;
     handleSidewalkClick(event.clientX, event.clientY);
+    return;
+  }
+  if (state.sidewalkDrag) {
+    finishSidewalkDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBaseDrag) {
@@ -564,6 +578,7 @@ window.addEventListener('pointerup', (event) => {
 window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
+  if (state.sidewalkDrag) cancelSidewalkDrag();
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeRoofDrag) cancelFacadeRoofDrag();
@@ -588,6 +603,7 @@ window.addEventListener('blur', () => {
   hideRulerEdgePreview();
   activePointers.clear();
   canvasPress = null;
+  if (state.sidewalkDrag) cancelSidewalkDrag();
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.facadeRotationDrag) cancelFacadeRotationDrag();
@@ -752,6 +768,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (state.sidewalkDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelSidewalkDrag();
+    return;
+  }
+
   if (state.facadeBaseDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeBaseDrag();
@@ -815,6 +837,11 @@ window.addEventListener('keydown', (event) => {
     if (!dom.facadeOffsetOverlay.hidden) {
       event.preventDefault();
       closeFacadeOffset();
+      return;
+    }
+    if (state.selectedSidewalkId != null) {
+      event.preventDefault();
+      clearSidewalkSelection();
       return;
     }
     if (state.facadeOpen) {
@@ -929,6 +956,15 @@ window.addEventListener('keydown', (event) => {
     && dom.facadeSaveOverlay.hidden) {
     event.preventDefault();
     deleteFacadeSheet(state.facadeSelected);
+    return;
+  }
+
+  if ((event.key === 'Delete' || event.key === 'Backspace')
+    && state.selectedSidewalkId != null
+    && !state.facadeMode
+    && !state.sidewalkMode) {
+    event.preventDefault();
+    deleteSelectedSidewalk();
     return;
   }
 

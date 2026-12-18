@@ -109,9 +109,11 @@ function syncGroupState(group) {
 function updatePanelMeta() {
   if (dom.elementsSearch.value.trim()) return;
 
-  const total = state.elements.length;
-  const types = state.elementGroups.length;
-  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const sidewalkTotal = typeof sidewalkSpecs !== 'undefined' ? sidewalkSpecs.length : 0;
+  const total = state.elements.length + sidewalkTotal;
+  const types = state.elementGroups.length + (sidewalkTotal > 0 ? 1 : 0);
+  const modelHidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const hidden = modelHidden + (typeof sidewalkHiddenCount === 'function' ? sidewalkHiddenCount() : 0);
 
   let text = `${types} ${countWord(types, 'type')} · ${total} ${countWord(total, 'element')}`;
   if (hidden > 0) text += ` · ${hidden} ${t('hiddenWord')}`;
@@ -125,7 +127,8 @@ function refreshContactShadowVisibility() {
 }
 
 function updateVisibilitySummary() {
-  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const modelHidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const hidden = modelHidden + (typeof sidewalkHiddenCount === 'function' ? sidewalkHiddenCount() : 0);
 
   refreshContactShadowVisibility();
   dom.btnShowAllElements.disabled = hidden === 0;
@@ -162,6 +165,7 @@ function showAllElements() {
     for (const group of state.elementGroups) {
       syncGroupState(group);
     }
+    if (typeof setAllSidewalksVisible === 'function') setAllSidewalksVisible(true);
     updateVisibilitySummary();
   });
 }
@@ -310,6 +314,13 @@ function redoHistory() {
 }
 
 function onElementsListClick(event) {
+  const sidewalkGroupEl = event.target.closest?.('.sidewalk-group');
+  if (sidewalkGroupEl) {
+    if (typeof handleSidewalkPanelClick === 'function') {
+      handleSidewalkPanelClick(event, sidewalkGroupEl);
+    }
+    return;
+  }
   const shaderButton = event.target.closest?.('.group-shader-btn');
   if (shaderButton) {
     const groupEl = shaderButton.closest('.element-group');

@@ -514,6 +514,7 @@ function normalizeSidewalks(value) {
       b,
       width: Math.min(100, width),
       normal,
+      ...(item.hidden === true ? { hidden: true } : {}),
     });
   }
   return result;

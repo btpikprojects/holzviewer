@@ -1109,9 +1109,11 @@ function makeGrassGroundTexture() {
   canvas.width = size;
   canvas.height = size;
   const context = canvas.getContext('2d');
-  const image = context.createImageData(size, size);
-  const data = image.data;
-
+  let seed = 0x51a7e329;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
   const hash = (ix, iy) => {
     let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
     n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -1136,37 +1138,83 @@ function makeGrassGroundTexture() {
     const d = hash(x1, y1);
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
-  const mix = (from, to, t) => [
-    from[0] + (to[0] - from[0]) * t,
-    from[1] + (to[1] - from[1]) * t,
-    from[2] + (to[2] - from[2]) * t,
-  ];
-  const dark = [36, 58, 28];
-  const mid = [68, 102, 44];
-  const light = [104, 138, 62];
-
+  const image = context.createImageData(size, size);
+  const data = image.data;
+  const dark = [21, 37, 17];
+  const light = [46, 64, 29];
   let cursor = 0;
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
       const broad = 0.48 * noise(u, v, 4)
-        + 0.28 * noise(u, v, 9)
-        + 0.14 * noise(u, v, 19)
-        + 0.10 * noise(u, v, 37);
-      const blades = noise(u, v, 64);
-      const specks = noise(u, v, 128);
-      let t = 0.14 + broad * 0.62 + (blades - 0.5) * 0.26 + (specks - 0.5) * 0.10;
+        + 0.3 * noise(u, v, 11)
+        + 0.22 * noise(u, v, 27);
+      const fine = noise(u, v, 96);
+      let t = 0.16 + broad * 0.46 + (fine - 0.5) * 0.26;
       t = Math.max(0, Math.min(1, t));
-      const rgb = t < 0.5 ? mix(dark, mid, t * 2) : mix(mid, light, (t - 0.5) * 2);
-      data[cursor] = Math.round(rgb[0]);
-      data[cursor + 1] = Math.round(rgb[1]);
-      data[cursor + 2] = Math.round(rgb[2]);
+      data[cursor] = Math.round(dark[0] + (light[0] - dark[0]) * t);
+      data[cursor + 1] = Math.round(dark[1] + (light[1] - dark[1]) * t);
+      data[cursor + 2] = Math.round(dark[2] + (light[2] - dark[2]) * t);
       data[cursor + 3] = 255;
       cursor += 4;
     }
   }
   context.putImageData(image, 0, 0);
+
+  const palette = [
+    'rgb(30, 56, 22)',
+    'rgb(38, 66, 25)',
+    'rgb(46, 76, 29)',
+    'rgb(54, 86, 33)',
+    'rgb(62, 94, 37)',
+    'rgb(72, 102, 42)',
+    'rgb(82, 108, 47)',
+    'rgb(92, 112, 52)',
+    'rgb(100, 110, 58)',
+  ];
+  context.lineCap = 'round';
+  const strokeBlade = (x, y, angle, length, width, color, alpha) => {
+    const pad = length + 6;
+    const dx = Math.cos(angle) * length;
+    const dy = Math.sin(angle) * length;
+    const bend = (random() - 0.5) * length * 0.35;
+    for (const ox of [-size, 0, size]) {
+      if (x + ox + pad < 0 || x + ox - pad > size) continue;
+      for (const oy of [-size, 0, size]) {
+        if (y + oy + pad < 0 || y + oy - pad > size) continue;
+        const px = x + ox;
+        const py = y + oy;
+        context.strokeStyle = color;
+        context.globalAlpha = alpha;
+        context.lineWidth = width;
+        context.beginPath();
+        context.moveTo(px, py);
+        context.quadraticCurveTo(
+          px + dx * 0.5 - (dy / length) * bend,
+          py + dy * 0.5 + (dx / length) * bend,
+          px + dx,
+          py + dy,
+        );
+        context.stroke();
+      }
+    }
+  };
+  const layer = (count, minLen, maxLen, minW, maxW, alpha) => {
+    for (let i = 0; i < count; i += 1) {
+      const x = random() * size;
+      const y = random() * size;
+      const angle = random() * Math.PI * 2;
+      const length = minLen + random() * (maxLen - minLen);
+      const width = minW + random() * (maxW - minW);
+      const color = palette[Math.floor(random() * palette.length)];
+      strokeBlade(x, y, angle, length, width, color, alpha);
+    }
+  };
+  layer(1200, 12, 24, 1.4, 2.4, 0.5);
+  layer(1600, 9, 19, 1, 1.9, 0.6);
+  layer(1000, 6, 14, 0.8, 1.5, 0.66);
+  context.globalAlpha = 1;
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1201,7 +1249,7 @@ function applyWalkGroundAppearance(groundSize) {
   walkGround.material.roughness = grass ? 0.96 : 0.94;
   walkGround.material.envMapIntensity = grass ? 0.22 : 0.35;
   walkGround.material.needsUpdate = true;
-  const tile = groundSize / (grass ? 3.2 : 2.4);
+  const tile = groundSize / (grass ? 1.8 : 2.4);
   map.repeat.set(tile, tile);
 }
 
@@ -1511,6 +1559,7 @@ function buildWalkColliders() {
   addWalkFacadeTriangles(triangles, stats);
   stats.totalTriangles = triangles.length;
   walkCollisionWorld = buildWalkCollisionGrid(triangles);
+  if (typeof resetWalkGrassCover === 'function') resetWalkGrassCover();
   state.walkCollisionInfo = stats;
   state.walkColliderCount = triangles.length;
   return stats;
@@ -2249,6 +2298,7 @@ function enterWalkMode() {
   if (state.facadeMode) exitFacadeMode();
   if (state.rulerMode) exitRulerMode();
   if (state.sidewalkMode) exitSidewalkMode();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   state.walkSaved = {
     position: camera.position.clone(),
@@ -2375,6 +2425,7 @@ function exitWalkMode() {
   updateWalkCarTransform();
   updateWalkCarUi();
   walkCollisionWorld = null;
+  if (typeof resetWalkGrassCover === 'function') resetWalkGrassCover();
   state.walkCollisionInfo = null;
   state.walkColliderCount = 0;
 
@@ -2480,6 +2531,7 @@ sidewalkPreviewGroup.renderOrder = 4;
 scene.add(sidewalkPreviewGroup);
 
 const sidewalkSpecs = [];
+let sidewalkNextId = 1;
 let sidewalkVersion = 0;
 let sidewalkPlacement = null;
 let sidewalkPreviewMesh = null;
@@ -2544,12 +2596,113 @@ function normalizeSidewalkSpec(spec) {
   const normalLength = Math.hypot(nx, nz) || 1;
   const width = Number(spec?.width);
   if (!Number.isFinite(width) || width < 0.05) return null;
+  const baseY = (a.y + b.y) * 0.5;
+  if (Number.isFinite(baseY)) {
+    a.y = baseY;
+    b.y = baseY;
+  }
+  const numericId = Number(spec?.id);
   return {
+    id: Number.isInteger(numericId) && numericId > 0 ? numericId : 0,
+    visible: spec?.hidden !== true && spec?.visible !== false,
     a,
     b,
     width: Math.min(SIDEWALK_MAX_WIDTH, width),
     normal: new THREE.Vector3(nx / normalLength, 0, nz / normalLength),
+    mesh: null,
   };
+}
+
+function sidewalkMetrics(spec) {
+  const ax = spec.b.x - spec.a.x;
+  const az = spec.b.z - spec.a.z;
+  const length = Math.max(Math.hypot(ax, az), 1e-4);
+  const ux = ax / length;
+  const uz = az / length;
+  const nx = avoidZero(spec.normal.x);
+  const nz = avoidZero(spec.normal.z);
+  const baseY = (spec.a.y + spec.b.y) * 0.5;
+  return {
+    length,
+    width: spec.width,
+    ux,
+    uz,
+    nx,
+    nz,
+    baseY,
+    centerX: (spec.a.x + spec.b.x) * 0.5 + nx * spec.width * 0.5,
+    centerZ: (spec.a.z + spec.b.z) * 0.5 + nz * spec.width * 0.5,
+    angleDeg: Math.atan2(uz, ux) * (180 / Math.PI),
+  };
+}
+
+function setSidewalkLength(spec, rawLength) {
+  const length = Math.min(500, Math.max(0.2, Number(rawLength)));
+  if (!Number.isFinite(length)) return false;
+  const m = sidewalkMetrics(spec);
+  const half = length * 0.5;
+  const edgeMidX = m.centerX - m.nx * spec.width * 0.5;
+  const edgeMidZ = m.centerZ - m.nz * spec.width * 0.5;
+  spec.a.set(edgeMidX - m.ux * half, m.baseY, edgeMidZ - m.uz * half);
+  spec.b.set(edgeMidX + m.ux * half, m.baseY, edgeMidZ + m.uz * half);
+  return true;
+}
+
+function setSidewalkWidth(spec, rawWidth) {
+  const width = Math.min(SIDEWALK_MAX_WIDTH, Math.max(SIDEWALK_MIN_WIDTH, Number(rawWidth)));
+  if (!Number.isFinite(width)) return false;
+  const m = sidewalkMetrics(spec);
+  const half = m.length * 0.5;
+  const edgeMidX = m.centerX - m.nx * width * 0.5;
+  const edgeMidZ = m.centerZ - m.nz * width * 0.5;
+  spec.a.set(edgeMidX - m.ux * half, m.baseY, edgeMidZ - m.uz * half);
+  spec.b.set(edgeMidX + m.ux * half, m.baseY, edgeMidZ + m.uz * half);
+  spec.width = width;
+  return true;
+}
+
+function moveSidewalkCenter(spec, centerX, centerZ) {
+  const x = Number(centerX);
+  const z = Number(centerZ);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const m = sidewalkMetrics(spec);
+  const dx = x - m.centerX;
+  const dz = z - m.centerZ;
+  spec.a.x += dx;
+  spec.a.z += dz;
+  spec.b.x += dx;
+  spec.b.z += dz;
+  return true;
+}
+
+function setSidewalkBaseY(spec, rawY) {
+  const y = Number(rawY);
+  if (!Number.isFinite(y)) return false;
+  spec.a.y = y;
+  spec.b.y = y;
+  return true;
+}
+
+function setSidewalkAngle(spec, rawDegrees) {
+  const degrees = Number(rawDegrees);
+  if (!Number.isFinite(degrees)) return false;
+  const m = sidewalkMetrics(spec);
+  const angle = degrees * Math.PI / 180;
+  const ux = Math.cos(angle);
+  const uz = Math.sin(angle);
+  let nx = -uz;
+  let nz = ux;
+  if (nx * m.nx + nz * m.nz < 0) {
+    nx = -nx;
+    nz = -nz;
+  }
+  const half = m.length * 0.5;
+  const edgeMidX = m.centerX - nx * spec.width * 0.5;
+  const edgeMidZ = m.centerZ - nz * spec.width * 0.5;
+  spec.a.set(edgeMidX - ux * half, m.baseY, edgeMidZ - uz * half);
+  spec.b.set(edgeMidX + ux * half, m.baseY, edgeMidZ + uz * half);
+  spec.normal.set(nx, 0, nz);
+  return true;
 }
 
 function sidewalkTopCorners(spec) {
@@ -2562,20 +2715,21 @@ function sidewalkTopCorners(spec) {
   const uz = az / length;
   const nx = avoidZero(normal.x);
   const nz = avoidZero(normal.z);
-  const topA = new THREE.Vector3(a.x, a.y + SIDEWALK_TOP_LIFT, a.z);
-  const topB = new THREE.Vector3(b.x, b.y + SIDEWALK_TOP_LIFT, b.z);
+  const baseY = (a.y + b.y) * 0.5;
+  const topA = new THREE.Vector3(a.x, baseY + SIDEWALK_TOP_LIFT, a.z);
+  const topB = new THREE.Vector3(b.x, baseY + SIDEWALK_TOP_LIFT, b.z);
   const topC = new THREE.Vector3(
     b.x + nx * width,
-    b.y + SIDEWALK_TOP_LIFT,
+    baseY + SIDEWALK_TOP_LIFT,
     b.z + nz * width,
   );
   const topD = new THREE.Vector3(
     a.x + nx * width,
-    a.y + SIDEWALK_TOP_LIFT,
+    baseY + SIDEWALK_TOP_LIFT,
     a.z + nz * width,
   );
   return {
-    length, ux, uz, nx, nz, topA, topB, topC, topD,
+    length, ux, uz, nx, nz, baseY, topA, topB, topC, topD,
   };
 }
 
@@ -2583,19 +2737,20 @@ function buildSidewalkGeometry(spec) {
   const frame = sidewalkTopCorners(spec);
   if (!frame) return null;
   const {
-    length, ux, uz, nx, nz, topA, topB, topC, topD,
+    length, ux, uz, nx, nz, baseY, topA, topB, topC, topD,
   } = frame;
   const { a, b, width } = spec;
-  const bottomA = new THREE.Vector3(a.x, a.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS, a.z);
-  const bottomB = new THREE.Vector3(b.x, b.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS, b.z);
+  const bottomY = baseY + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS;
+  const bottomA = new THREE.Vector3(a.x, bottomY, a.z);
+  const bottomB = new THREE.Vector3(b.x, bottomY, b.z);
   const bottomC = new THREE.Vector3(
     b.x + nx * width,
-    b.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS,
+    bottomY,
     b.z + nz * width,
   );
   const bottomD = new THREE.Vector3(
     a.x + nx * width,
-    a.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS,
+    bottomY,
     a.z + nz * width,
   );
 
@@ -2657,6 +2812,8 @@ function buildSidewalkMesh(spec) {
   mesh.receiveShadow = true;
   mesh.castShadow = false;
   mesh.userData.sidewalk = true;
+  mesh.userData.sidewalkId = spec.id;
+  mesh.visible = spec.visible !== false;
   return mesh;
 }
 
@@ -2728,27 +2885,68 @@ function updateSidewalkMarkers(pointA, pointB) {
   }
 }
 
+function notifySidewalksChanged() {
+  sidewalkVersion += 1;
+  if (typeof onSidewalksChanged === 'function') onSidewalksChanged();
+  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+}
+
 function rebuildSidewalkGroup() {
   while (sidewalkGroup.children.length) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   for (const spec of sidewalkSpecs) {
-    const mesh = buildSidewalkMesh(spec);
-    if (mesh) sidewalkGroup.add(mesh);
+    spec.mesh = buildSidewalkMesh(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
-  sidewalkVersion += 1;
-  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+}
+
+function updateSidewalkMesh(spec) {
+  if (!spec) return;
+  if (!spec.mesh) {
+    spec.mesh = buildSidewalkMesh(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
+  } else {
+    const geometry = buildSidewalkGeometry(spec);
+    if (geometry) {
+      const previous = spec.mesh.geometry;
+      spec.mesh.geometry = geometry;
+      previous?.dispose?.();
+    }
+  }
+  if (spec.mesh) {
+    spec.mesh.userData.sidewalk = true;
+    spec.mesh.userData.sidewalkId = spec.id;
+    spec.mesh.visible = spec.visible !== false;
+  }
 }
 
 function addSidewalkSpec(rawSpec) {
   const spec = normalizeSidewalkSpec(rawSpec);
-  if (!spec) return false;
+  if (!spec) return null;
+  spec.id = sidewalkNextId;
+  sidewalkNextId += 1;
+  spec.visible = spec.visible !== false;
+  spec.mesh = buildSidewalkMesh(spec);
   sidewalkSpecs.push(spec);
-  const mesh = buildSidewalkMesh(spec);
-  if (mesh) sidewalkGroup.add(mesh);
-  sidewalkVersion += 1;
-  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+  if (spec.mesh) sidewalkGroup.add(spec.mesh);
+  notifySidewalksChanged();
+  return spec;
+}
+
+function removeSidewalkSpec(id) {
+  const index = sidewalkSpecs.findIndex((spec) => spec.id === Number(id));
+  if (index < 0) return false;
+  const [spec] = sidewalkSpecs.splice(index, 1);
+  if (spec.mesh) disposeSidewalkObject(spec.mesh);
+  spec.mesh = null;
+  notifySidewalksChanged();
   return true;
+}
+
+function sidewalkById(id) {
+  const numeric = Number(id);
+  return sidewalkSpecs.find((spec) => spec.id === numeric) || null;
 }
 
 function captureSidewalksForPayload() {
@@ -2757,6 +2955,7 @@ function captureSidewalksForPayload() {
     b: spec.b.toArray(),
     width: spec.width,
     normal: [spec.normal.x, 0, spec.normal.z],
+    ...(spec.visible === false ? { hidden: true } : {}),
   }));
 }
 
@@ -2765,22 +2964,30 @@ function restoreSidewalksFromPayload(list) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   sidewalkSpecs.length = 0;
+  sidewalkNextId = 1;
   for (const item of Array.isArray(list) ? list : []) {
     const spec = normalizeSidewalkSpec(item);
-    if (spec) sidewalkSpecs.push(spec);
+    if (!spec) continue;
+    spec.id = sidewalkNextId;
+    sidewalkNextId += 1;
+    spec.mesh = buildSidewalkMesh(spec);
+    sidewalkSpecs.push(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
-  rebuildSidewalkGroup();
+  notifySidewalksChanged();
   return sidewalkSpecs.length;
 }
 
 function resetSidewalksForModel() {
   if (state.sidewalkMode) exitSidewalkMode();
   clearSidewalkPreview();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   while (sidewalkGroup.children.length) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   sidewalkSpecs.length = 0;
-  sidewalkVersion += 1;
+  sidewalkNextId = 1;
+  notifySidewalksChanged();
 }
 
 function sidewalkBlockedBy(blockers, x, z, margin = 0.05) {
@@ -2799,7 +3006,7 @@ function sidewalkBlockedBy(blockers, x, z, margin = 0.05) {
 
 const sidewalkRaycaster = new THREE.Raycaster();
 
-function pickSidewalkPoint(clientX, clientY) {
+function pickSidewalkPointDetailed(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -2809,26 +3016,60 @@ function pickSidewalkPoint(clientX, clientY) {
   const ray = sidewalkRaycaster.ray;
   const groundY = Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0;
 
-  let point = null;
   const targets = typeof elementPickTargets === 'function' ? elementPickTargets() : [];
+  if (state.facadeRows?.length && typeof facadeGroup !== 'undefined') {
+    targets.push(...facadeGroup.children);
+  }
   if (targets.length) {
-    const hits = sidewalkRaycaster.intersectObjects(targets, true);
-    for (const hit of hits) {
-      if (!hit.point) continue;
-      if (hit.point.y < groundY - 0.5 || hit.point.y > groundY + 0.9) continue;
-      point = hit.point.clone();
-      break;
+    const hits = sidewalkRaycaster.intersectObjects([...new Set(targets)], true);
+    for (const rawHit of hits) {
+      if (!rawHit.face) continue;
+      const resolved = typeof resolveBatchedHit === 'function' ? resolveBatchedHit(rawHit) : rawHit;
+      if (!resolved.object?.isMesh || !resolved.face) continue;
+      if (typeof isEffectivelyVisible === 'function' && !isEffectivelyVisible(resolved.object)) continue;
+      if (!rawHit.point) continue;
+      if (rawHit.point.y < groundY - 0.5 || rawHit.point.y > groundY + 1.0) continue;
+      const snapped = typeof snapRulerPointDetailed === 'function'
+        ? snapRulerPointDetailed(resolved, clientX, clientY)
+        : { point: rawHit.point.clone(), kind: 'surface' };
+      const snapPoint = snapped.point || rawHit.point;
+      const snapDy = snapPoint.y - groundY;
+      const validSnap = snapped.kind !== 'surface' && snapDy >= -0.35 && snapDy <= 1.0;
+      const point = (validSnap ? snapPoint : rawHit.point).clone();
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
+      return { point, kind: validSnap ? snapped.kind : 'surface', hit: resolved };
     }
   }
-  if (!point && Math.abs(ray.direction.y) > 1e-6) {
+  if (Math.abs(ray.direction.y) > 1e-6) {
     const t = (groundY - ray.origin.y) / ray.direction.y;
     if (t >= 0 && t < 5000) {
-      point = ray.origin.clone().addScaledVector(ray.direction, t);
+      const point = ray.origin.clone().addScaledVector(ray.direction, t);
+      if (Number.isFinite(point.x) && Number.isFinite(point.z)) {
+        return { point, kind: 'ground', hit: null };
+      }
     }
   }
-  if (!point) return null;
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return null;
-  return point;
+  return null;
+}
+
+function pickSidewalkPoint(clientX, clientY) {
+  return pickSidewalkPointDetailed(clientX, clientY)?.point || null;
+}
+
+function updateSidewalkSnapCursor(result) {
+  if (!result?.point || typeof positionRulerCursor !== 'function') {
+    if (typeof hideRulerCursor === 'function') hideRulerCursor();
+    return;
+  }
+  positionRulerCursor(result.point);
+  if (typeof rulerCursor !== 'undefined') {
+    rulerCursor.material = result.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : result.kind === 'edge'
+        ? rulerEdgeCursorMaterial
+        : rulerSurfaceCursorMaterial;
+    rulerCursor.visible = true;
+  }
 }
 
 function updateSidewalkHud() {
@@ -2892,6 +3133,7 @@ function exitSidewalkMode() {
   state.sidewalkStage = 'first';
   sidewalkPlacement = null;
   clearSidewalkPreview();
+  if (typeof hideRulerCursor === 'function') hideRulerCursor();
   controls.enabled = true;
   document.body.classList.remove('sidewalk-mode');
   dom.canvas.style.cursor = '';
@@ -2957,7 +3199,9 @@ function applySidewalkWidthPoint(place, point) {
 
 function updateSidewalkPointer(clientX, clientY) {
   if (!state.sidewalkMode || !sidewalkPlacement) return;
-  const point = pickSidewalkPoint(clientX, clientY);
+  const result = pickSidewalkPointDetailed(clientX, clientY);
+  const point = result?.point;
+  updateSidewalkSnapCursor(result);
   const place = sidewalkPlacement;
   if (!point) return;
   place.hover = point;
@@ -2982,8 +3226,10 @@ function updateSidewalkPointer(clientX, clientY) {
 
 function handleSidewalkClick(clientX, clientY) {
   if (!state.sidewalkMode || !sidewalkPlacement) return;
-  const point = pickSidewalkPoint(clientX, clientY);
+  const result = pickSidewalkPointDetailed(clientX, clientY);
+  const point = result?.point;
   if (!point) return;
+  updateSidewalkSnapCursor(result);
   const place = sidewalkPlacement;
   if (place.stage === 'first') {
     place.a = point.clone();
@@ -3041,14 +3287,19 @@ function handleSidewalkClick(clientX, clientY) {
 
 /* ---------- walk-mode grass scatter ---------- */
 
-const WALK_GRASS_TILE = 40;
-const WALK_GRASS_GRID = 72;
+const WALK_GRASS_TILE = 30;
+const WALK_GRASS_GRID = 120;
 const WALK_GRASS_COUNT = WALK_GRASS_GRID * WALK_GRASS_GRID;
-const WALK_GRASS_EDGE_FADE = 0.18;
+const WALK_GRASS_EDGE_FADE = 0.24;
+const WALK_GRASS_COVER_CELL = 0.25;
+const WALK_GRASS_MIN_STEP_SQ = 2.25;
+const WALK_GRASS_MIN_INTERVAL_MS = 90;
 
 const walkGrassBaseX = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassBaseZ = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassYaw = new Float32Array(WALK_GRASS_COUNT);
+const walkGrassCos = new Float32Array(WALK_GRASS_COUNT);
+const walkGrassSin = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassWidth = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassHeight = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassDummy = new THREE.Object3D();
@@ -3057,49 +3308,80 @@ let walkGrassLastX = NaN;
 let walkGrassLastZ = NaN;
 let walkGrassLastAt = 0;
 let walkGrassLastSidewalkVersion = -1;
+let walkGroundCover = null;
+
+function resetWalkGrassCover() {
+  walkGroundCover = null;
+}
+
+function createWalkGrassBladeColor(r, g, b) {
+  const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  return [color.r, color.g, color.b];
+}
 
 function createWalkGrassTuftGeometry() {
   const positions = [];
   const colors = [];
-  const baseColor = [0.022, 0.052, 0.014];
-  const midColor = [0.058, 0.135, 0.032];
-  const tipColor = [0.11, 0.235, 0.052];
-  const push = (point, color) => {
-    positions.push(point[0], point[1], point[2]);
+  let seed = 0x2c9e4f17;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const palettes = [
+    [[22, 44, 17], [44, 74, 27], [80, 110, 42]],
+    [[26, 50, 19], [52, 84, 30], [92, 122, 48]],
+    [[20, 40, 16], [38, 66, 24], [68, 98, 38]],
+    [[30, 52, 20], [60, 88, 32], [104, 122, 54]],
+  ];
+  const linearPalettes = palettes.map((tone) => tone.map(([r, g, b]) => createWalkGrassBladeColor(r, g, b)));
+  const pushVertex = (x, y, z, color) => {
+    positions.push(x, y, z);
     colors.push(color[0], color[1], color[2]);
   };
-  const blades = 6;
+  const blades = 5;
   for (let blade = 0; blade < blades; blade += 1) {
-    const angle = (blade / blades) * Math.PI * 2 + (blade % 2) * 0.35;
+    const angle = (blade / blades) * Math.PI * 2 + (random() - 0.5) * 0.7;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const px = -dz;
     const pz = dx;
-    const rootR = 0.03 + (blade % 3) * 0.022;
+    const twist = (random() - 0.5) * 0.5;
+    const cos = Math.cos(twist);
+    const sin = Math.sin(twist);
+    const rx = px * cos - pz * sin;
+    const rz = px * sin + pz * cos;
+    const rootR = 0.025 + random() * 0.08;
     const rootX = dx * rootR;
     const rootZ = dz * rootR;
-    const height = 0.72 + ((blade * 37) % 11) / 11 * 0.5;
-    const lean = (0.1 + (blade % 2) * 0.05) * height;
-    const midLean = lean * 0.38;
-    const baseHalf = 0.026;
-    const midHalf = 0.017;
-    const midY = 0.55 * height;
-    const midX = rootX + dx * midLean;
-    const midZ = rootZ + dz * midLean;
-    const bl = [rootX - px * baseHalf, 0, rootZ - pz * baseHalf];
-    const br = [rootX + px * baseHalf, 0, rootZ + pz * baseHalf];
-    const ml = [midX - px * midHalf, midY, midZ - pz * midHalf];
-    const mr = [midX + px * midHalf, midY, midZ + pz * midHalf];
-    const tip = [rootX + dx * lean, height, rootZ + dz * lean];
-    push(bl, baseColor);
-    push(br, baseColor);
-    push(mr, midColor);
-    push(bl, baseColor);
-    push(mr, midColor);
-    push(ml, midColor);
-    push(ml, midColor);
-    push(mr, midColor);
-    push(tip, tipColor);
+    const height = 0.6 + random() * 0.5;
+    const lean = (0.1 + random() * 0.26) * height;
+    const midY = height * (0.46 + random() * 0.12);
+    const midX = rootX + dx * lean * 0.32 + (random() - 0.5) * 0.025;
+    const midZ = rootZ + dz * lean * 0.32 + (random() - 0.5) * 0.025;
+    const tipX = rootX + dx * lean + (random() - 0.5) * 0.05;
+    const tipZ = rootZ + dz * lean + (random() - 0.5) * 0.05;
+    const baseHalf = 0.009 + random() * 0.007;
+    const midHalf = baseHalf * 0.62;
+    const tipHalf = 0.0012;
+    const tone = linearPalettes[Math.floor(random() * linearPalettes.length)];
+    const bl = [rootX - rx * baseHalf, 0, rootZ - rz * baseHalf];
+    const br = [rootX + rx * baseHalf, 0, rootZ + rz * baseHalf];
+    const ml = [midX - rx * midHalf, midY, midZ - rz * midHalf];
+    const mr = [midX + rx * midHalf, midY, midZ + rz * midHalf];
+    const tl = [tipX - rx * tipHalf, height, tipZ - rz * tipHalf];
+    const tr = [tipX + rx * tipHalf, height, tipZ + rz * tipHalf];
+    pushVertex(bl[0], bl[1], bl[2], tone[0]);
+    pushVertex(br[0], br[1], br[2], tone[0]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(bl[0], bl[1], bl[2], tone[0]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(tr[0], tr[1], tr[2], tone[2]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(tr[0], tr[1], tr[2], tone[2]);
+    pushVertex(tl[0], tl[1], tl[2], tone[2]);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -3109,15 +3391,94 @@ function createWalkGrassTuftGeometry() {
   return geometry;
 }
 
+function buildWalkGroundCover() {
+  walkGroundCover = { empty: true };
+  const world = walkCollisionWorld;
+  const groundY = Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0;
+  if (!world || !world.triangles || !world.triangles.length) return;
+  const low = groundY - 0.45;
+  const high = groundY + 1.35;
+  const near = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const tri of world.triangles) {
+    if (tri.maxY < low || tri.minY > high) continue;
+    const area2 = (tri.bx - tri.ax) * (tri.cz - tri.az)
+      - (tri.cx - tri.ax) * (tri.bz - tri.az);
+    if (Math.abs(area2) < 1e-4) continue;
+    near.push(tri);
+    if (tri.minX < minX) minX = tri.minX;
+    if (tri.maxX > maxX) maxX = tri.maxX;
+    if (tri.minZ < minZ) minZ = tri.minZ;
+    if (tri.maxZ > maxZ) maxZ = tri.maxZ;
+  }
+  if (!near.length) return;
+  let cell = WALK_GRASS_COVER_CELL;
+  const spanX = Math.max(maxX - minX, cell);
+  const spanZ = Math.max(maxZ - minZ, cell);
+  let width = Math.ceil(spanX / cell) + 1;
+  let height = Math.ceil(spanZ / cell) + 1;
+  const maxCells = 3000000;
+  if (width * height > maxCells) {
+    cell *= Math.sqrt((width * height) / maxCells);
+    width = Math.ceil(spanX / cell) + 1;
+    height = Math.ceil(spanZ / cell) + 1;
+  }
+  const mask = new Uint8Array(width * height);
+  for (const tri of near) {
+    const ix0 = Math.max(0, Math.floor((tri.minX - minX) / cell));
+    const ix1 = Math.min(width - 1, Math.floor((tri.maxX - minX) / cell));
+    const iz0 = Math.max(0, Math.floor((tri.minZ - minZ) / cell));
+    const iz1 = Math.min(height - 1, Math.floor((tri.maxZ - minZ) / cell));
+    const ax = tri.ax;
+    const az = tri.az;
+    const bx = tri.bx;
+    const bz = tri.bz;
+    const cx = tri.cx;
+    const cz = tri.cz;
+    const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(det) < 1e-12) continue;
+    for (let iz = iz0; iz <= iz1; iz += 1) {
+      const pz = minZ + (iz + 0.5) * cell;
+      const row = iz * width;
+      for (let ix = ix0; ix <= ix1; ix += 1) {
+        const px = minX + (ix + 0.5) * cell;
+        const u = ((px - ax) * (cz - az) - (cx - ax) * (pz - az)) / det;
+        if (u < -0.001 || u > 1.001) continue;
+        const v = ((bx - ax) * (pz - az) - (px - ax) * (bz - az)) / det;
+        if (v < -0.001 || u + v > 1.001) continue;
+        mask[row + ix] = 1;
+      }
+    }
+  }
+  walkGroundCover = {
+    empty: false,
+    minX,
+    minZ,
+    cell,
+    width,
+    height,
+    mask,
+  };
+}
+
+function walkGroundCoveredAt(x, z) {
+  const cover = walkGroundCover;
+  if (!cover || cover.empty) return false;
+  const ix = Math.floor((x - cover.minX) / cover.cell);
+  const iz = Math.floor((z - cover.minZ) / cover.cell);
+  if (ix < 0 || iz < 0 || ix >= cover.width || iz >= cover.height) return false;
+  return cover.mask[ix + iz * cover.width] === 1;
+}
+
 function initWalkGrass() {
   const geometry = createWalkGrassTuftGeometry();
-  const material = new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
-    roughness: 0.96,
-    metalness: 0,
     vertexColors: true,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.18,
   });
   walkGrassMesh = new THREE.InstancedMesh(geometry, material, WALK_GRASS_COUNT);
   walkGrassMesh.name = 'Walk grass scatter';
@@ -3139,17 +3500,20 @@ function initWalkGrass() {
   let index = 0;
   for (let iz = 0; iz < WALK_GRASS_GRID; iz += 1) {
     for (let ix = 0; ix < WALK_GRASS_GRID; ix += 1) {
-      walkGrassBaseX[index] = (ix + 0.12 + 0.76 * random()) * cell - half;
-      walkGrassBaseZ[index] = (iz + 0.12 + 0.76 * random()) * cell - half;
-      walkGrassYaw[index] = random() * Math.PI * 2;
-      walkGrassWidth[index] = 0.55 + random() * 0.45;
-      walkGrassHeight[index] = 0.14 + random() * 0.22;
-      const lightness = 0.72 + random() * 0.28;
-      const tint = random();
+      walkGrassBaseX[index] = (ix + 0.08 + 0.84 * random()) * cell - half;
+      walkGrassBaseZ[index] = (iz + 0.08 + 0.84 * random()) * cell - half;
+      const yaw = random() * Math.PI * 2;
+      walkGrassYaw[index] = yaw;
+      walkGrassCos[index] = Math.cos(yaw);
+      walkGrassSin[index] = Math.sin(yaw);
+      walkGrassWidth[index] = 0.72 + random() * 0.5;
+      walkGrassHeight[index] = 0.08 + random() * 0.095;
+      const brightness = 0.78 + random() * 0.28;
+      const warm = (random() - 0.5) * 0.06;
       color.setRGB(
-        lightness * (0.86 + tint * 0.14),
-        lightness,
-        lightness * (0.82 + (1 - tint) * 0.12),
+        brightness * (1 + warm),
+        brightness,
+        brightness * (1 - warm),
       );
       walkGrassMesh.setColorAt(index, color);
       index += 1;
@@ -3174,12 +3538,13 @@ function updateWalkGrass(force = false) {
   const dzCenter = centerZ - walkGrassLastZ;
   const movedSq = dxCenter * dxCenter + dzCenter * dzCenter;
   const versionChanged = walkGrassLastSidewalkVersion !== sidewalkVersion;
-  if (!force && movedSq < 0.09 && !versionChanged) return;
-  if (!force && now - walkGrassLastAt < 45) return;
+  if (!force && movedSq < WALK_GRASS_MIN_STEP_SQ && !versionChanged) return;
+  if (!force && now - walkGrassLastAt < WALK_GRASS_MIN_INTERVAL_MS) return;
   walkGrassLastX = centerX;
   walkGrassLastZ = centerZ;
   walkGrassLastAt = now;
   walkGrassLastSidewalkVersion = sidewalkVersion;
+  if (!walkGroundCover) buildWalkGroundCover();
 
   const half = WALK_GRASS_TILE / 2;
   const fadeStart = half * (1 - WALK_GRASS_EDGE_FADE);
@@ -3201,6 +3566,7 @@ function updateWalkGrass(force = false) {
     };
   });
 
+  const matrixArray = walkGrassMesh.instanceMatrix.array;
   for (let i = 0; i < WALK_GRASS_COUNT; i += 1) {
     let dx = walkGrassBaseX[i] - centerX;
     dx = ((dx + half) % WALK_GRASS_TILE + WALK_GRASS_TILE) % WALK_GRASS_TILE - half;
@@ -3209,25 +3575,76 @@ function updateWalkGrass(force = false) {
     const worldX = centerX + dx;
     const worldZ = centerZ + dz;
     const edge = Math.max(Math.abs(dx), Math.abs(dz));
+    const offset = i * 16;
+    if (edge > fadeStart) {
+      const fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
+      const smooth = fade * fade * (3 - 2 * fade);
+      if (smooth <= 0.015) {
+        matrixArray[offset] = 0;
+        matrixArray[offset + 1] = 0;
+        matrixArray[offset + 2] = 0;
+        matrixArray[offset + 3] = 0;
+        matrixArray[offset + 4] = 0;
+        matrixArray[offset + 5] = 0;
+        matrixArray[offset + 6] = 0;
+        matrixArray[offset + 7] = 0;
+        matrixArray[offset + 8] = 0;
+        matrixArray[offset + 9] = 0;
+        matrixArray[offset + 10] = 0;
+        matrixArray[offset + 11] = 0;
+        matrixArray[offset + 12] = worldX;
+        matrixArray[offset + 13] = baseY;
+        matrixArray[offset + 14] = worldZ;
+        matrixArray[offset + 15] = 1;
+        continue;
+      }
+    }
+    const blocked = (blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12))
+      || walkGroundCoveredAt(worldX, worldZ);
+    if (blocked) {
+      matrixArray[offset] = 0;
+      matrixArray[offset + 1] = 0;
+      matrixArray[offset + 2] = 0;
+      matrixArray[offset + 3] = 0;
+      matrixArray[offset + 4] = 0;
+      matrixArray[offset + 5] = 0;
+      matrixArray[offset + 6] = 0;
+      matrixArray[offset + 7] = 0;
+      matrixArray[offset + 8] = 0;
+      matrixArray[offset + 9] = 0;
+      matrixArray[offset + 10] = 0;
+      matrixArray[offset + 11] = 0;
+      matrixArray[offset + 12] = worldX;
+      matrixArray[offset + 13] = baseY;
+      matrixArray[offset + 14] = worldZ;
+      matrixArray[offset + 15] = 1;
+      continue;
+    }
     let fade = 1;
     if (edge > fadeStart) {
       fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
       fade = fade * fade * (3 - 2 * fade);
     }
-    const blocked = blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12);
-    if (blocked || fade <= 0.01) {
-      walkGrassDummy.scale.set(0, 0, 0);
-    } else {
-      walkGrassDummy.scale.set(
-        walkGrassWidth[i] * (0.72 + 0.28 * fade),
-        walkGrassHeight[i] * fade,
-        walkGrassWidth[i] * (0.72 + 0.28 * fade),
-      );
-    }
-    walkGrassDummy.position.set(worldX, baseY, worldZ);
-    walkGrassDummy.rotation.set(0, walkGrassYaw[i], 0);
-    walkGrassDummy.updateMatrix();
-    walkGrassMesh.setMatrixAt(i, walkGrassDummy.matrix);
+    const sx = walkGrassWidth[i] * (0.72 + 0.28 * fade);
+    const sy = walkGrassHeight[i] * fade;
+    const cosY = walkGrassCos[i];
+    const sinY = walkGrassSin[i];
+    matrixArray[offset] = cosY * sx;
+    matrixArray[offset + 1] = 0;
+    matrixArray[offset + 2] = -sinY * sx;
+    matrixArray[offset + 3] = 0;
+    matrixArray[offset + 4] = 0;
+    matrixArray[offset + 5] = sy;
+    matrixArray[offset + 6] = 0;
+    matrixArray[offset + 7] = 0;
+    matrixArray[offset + 8] = sinY * sx;
+    matrixArray[offset + 9] = 0;
+    matrixArray[offset + 10] = cosY * sx;
+    matrixArray[offset + 11] = 0;
+    matrixArray[offset + 12] = worldX;
+    matrixArray[offset + 13] = baseY;
+    matrixArray[offset + 14] = worldZ;
+    matrixArray[offset + 15] = 1;
   }
   walkGrassMesh.instanceMatrix.needsUpdate = true;
 }
@@ -5139,6 +5556,7 @@ function startCameraPlacement(itemId, options = {}) {
   if (state.rulerMode) exitRulerMode();
   if (state.facadeMode) exitFacadeMode();
   if (state.sidewalkMode) exitSidewalkMode();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   if (state.facadeOpen) setFacadeOpen(false);
   clearCameraSelection();
   if (state.selectedElements.length) clearSelection();
@@ -5707,6 +6125,7 @@ function setCameraLibraryOpen(open) {
     if (state.rulerMode) exitRulerMode();
     if (state.facadeMode) exitFacadeMode();
     if (state.sidewalkMode) exitSidewalkMode();
+    if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
     if (state.facadeOpen) setFacadeOpen(false);
     if (state.helpOpen) setHelpOpen(false);
     setSettingsOpen(false);
@@ -6688,6 +7107,7 @@ function setCameraViewOpen(open, options = {}) {
     if (state.rulerMode) exitRulerMode();
     if (state.facadeMode) exitFacadeMode();
     if (state.sidewalkMode) exitSidewalkMode();
+    if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
     if (state.helpOpen) setHelpOpen(false);
     setSettingsOpen(false);
     setLangMenuOpen(false);
@@ -8519,6 +8939,803 @@ try {
   if (/^#[0-9a-f]{6}$/i.test(savedFacadeColor || '')) state.facadeColor = savedFacadeColor;
 } catch {}
 
+// ---- 12-sidewalk-edit.js ----
+/* ---------- sidewalk selection, editing and elements-panel group ---------- */
+
+const sidewalkSelectionOutline = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({
+    color: 0xd7ff63,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.95,
+    toneMapped: false,
+  }),
+);
+sidewalkSelectionOutline.frustumCulled = false;
+sidewalkSelectionOutline.renderOrder = 1005;
+sidewalkSelectionOutline.visible = false;
+scene.add(sidewalkSelectionOutline);
+
+const sidewalkHandleGroup = new THREE.Group();
+sidewalkHandleGroup.name = 'Sidewalk edit handles';
+sidewalkHandleGroup.visible = false;
+scene.add(sidewalkHandleGroup);
+
+const sidewalkHandleGeometry = new THREE.SphereGeometry(0.11, 16, 12);
+const sidewalkHandleMaterials = {
+  move: new THREE.MeshBasicMaterial({
+    color: 0xd7ff63,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.96,
+    toneMapped: false,
+  }),
+  end: new THREE.MeshBasicMaterial({
+    color: 0xffd166,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.96,
+    toneMapped: false,
+  }),
+  width: new THREE.MeshBasicMaterial({
+    color: 0x7fe9ff,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.96,
+    toneMapped: false,
+  }),
+};
+
+function createSidewalkHandleMesh(type) {
+  const mesh = new THREE.Mesh(sidewalkHandleGeometry, sidewalkHandleMaterials[type]);
+  mesh.userData.sidewalkHandle = type;
+  mesh.renderOrder = 1007;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  sidewalkHandleGroup.add(mesh);
+  return mesh;
+}
+
+const sidewalkMoveHandle = createSidewalkHandleMesh('move');
+const sidewalkEndHandle = createSidewalkHandleMesh('end');
+const sidewalkWidthHandle = createSidewalkHandleMesh('width');
+
+let sidewalkPanelGroup = null;
+
+function sidewalkDisplayName(spec) {
+  return t('sidewalkItem', { n: spec.id });
+}
+
+function sidewalkEditAllowed() {
+  return Boolean(
+    state.hasModel
+    && !state.walkMode
+    && !state.facadeMode
+    && !state.rulerMode
+    && !state.sidewalkMode
+    && !state.hideMode
+    && !state.cameraPlacement
+  );
+}
+
+function selectedSidewalkSpec() {
+  if (state.selectedSidewalkId == null) return null;
+  return sidewalkById(state.selectedSidewalkId);
+}
+
+function hideSidewalkEditor() {
+  if (!dom.sidewalkEditor) return;
+  dom.sidewalkEditor.hidden = true;
+  dom.sidewalkEditor.setAttribute('aria-hidden', 'true');
+}
+
+function hideSidewalkSelectionVisuals() {
+  sidewalkSelectionOutline.visible = false;
+  sidewalkHandleGroup.visible = false;
+  sidewalkMoveHandle.visible = false;
+  sidewalkEndHandle.visible = false;
+  sidewalkWidthHandle.visible = false;
+  hideSidewalkEditor();
+}
+
+function setSidewalkInputValue(input, value) {
+  if (!input) return;
+  if (document.activeElement === input) return;
+  const next = String(value);
+  if (input.value !== next) input.value = next;
+}
+
+function updateSidewalkEditor() {
+  if (!dom.sidewalkEditor) return;
+  const spec = selectedSidewalkSpec();
+  if (!spec || spec.visible === false || !sidewalkEditAllowed()) {
+    hideSidewalkEditor();
+    return;
+  }
+  dom.sidewalkEditor.hidden = false;
+  dom.sidewalkEditor.setAttribute('aria-hidden', 'false');
+  dom.sidewalkEditorTitle.textContent = sidewalkDisplayName(spec);
+  const m = sidewalkMetrics(spec);
+  const angle = ((m.angleDeg % 360) + 360) % 360;
+  setSidewalkInputValue(dom.sidewalkEditLength, m.length.toFixed(2));
+  setSidewalkInputValue(dom.sidewalkEditWidth, m.width.toFixed(2));
+  setSidewalkInputValue(dom.sidewalkEditX, m.centerX.toFixed(2));
+  setSidewalkInputValue(dom.sidewalkEditY, m.baseY.toFixed(2));
+  setSidewalkInputValue(dom.sidewalkEditZ, m.centerZ.toFixed(2));
+  setSidewalkInputValue(dom.sidewalkEditAngle, angle.toFixed(1));
+}
+
+function updateSidewalkOutlineGeometry(spec) {
+  const frame = sidewalkTopCorners(spec);
+  if (!frame) {
+    sidewalkSelectionOutline.visible = false;
+    return;
+  }
+  const { topA, topB, topC, topD, baseY } = frame;
+  const bottomY = baseY + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS;
+  const bottomA = new THREE.Vector3(spec.a.x, bottomY, spec.a.z);
+  const bottomB = new THREE.Vector3(spec.b.x, bottomY, spec.b.z);
+  const bottomC = new THREE.Vector3(
+    spec.b.x + frame.nx * spec.width,
+    bottomY,
+    spec.b.z + frame.nz * spec.width,
+  );
+  const bottomD = new THREE.Vector3(
+    spec.a.x + frame.nx * spec.width,
+    bottomY,
+    spec.a.z + frame.nz * spec.width,
+  );
+  const points = [];
+  const edge = (from, to) => {
+    points.push(from.x, from.y, from.z, to.x, to.y, to.z);
+  };
+  edge(topA, topB);
+  edge(topB, topC);
+  edge(topC, topD);
+  edge(topD, topA);
+  edge(bottomA, bottomB);
+  edge(bottomB, bottomC);
+  edge(bottomC, bottomD);
+  edge(bottomD, bottomA);
+  edge(topA, bottomA);
+  edge(topB, bottomB);
+  edge(topC, bottomC);
+  edge(topD, bottomD);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const previous = sidewalkSelectionOutline.geometry;
+  sidewalkSelectionOutline.geometry = geometry;
+  previous?.dispose?.();
+  sidewalkSelectionOutline.visible = true;
+}
+
+function updateSidewalkHandleScale() {
+  if (!sidewalkHandleGroup.visible) return;
+  for (const handle of [sidewalkMoveHandle, sidewalkEndHandle, sidewalkWidthHandle]) {
+    if (!handle.visible) continue;
+    const distance = camera.position.distanceTo(handle.position);
+    const scale = THREE.MathUtils.clamp(distance / 10, 0.55, 4);
+    handle.scale.setScalar(scale);
+  }
+}
+
+function updateSidewalkSelectionVisuals() {
+  const spec = selectedSidewalkSpec();
+  if (!spec || spec.visible === false || !sidewalkEditAllowed()) {
+    hideSidewalkSelectionVisuals();
+    return;
+  }
+  updateSidewalkOutlineGeometry(spec);
+  const frame = sidewalkTopCorners(spec);
+  if (frame) {
+    const m = sidewalkMetrics(spec);
+    const handleY = frame.baseY + SIDEWALK_TOP_LIFT + 0.06;
+    sidewalkMoveHandle.position.set(m.centerX, handleY, m.centerZ);
+    sidewalkEndHandle.position.set(spec.b.x, handleY, spec.b.z);
+    const edgeMidX = (spec.a.x + spec.b.x) * 0.5;
+    const edgeMidZ = (spec.a.z + spec.b.z) * 0.5;
+    sidewalkWidthHandle.position.set(
+      edgeMidX + m.nx * spec.width,
+      handleY,
+      edgeMidZ + m.nz * spec.width,
+    );
+    sidewalkMoveHandle.visible = true;
+    sidewalkEndHandle.visible = true;
+    sidewalkWidthHandle.visible = true;
+    sidewalkHandleGroup.visible = true;
+    updateSidewalkHandleScale();
+  }
+  updateSidewalkEditor();
+}
+
+function clearSidewalkSelection() {
+  if (state.sidewalkDrag) cancelSidewalkDrag();
+  const hadSelection = state.selectedSidewalkId != null;
+  state.selectedSidewalkId = null;
+  hideSidewalkSelectionVisuals();
+  if (hadSelection) syncSidewalkPanelRows();
+}
+
+function selectSidewalk(id) {
+  const spec = sidewalkById(id);
+  if (!spec || spec.visible === false) return;
+  clearFacadeSelection();
+  const hadElements = state.selectedElements.length > 0;
+  state.selectedElements = [];
+  state.selectedSidewalkId = spec.id;
+  if (hadElements) refreshSelectionUI();
+  else syncSidewalkPanelRows();
+  updateSidewalkSelectionVisuals();
+  revealSidewalkRow(spec);
+}
+
+function applySidewalkEditorField(field, rawValue) {
+  const spec = selectedSidewalkSpec();
+  if (!spec) return;
+  if (rawValue == null || rawValue === '') return;
+  const value = Number(rawValue);
+  if (!Number.isFinite(value)) return;
+  let changed = false;
+  if (field === 'length') {
+    changed = setSidewalkLength(spec, value);
+  } else if (field === 'width') {
+    changed = setSidewalkWidth(spec, value);
+  } else if (field === 'x') {
+    const m = sidewalkMetrics(spec);
+    changed = moveSidewalkCenter(spec, value, m.centerZ);
+  } else if (field === 'z') {
+    const m = sidewalkMetrics(spec);
+    changed = moveSidewalkCenter(spec, m.centerX, value);
+  } else if (field === 'y') {
+    changed = setSidewalkBaseY(spec, value);
+  } else if (field === 'angle') {
+    changed = setSidewalkAngle(spec, value);
+  }
+  if (!changed) return;
+  commitSidewalkGeometryChange(spec);
+}
+
+function commitSidewalkGeometryChange(spec) {
+  if (!spec) return;
+  updateSidewalkMesh(spec);
+  sidewalkVersion += 1;
+  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+  updateSidewalkSelectionVisuals();
+  syncSidewalkPanelRows();
+}
+
+function deleteSelectedSidewalk() {
+  const spec = selectedSidewalkSpec();
+  if (!spec) return;
+  const id = spec.id;
+  clearSidewalkSelection();
+  if (removeSidewalkSpec(id)) {
+    toast(t('sidewalkDeleted'), 'info', 2200);
+  }
+}
+
+function setSidewalkGroupCollapsed(collapsed) {
+  if (!sidewalkPanelGroup) return;
+  sidewalkPanelGroup.collapsed = collapsed;
+  sidewalkPanelGroup.el.classList.toggle('collapsed', collapsed);
+  sidewalkPanelGroup.caret.setAttribute('aria-expanded', String(!collapsed));
+  sidewalkPanelGroup.caret.setAttribute(
+    'aria-label',
+    `${collapsed ? 'Развернуть' : 'Свернуть'} группу ${sidewalkPanelGroup.label}`,
+  );
+}
+
+function syncSidewalkPanelRows() {
+  if (!sidewalkPanelGroup) return;
+  let visible = 0;
+  const query = dom.elementsSearch?.value.trim().toLocaleLowerCase('ru') || '';
+  const groupLabel = t('sidewalkGroup').toLocaleLowerCase('ru');
+  const groupMatches = Boolean(query) && groupLabel.includes(query);
+  let searchMatches = 0;
+  for (const spec of sidewalkSpecs) {
+    const refs = sidewalkPanelGroup.rows.get(spec.id);
+    if (!refs) continue;
+    const m = sidewalkMetrics(spec);
+    const displayName = sidewalkDisplayName(spec);
+    refs.name.textContent = displayName;
+    refs.name.title = displayName;
+    const sizeLabel = t('sidewalkSize', { l: m.length.toFixed(1), w: m.width.toFixed(1) });
+    refs.meta.textContent = sizeLabel;
+    refs.meta.title = sizeLabel;
+    const isVisible = spec.visible !== false;
+    if (isVisible) visible += 1;
+    refs.row.classList.toggle('is-hidden', !isVisible);
+    refs.row.classList.toggle('is-selected', state.selectedSidewalkId === spec.id);
+    refs.eye.classList.toggle('is-hidden', !isVisible);
+    refs.eyeUse.setAttribute('href', isVisible ? '#i-eye' : '#i-eye-off');
+    refs.eye.setAttribute('aria-pressed', String(isVisible));
+    refs.eye.setAttribute('aria-label', `${isVisible ? 'Скрыть' : 'Показать'} ${displayName}`);
+    if (query) {
+      const matches = groupMatches || displayName.toLocaleLowerCase('ru').includes(query);
+      refs.row.classList.toggle('search-hidden', !matches);
+      if (matches) searchMatches += 1;
+    } else {
+      refs.row.classList.remove('search-hidden');
+      searchMatches += 1;
+    }
+  }
+  const total = sidewalkSpecs.length;
+  const stateName = visible === 0 ? 'hidden' : visible === total ? 'visible' : 'mixed';
+  sidewalkPanelGroup.countEl.textContent = visible === total ? String(total) : `${visible}/${total}`;
+  sidewalkPanelGroup.el.classList.toggle('all-hidden', stateName === 'hidden');
+  sidewalkPanelGroup.el.classList.toggle('has-selected', state.selectedSidewalkId != null);
+  sidewalkPanelGroup.eye.classList.toggle('is-hidden', stateName === 'hidden');
+  sidewalkPanelGroup.eye.classList.toggle('mixed', stateName === 'mixed');
+  sidewalkPanelGroup.eyeUse.setAttribute(
+    'href',
+    stateName === 'hidden' ? '#i-eye-off' : stateName === 'mixed' ? '#i-eye-mixed' : '#i-eye',
+  );
+  sidewalkPanelGroup.eye.setAttribute('aria-pressed', String(stateName === 'visible'));
+  sidewalkPanelGroup.eye.setAttribute(
+    'aria-label',
+    stateName === 'visible'
+      ? `Скрыть группу ${sidewalkPanelGroup.label}`
+      : `Показать группу ${sidewalkPanelGroup.label}`,
+  );
+  if (query) {
+    sidewalkPanelGroup.el.classList.toggle('search-hidden', searchMatches === 0);
+  } else {
+    sidewalkPanelGroup.el.classList.remove('search-hidden');
+  }
+}
+
+function syncSidewalkPanelSelection() {
+  syncSidewalkPanelRows();
+}
+
+function renderSidewalkPanelGroup() {
+  const list = dom.elementsList;
+  if (!list) return;
+  const previous = sidewalkPanelGroup;
+  const wasCollapsed = previous?.collapsed === true;
+  if (previous?.el?.isConnected) previous.el.remove();
+  sidewalkPanelGroup = null;
+  if (!sidewalkSpecs.length) return;
+
+  const groupEl = document.createElement('div');
+  groupEl.className = 'element-group sidewalk-group';
+  groupEl.dataset.sidewalkGroup = 'true';
+  groupEl.setAttribute('role', 'listitem');
+
+  const head = document.createElement('div');
+  head.className = 'element-group-head';
+
+  const caret = document.createElement('button');
+  caret.type = 'button';
+  caret.className = 'group-caret';
+  caret.setAttribute('aria-expanded', 'true');
+  caret.setAttribute('aria-label', `Свернуть группу ${t('sidewalkGroup')}`);
+  const caretSvg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  caretSvg.setAttribute('viewBox', '0 0 24 24');
+  caretSvg.setAttribute('aria-hidden', 'true');
+  const caretUse = document.createElementNS(SVG_NAMESPACE, 'use');
+  caretUse.setAttribute('href', '#i-chevron');
+  caretSvg.append(caretUse);
+  caret.append(caretSvg);
+
+  const dot = document.createElement('span');
+  dot.className = 'group-dot';
+  dot.style.background = '#d7ff63';
+  dot.style.color = '#d7ff63';
+
+  const groupName = document.createElement('span');
+  groupName.className = 'group-name';
+  groupName.textContent = t('sidewalkGroup');
+  groupName.title = t('sidewalkGroup');
+
+  const count = document.createElement('span');
+  count.className = 'group-count';
+  count.textContent = String(sidewalkSpecs.length);
+
+  const groupEye = makeEyeControl();
+  groupEye.button.classList.add('group-eye');
+  head.append(caret, dot, groupName, count, groupEye.button);
+
+  const items = document.createElement('div');
+  items.className = 'element-items';
+  items.setAttribute('role', 'list');
+
+  const rows = new Map();
+  for (const spec of sidewalkSpecs) {
+    const row = document.createElement('div');
+    row.className = 'element-item';
+    row.dataset.sidewalkId = String(spec.id);
+    row.setAttribute('role', 'listitem');
+
+    const name = document.createElement('span');
+    name.className = 'element-name';
+
+    const meta = document.createElement('span');
+    meta.className = 'element-tris';
+
+    const focus = makeFocusControl();
+    focus.classList.add('item-focus');
+    focus.title = t('focusElement');
+    focus.setAttribute('aria-label', `${t('focusElement')}: ${sidewalkDisplayName(spec)}`);
+
+    const eye = makeEyeControl();
+    eye.button.classList.add('item-eye');
+    eye.use.setAttribute('href', '#i-eye');
+
+    row.append(name, meta, focus, eye.button);
+    items.append(row);
+    rows.set(spec.id, {
+      row, name, meta, focus, eye: eye.button, eyeUse: eye.use,
+    });
+  }
+
+  groupEl.append(head, items);
+  list.append(groupEl);
+  sidewalkPanelGroup = {
+    el: groupEl,
+    caret,
+    countEl: count,
+    eye: groupEye.button,
+    eyeUse: groupEye.use,
+    itemsEl: items,
+    rows,
+    collapsed: false,
+    label: t('sidewalkGroup'),
+  };
+  setSidewalkGroupCollapsed(wasCollapsed);
+  syncSidewalkPanelRows();
+}
+
+function handleSidewalkPanelClick(event, groupEl) {
+  if (groupEl !== sidewalkPanelGroup?.el) return true;
+  const focus = event.target.closest?.('.focus-btn');
+  if (focus) {
+    const item = focus.closest('.element-item');
+    const spec = item ? sidewalkById(item.dataset.sidewalkId) : null;
+    if (spec?.mesh) focusObjects([spec.mesh]);
+    return true;
+  }
+  const eye = event.target.closest?.('.eye-btn');
+  if (eye) {
+    const item = eye.closest('.element-item');
+    if (item) {
+      const spec = sidewalkById(item.dataset.sidewalkId);
+      if (spec) toggleSidewalkVisible(spec.id);
+    } else {
+      const allVisible = sidewalkSpecs.every((spec) => spec.visible !== false);
+      setAllSidewalksVisible(!allVisible);
+    }
+    return true;
+  }
+  const head = event.target.closest?.('.element-group-head');
+  if (head) {
+    setSidewalkGroupCollapsed(!sidewalkPanelGroup.collapsed);
+    return true;
+  }
+  const item = event.target.closest?.('.element-item');
+  if (item) {
+    const spec = sidewalkById(item.dataset.sidewalkId);
+    if (spec && spec.visible !== false) selectSidewalk(spec.id);
+    return true;
+  }
+  return true;
+}
+
+function toggleSidewalkVisible(id) {
+  const spec = sidewalkById(id);
+  if (!spec) return;
+  const next = spec.visible === false;
+  spec.visible = next;
+  if (spec.mesh) spec.mesh.visible = next;
+  if (!next && state.selectedSidewalkId === spec.id) clearSidewalkSelection();
+  syncSidewalkPanelRows();
+  updateSidewalkSelectionVisuals();
+  if (typeof updateVisibilitySummary === 'function') updateVisibilitySummary();
+}
+
+function setAllSidewalksVisible(visible) {
+  for (const spec of sidewalkSpecs) {
+    spec.visible = Boolean(visible);
+    if (spec.mesh) spec.mesh.visible = spec.visible;
+  }
+  if (!visible && state.selectedSidewalkId != null) clearSidewalkSelection();
+  syncSidewalkPanelRows();
+  updateSidewalkSelectionVisuals();
+  if (typeof updateVisibilitySummary === 'function') updateVisibilitySummary();
+}
+
+function sidewalkHiddenCount() {
+  let hidden = 0;
+  for (const spec of sidewalkSpecs) {
+    if (spec.visible === false) hidden += 1;
+  }
+  return hidden;
+}
+
+function applySidewalkPanelSearch(query) {
+  if (!sidewalkPanelGroup) return 0;
+  const normalized = String(query || '').trim().toLocaleLowerCase('ru');
+  const groupLabel = t('sidewalkGroup').toLocaleLowerCase('ru');
+  const groupMatches = Boolean(normalized) && groupLabel.includes(normalized);
+  let matches = 0;
+  for (const spec of sidewalkSpecs) {
+    const refs = sidewalkPanelGroup.rows.get(spec.id);
+    if (!refs) continue;
+    const specMatches = !normalized
+      || groupMatches
+      || sidewalkDisplayName(spec).toLocaleLowerCase('ru').includes(normalized);
+    refs.row.classList.toggle('search-hidden', !specMatches);
+    if (specMatches) matches += 1;
+  }
+  sidewalkPanelGroup.el.classList.toggle('search-hidden', Boolean(normalized) && matches === 0);
+  return matches;
+}
+
+function revealSidewalkRow(spec) {
+  if (!spec) return;
+  if (!state.panelOpen && window.innerWidth > 900 && !state.panelTouched) setPanelOpen(true, false);
+  if (!state.panelOpen) return;
+  if (sidewalkPanelGroup?.collapsed) setSidewalkGroupCollapsed(false);
+  const row = sidewalkPanelGroup?.rows?.get(spec.id)?.row;
+  if (!row) return;
+  if (dom.elementsSearch?.value.trim() && row.classList.contains('search-hidden')) {
+    dom.elementsSearch.value = '';
+    applyElementSearch();
+  }
+  const scrollToRow = () => {
+    const list = dom.elementsList;
+    if (!list || !row.isConnected) return;
+    const rowRect = row.getBoundingClientRect();
+    if (rowRect.height <= 0) return;
+    const listRect = list.getBoundingClientRect();
+    const target = list.scrollTop + rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2;
+    const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+    list.scrollTop = THREE.MathUtils.clamp(target, 0, maxScroll);
+  };
+  scrollToRow();
+  requestAnimationFrame(scrollToRow);
+}
+
+function refreshSidewalkPanelLanguage() {
+  renderSidewalkPanelGroup();
+  updateSidewalkEditor();
+  if (state.selectedSidewalkId != null) updateSidewalkSelectionVisuals();
+}
+
+function onSidewalksChanged() {
+  if (state.selectedSidewalkId != null) {
+    const spec = sidewalkById(state.selectedSidewalkId);
+    if (!spec || spec.visible === false) clearSidewalkSelection();
+  }
+  renderSidewalkPanelGroup();
+  updateSidewalkSelectionVisuals();
+  if (typeof updatePanelMeta === 'function') updatePanelMeta();
+  if (typeof updateVisibilitySummary === 'function') updateVisibilitySummary();
+}
+
+const sidewalkDragRaycaster = new THREE.Raycaster();
+const sidewalkDragPointer = new THREE.Vector2();
+const sidewalkDragPlane = new THREE.Plane();
+const sidewalkDragUp = new THREE.Vector3(0, 1, 0);
+
+function setSidewalkDragRay(clientX, clientY) {
+  const rect = dom.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return false;
+  const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  if (x < -1 || x > 1 || y < -1 || y > 1) return false;
+  sidewalkDragPointer.set(x, y);
+  sidewalkDragRaycaster.setFromCamera(sidewalkDragPointer, camera);
+  return true;
+}
+
+function intersectSidewalkDragGround(clientX, clientY, baseY) {
+  if (!setSidewalkDragRay(clientX, clientY)) return null;
+  sidewalkDragPlane.set(sidewalkDragUp, -baseY);
+  return sidewalkDragRaycaster.ray.intersectPlane(sidewalkDragPlane, new THREE.Vector3());
+}
+
+function pickSidewalkHandleAt(clientX, clientY) {
+  if (!sidewalkHandleGroup.visible || !setSidewalkDragRay(clientX, clientY)) return null;
+  const handles = sidewalkHandleGroup.children.filter((child) => child.visible);
+  if (!handles.length) return null;
+  const hits = sidewalkDragRaycaster.intersectObjects(handles, false);
+  return hits.length ? hits[0].object.userData.sidewalkHandle || null : null;
+}
+
+function pickSidewalkSpecAt(clientX, clientY) {
+  if (!sidewalkGroup.children.length || !setSidewalkDragRay(clientX, clientY)) return null;
+  const meshes = sidewalkGroup.children.filter((child) => child.visible);
+  if (!meshes.length) return null;
+  const hits = sidewalkDragRaycaster.intersectObjects(meshes, false);
+  for (const hit of hits) {
+    const spec = sidewalkById(hit.object?.userData?.sidewalkId);
+    if (spec) return spec;
+  }
+  return null;
+}
+
+function snapshotSidewalkSpec(spec) {
+  return {
+    a: spec.a.clone(),
+    b: spec.b.clone(),
+    width: spec.width,
+    normal: spec.normal.clone(),
+  };
+}
+
+function restoreSidewalkSnapshot(spec, snapshot) {
+  if (!spec || !snapshot) return;
+  spec.a.copy(snapshot.a);
+  spec.b.copy(snapshot.b);
+  spec.width = snapshot.width;
+  spec.normal.copy(snapshot.normal);
+}
+
+function startSidewalkEditDrag(clientX, clientY) {
+  if (!sidewalkEditAllowed()) return false;
+  const selected = selectedSidewalkSpec();
+  if (selected && sidewalkHandleGroup.visible) {
+    const handle = pickSidewalkHandleAt(clientX, clientY);
+    if (handle) {
+      const m = sidewalkMetrics(selected);
+      state.sidewalkDrag = {
+        type: handle,
+        id: selected.id,
+        startClientX: clientX,
+        startClientY: clientY,
+        moved: false,
+        origin: snapshotSidewalkSpec(selected),
+        startPlane: handle === 'move'
+          ? intersectSidewalkDragGround(clientX, clientY, m.baseY)
+          : null,
+      };
+      dom.canvas.style.cursor = handle === 'move' ? 'move' : 'crosshair';
+      return true;
+    }
+  }
+  const spec = pickSidewalkSpecAt(clientX, clientY);
+  if (!spec) return false;
+  if (state.selectedSidewalkId !== spec.id) selectSidewalk(spec.id);
+  const m = sidewalkMetrics(spec);
+  state.sidewalkDrag = {
+    type: 'move',
+    id: spec.id,
+    startClientX: clientX,
+    startClientY: clientY,
+    moved: false,
+    origin: snapshotSidewalkSpec(spec),
+    startPlane: intersectSidewalkDragGround(clientX, clientY, m.baseY),
+  };
+  dom.canvas.style.cursor = 'move';
+  return true;
+}
+
+function updateSidewalkDrag(clientX, clientY) {
+  const drag = state.sidewalkDrag;
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(clientX - drag.startClientX, clientY - drag.startClientY) > 3) {
+      drag.moved = true;
+    } else {
+      return;
+    }
+  }
+  const spec = sidewalkById(drag.id);
+  if (!spec) {
+    cancelSidewalkDrag();
+    return;
+  }
+  if (drag.type === 'move') {
+    if (!drag.startPlane) return;
+    const m = sidewalkMetrics(spec);
+    const point = intersectSidewalkDragGround(clientX, clientY, m.baseY);
+    if (!point) return;
+    const dx = point.x - drag.startPlane.x;
+    const dz = point.z - drag.startPlane.z;
+    spec.a.set(drag.origin.a.x + dx, drag.origin.a.y, drag.origin.a.z + dz);
+    spec.b.set(drag.origin.b.x + dx, drag.origin.b.y, drag.origin.b.z + dz);
+    spec.width = drag.origin.width;
+    spec.normal.copy(drag.origin.normal);
+  } else if (drag.type === 'end') {
+    const result = pickSidewalkPointDetailed(clientX, clientY);
+    updateSidewalkSnapCursor(result);
+    if (!result?.point) return;
+    const originA = drag.origin.a;
+    const dx = result.point.x - originA.x;
+    const dz = result.point.z - originA.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 0.2) return;
+    const baseY = (originA.y + result.point.y) * 0.5;
+    spec.a.set(originA.x, baseY, originA.z);
+    spec.b.set(result.point.x, baseY, result.point.z);
+    const ux = dx / length;
+    const uz = dz / length;
+    let nx = -uz;
+    let nz = ux;
+    if (nx * drag.origin.normal.x + nz * drag.origin.normal.z < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    spec.normal.set(nx, 0, nz);
+    spec.width = drag.origin.width;
+  } else if (drag.type === 'width') {
+    const result = pickSidewalkPointDetailed(clientX, clientY);
+    updateSidewalkSnapCursor(result);
+    if (!result?.point) return;
+    const originA = drag.origin.a;
+    const originB = drag.origin.b;
+    const normal = drag.origin.normal;
+    const offset = (result.point.x - originA.x) * normal.x
+      + (result.point.z - originA.z) * normal.z;
+    spec.a.copy(originA);
+    spec.b.copy(originB);
+    spec.normal.copy(normal);
+    spec.width = Math.min(SIDEWALK_MAX_WIDTH, Math.max(SIDEWALK_MIN_WIDTH, offset));
+  }
+  commitSidewalkGeometryChange(spec);
+}
+
+function finishSidewalkDrag(clientX, clientY) {
+  const drag = state.sidewalkDrag;
+  if (!drag) return;
+  if (drag.moved) updateSidewalkDrag(clientX, clientY);
+  state.sidewalkDrag = null;
+  if (typeof hideRulerCursor === 'function') hideRulerCursor();
+  dom.canvas.style.cursor = '';
+  updateSidewalkEditor();
+  syncSidewalkPanelRows();
+}
+
+function cancelSidewalkDrag() {
+  const drag = state.sidewalkDrag;
+  if (!drag) return;
+  state.sidewalkDrag = null;
+  if (typeof hideRulerCursor === 'function') hideRulerCursor();
+  dom.canvas.style.cursor = '';
+  if (!drag.origin) return;
+  const spec = sidewalkById(drag.id);
+  if (!spec) return;
+  restoreSidewalkSnapshot(spec, drag.origin);
+  commitSidewalkGeometryChange(spec);
+}
+
+function registerSidewalkEditorEvents() {
+  const fields = [
+    [dom.sidewalkEditLength, 'length'],
+    [dom.sidewalkEditWidth, 'width'],
+    [dom.sidewalkEditX, 'x'],
+    [dom.sidewalkEditY, 'y'],
+    [dom.sidewalkEditZ, 'z'],
+    [dom.sidewalkEditAngle, 'angle'],
+  ];
+  for (const [input, field] of fields) {
+    if (!input) continue;
+    input.addEventListener('input', () => applySidewalkEditorField(field, input.value));
+    input.addEventListener('change', () => updateSidewalkEditor());
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        input.blur();
+      }
+      event.stopPropagation();
+    });
+  }
+  if (dom.btnSidewalkEditorDelete) {
+    dom.btnSidewalkEditorDelete.addEventListener('click', deleteSelectedSidewalk);
+  }
+  if (dom.btnSidewalkEditorClose) {
+    dom.btnSidewalkEditorClose.addEventListener('click', clearSidewalkSelection);
+  }
+}
+
+registerSidewalkEditorEvents();
+
 // ---- 20-layout-help.js ----
 
 function makeRadialTexture() {
@@ -8768,7 +9985,19 @@ function applyLanguage() {
     dom.btnSidewalk.setAttribute('aria-label', t('sidewalk'));
   }
   if (dom.btnSidewalkCancel) dom.btnSidewalkCancel.textContent = t('facadeOffsetCancel');
+  if (dom.sidewalkEditLengthLabel) dom.sidewalkEditLengthLabel.textContent = t('sidewalkEditLength');
+  if (dom.sidewalkEditWidthLabel) dom.sidewalkEditWidthLabel.textContent = t('sidewalkEditWidth');
+  if (dom.sidewalkEditXLabel) dom.sidewalkEditXLabel.textContent = t('sidewalkEditX');
+  if (dom.sidewalkEditYLabel) dom.sidewalkEditYLabel.textContent = t('sidewalkEditY');
+  if (dom.sidewalkEditZLabel) dom.sidewalkEditZLabel.textContent = t('sidewalkEditZ');
+  if (dom.sidewalkEditAngleLabel) dom.sidewalkEditAngleLabel.textContent = t('sidewalkEditAngle');
+  if (dom.btnSidewalkEditorDelete) dom.btnSidewalkEditorDelete.textContent = t('sidewalkEditorDelete');
+  if (dom.btnSidewalkEditorClose) {
+    dom.btnSidewalkEditorClose.setAttribute('aria-label', t('sidewalkEditorClose'));
+    dom.btnSidewalkEditorClose.title = t('sidewalkEditorClose');
+  }
   if (typeof updateSidewalkHud === 'function') updateSidewalkHud();
+  if (typeof refreshSidewalkPanelLanguage === 'function') refreshSidewalkPanelLanguage();
   dom.facadeTitle.textContent = t('facadeTitle');
   dom.facadeSubtitle.textContent = t('facadeSubtitle');
   dom.btnFacadeClose.setAttribute('aria-label', t('facadeClose'));
@@ -10305,9 +11534,11 @@ function syncGroupState(group) {
 function updatePanelMeta() {
   if (dom.elementsSearch.value.trim()) return;
 
-  const total = state.elements.length;
-  const types = state.elementGroups.length;
-  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const sidewalkTotal = typeof sidewalkSpecs !== 'undefined' ? sidewalkSpecs.length : 0;
+  const total = state.elements.length + sidewalkTotal;
+  const types = state.elementGroups.length + (sidewalkTotal > 0 ? 1 : 0);
+  const modelHidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const hidden = modelHidden + (typeof sidewalkHiddenCount === 'function' ? sidewalkHiddenCount() : 0);
 
   let text = `${types} ${countWord(types, 'type')} · ${total} ${countWord(total, 'element')}`;
   if (hidden > 0) text += ` · ${hidden} ${t('hiddenWord')}`;
@@ -10321,7 +11552,8 @@ function refreshContactShadowVisibility() {
 }
 
 function updateVisibilitySummary() {
-  const hidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const modelHidden = state.elements.reduce((count, element) => count + (element.object.visible ? 0 : 1), 0);
+  const hidden = modelHidden + (typeof sidewalkHiddenCount === 'function' ? sidewalkHiddenCount() : 0);
 
   refreshContactShadowVisibility();
   dom.btnShowAllElements.disabled = hidden === 0;
@@ -10358,6 +11590,7 @@ function showAllElements() {
     for (const group of state.elementGroups) {
       syncGroupState(group);
     }
+    if (typeof setAllSidewalksVisible === 'function') setAllSidewalksVisible(true);
     updateVisibilitySummary();
   });
 }
@@ -10506,6 +11739,13 @@ function redoHistory() {
 }
 
 function onElementsListClick(event) {
+  const sidewalkGroupEl = event.target.closest?.('.sidewalk-group');
+  if (sidewalkGroupEl) {
+    if (typeof handleSidewalkPanelClick === 'function') {
+      handleSidewalkPanelClick(event, sidewalkGroupEl);
+    }
+    return;
+  }
   const shaderButton = event.target.closest?.('.group-shader-btn');
   if (shaderButton) {
     const groupEl = shaderButton.closest('.element-group');
@@ -11944,6 +13184,7 @@ function refreshSelectionUI() {
   buildSelectionOutline(state.selectedElements);
   updateSelectionBar();
   rebuildBeamBadges();
+  if (typeof syncSidewalkPanelSelection === 'function') syncSidewalkPanelSelection();
 }
 
 function revealElementInPanel(element) {
@@ -11977,6 +13218,7 @@ function revealElementInPanel(element) {
 function selectElement(element, additive = false) {
   if (!element || !element.object.visible) return;
   clearFacadeSelection();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   if (additive) {
     if (isElementSelected(element)) {
@@ -11994,6 +13236,7 @@ function selectElement(element, additive = false) {
 function selectGroup(group, additive = false) {
   const candidates = group.elements.filter((element) => element.object.visible);
   if (!candidates.length) return;
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   if (additive) {
     const next = new Set(state.selectedElements);
@@ -12008,6 +13251,7 @@ function selectGroup(group, additive = false) {
 
 function clearSelection() {
   state.selectedElements = [];
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   refreshSelectionUI();
 }
 
@@ -12076,9 +13320,15 @@ function applyElementSearch() {
     matches += groupMatchesCount;
   }
 
+  const sidewalkMatches = typeof applySidewalkPanelSearch === 'function'
+    ? applySidewalkPanelSearch(query)
+    : 0;
+  matches += sidewalkMatches;
+
   dom.elementsEmpty.hidden = matches > 0;
   if (query) {
-    dom.elementsMeta.textContent = `${matches} ${t('of')} ${state.elements.length}`;
+    const total = state.elements.length + (typeof sidewalkSpecs !== 'undefined' ? sidewalkSpecs.length : 0);
+    dom.elementsMeta.textContent = `${matches} ${t('of')} ${total}`;
   } else {
     updatePanelMeta();
   }
@@ -12444,6 +13694,7 @@ function buildElementsPanel(root, panelMode = 'obj') {
   const complex = state.elementGroups.length > 1 || state.elements.length > 8;
   const autoOpen = !state.panelTouched && window.innerWidth > 900 && complex;
   setPanelOpen(autoOpen ? true : state.panelOpen, false);
+  if (typeof renderSidewalkPanelGroup === 'function') renderSidewalkPanelGroup();
   prepareFacadeTargets();
 }
 
@@ -13888,6 +15139,12 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     };
     return;
   }
+  if (event.isPrimary && event.button === 0
+    && !state.facadeMode && !state.rulerMode && !state.hideMode
+    && startSidewalkEditDrag(event.clientX, event.clientY)) {
+    event.preventDefault();
+    return;
+  }
   activePointers.add(event.pointerId);
   if (state.customOrbit) {
     flushCustomOrbit();
@@ -13938,6 +15195,10 @@ window.addEventListener('pointermove', (event) => {
       const dy = event.clientY - canvasPress.y;
       if (Math.hypot(dx, dy) > 6) canvasPress.moved = true;
     }
+    return;
+  }
+  if (state.sidewalkDrag) {
+    updateSidewalkDrag(event.clientX, event.clientY);
     return;
   }
   if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
@@ -14023,6 +15284,10 @@ window.addEventListener('pointerup', (event) => {
     canvasPress = null;
     if (press.moved || performance.now() - press.time > 900) return;
     handleSidewalkClick(event.clientX, event.clientY);
+    return;
+  }
+  if (state.sidewalkDrag) {
+    finishSidewalkDrag(event.clientX, event.clientY);
     return;
   }
   if (state.facadeBaseDrag) {
@@ -14117,6 +15382,7 @@ window.addEventListener('pointerup', (event) => {
 window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
+  if (state.sidewalkDrag) cancelSidewalkDrag();
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeWallDrag) cancelFacadeWallDrag();
   if (state.facadeRoofDrag) cancelFacadeRoofDrag();
@@ -14141,6 +15407,7 @@ window.addEventListener('blur', () => {
   hideRulerEdgePreview();
   activePointers.clear();
   canvasPress = null;
+  if (state.sidewalkDrag) cancelSidewalkDrag();
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeBlendeDrag) cancelFacadeBlendeDrag();
   if (state.facadeRotationDrag) cancelFacadeRotationDrag();
@@ -14305,6 +15572,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (state.sidewalkDrag && event.key === 'Escape') {
+    event.preventDefault();
+    cancelSidewalkDrag();
+    return;
+  }
+
   if (state.facadeBaseDrag && event.key === 'Escape') {
     event.preventDefault();
     cancelFacadeBaseDrag();
@@ -14368,6 +15641,11 @@ window.addEventListener('keydown', (event) => {
     if (!dom.facadeOffsetOverlay.hidden) {
       event.preventDefault();
       closeFacadeOffset();
+      return;
+    }
+    if (state.selectedSidewalkId != null) {
+      event.preventDefault();
+      clearSidewalkSelection();
       return;
     }
     if (state.facadeOpen) {
@@ -14482,6 +15760,15 @@ window.addEventListener('keydown', (event) => {
     && dom.facadeSaveOverlay.hidden) {
     event.preventDefault();
     deleteFacadeSheet(state.facadeSelected);
+    return;
+  }
+
+  if ((event.key === 'Delete' || event.key === 'Backspace')
+    && state.selectedSidewalkId != null
+    && !state.facadeMode
+    && !state.sidewalkMode) {
+    event.preventDefault();
+    deleteSelectedSidewalk();
     return;
   }
 
@@ -18439,6 +19726,7 @@ function facadeRowAllowsBlendeHandles(row) {
 function selectFacadeSheet(sheet, options = {}) {
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   let rowSelection = options.row === true;
   if (options.fromScene === true && !rowSelection) {
@@ -31882,7 +33170,7 @@ syncToolbar();
 applyLanguage();
 setBootProgress(62, t('bootLoadingLibrary'));
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, flushCustomOrbit, loadFiles: handleFiles, createFacadeSheetTrimJointRow, createFacadeSheetTrimRidgeRow, facadeSheetTrimSheetInfo, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius, sidewalkGroup, sidewalkSpecs, sidewalkMaterials, enterSidewalkMode, exitSidewalkMode, toggleSidewalkMode, handleSidewalkClick, captureSidewalksForPayload, restoreSidewalksFromPayload, sidewalkBlockedBy, updateWalkGrass, walkGrassMesh, toggleWalkGrass };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, flushCustomOrbit, loadFiles: handleFiles, createFacadeSheetTrimJointRow, createFacadeSheetTrimRidgeRow, facadeSheetTrimSheetInfo, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius, sidewalkGroup, sidewalkSpecs, sidewalkMaterials, enterSidewalkMode, exitSidewalkMode, toggleSidewalkMode, handleSidewalkClick, captureSidewalksForPayload, restoreSidewalksFromPayload, addSidewalkSpec, removeSidewalkSpec, sidewalkById, sidewalkBlockedBy, updateWalkGrass, walkGrassMesh, toggleWalkGrass, updateSidewalkPointer, sidewalkMetrics, selectSidewalk, clearSidewalkSelection, deleteSelectedSidewalk, setSidewalkLength, setSidewalkWidth, moveSidewalkCenter, setSidewalkBaseY, setSidewalkAngle, startSidewalkEditDrag, updateSidewalkDrag, finishSidewalkDrag, cancelSidewalkDrag, sidewalkSelectionOutline, sidewalkHandleGroup, sidewalkMoveHandle, sidewalkEndHandle, sidewalkWidthHandle, sidewalkBlockedBy, resetWalkGrassCover, walkGroundCoveredAt, buildWalkGroundCover, walkCollisionWorld };
 }
 
 let lastViewKey = '';
@@ -32000,7 +33288,7 @@ const app = {
   setLangMenuOpen,
   exitFacadeMode,
   ruler: { exitRulerMode },
-  sidewalk: { exitSidewalkMode },
+  sidewalk: { exitSidewalkMode, clearSidewalkSelection },
 };
 
 initLibrary(app);

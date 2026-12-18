@@ -793,6 +793,7 @@ function startCameraPlacement(itemId, options = {}) {
   if (state.rulerMode) exitRulerMode();
   if (state.facadeMode) exitFacadeMode();
   if (state.sidewalkMode) exitSidewalkMode();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   if (state.facadeOpen) setFacadeOpen(false);
   clearCameraSelection();
   if (state.selectedElements.length) clearSelection();
@@ -1361,6 +1362,7 @@ function setCameraLibraryOpen(open) {
     if (state.rulerMode) exitRulerMode();
     if (state.facadeMode) exitFacadeMode();
     if (state.sidewalkMode) exitSidewalkMode();
+    if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
     if (state.facadeOpen) setFacadeOpen(false);
     if (state.helpOpen) setHelpOpen(false);
     setSettingsOpen(false);

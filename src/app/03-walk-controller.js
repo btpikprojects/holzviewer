@@ -83,9 +83,11 @@ function makeGrassGroundTexture() {
   canvas.width = size;
   canvas.height = size;
   const context = canvas.getContext('2d');
-  const image = context.createImageData(size, size);
-  const data = image.data;
-
+  let seed = 0x51a7e329;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
   const hash = (ix, iy) => {
     let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
     n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -110,37 +112,83 @@ function makeGrassGroundTexture() {
     const d = hash(x1, y1);
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
-  const mix = (from, to, t) => [
-    from[0] + (to[0] - from[0]) * t,
-    from[1] + (to[1] - from[1]) * t,
-    from[2] + (to[2] - from[2]) * t,
-  ];
-  const dark = [36, 58, 28];
-  const mid = [68, 102, 44];
-  const light = [104, 138, 62];
-
+  const image = context.createImageData(size, size);
+  const data = image.data;
+  const dark = [21, 37, 17];
+  const light = [46, 64, 29];
   let cursor = 0;
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
       const broad = 0.48 * noise(u, v, 4)
-        + 0.28 * noise(u, v, 9)
-        + 0.14 * noise(u, v, 19)
-        + 0.10 * noise(u, v, 37);
-      const blades = noise(u, v, 64);
-      const specks = noise(u, v, 128);
-      let t = 0.14 + broad * 0.62 + (blades - 0.5) * 0.26 + (specks - 0.5) * 0.10;
+        + 0.3 * noise(u, v, 11)
+        + 0.22 * noise(u, v, 27);
+      const fine = noise(u, v, 96);
+      let t = 0.16 + broad * 0.46 + (fine - 0.5) * 0.26;
       t = Math.max(0, Math.min(1, t));
-      const rgb = t < 0.5 ? mix(dark, mid, t * 2) : mix(mid, light, (t - 0.5) * 2);
-      data[cursor] = Math.round(rgb[0]);
-      data[cursor + 1] = Math.round(rgb[1]);
-      data[cursor + 2] = Math.round(rgb[2]);
+      data[cursor] = Math.round(dark[0] + (light[0] - dark[0]) * t);
+      data[cursor + 1] = Math.round(dark[1] + (light[1] - dark[1]) * t);
+      data[cursor + 2] = Math.round(dark[2] + (light[2] - dark[2]) * t);
       data[cursor + 3] = 255;
       cursor += 4;
     }
   }
   context.putImageData(image, 0, 0);
+
+  const palette = [
+    'rgb(30, 56, 22)',
+    'rgb(38, 66, 25)',
+    'rgb(46, 76, 29)',
+    'rgb(54, 86, 33)',
+    'rgb(62, 94, 37)',
+    'rgb(72, 102, 42)',
+    'rgb(82, 108, 47)',
+    'rgb(92, 112, 52)',
+    'rgb(100, 110, 58)',
+  ];
+  context.lineCap = 'round';
+  const strokeBlade = (x, y, angle, length, width, color, alpha) => {
+    const pad = length + 6;
+    const dx = Math.cos(angle) * length;
+    const dy = Math.sin(angle) * length;
+    const bend = (random() - 0.5) * length * 0.35;
+    for (const ox of [-size, 0, size]) {
+      if (x + ox + pad < 0 || x + ox - pad > size) continue;
+      for (const oy of [-size, 0, size]) {
+        if (y + oy + pad < 0 || y + oy - pad > size) continue;
+        const px = x + ox;
+        const py = y + oy;
+        context.strokeStyle = color;
+        context.globalAlpha = alpha;
+        context.lineWidth = width;
+        context.beginPath();
+        context.moveTo(px, py);
+        context.quadraticCurveTo(
+          px + dx * 0.5 - (dy / length) * bend,
+          py + dy * 0.5 + (dx / length) * bend,
+          px + dx,
+          py + dy,
+        );
+        context.stroke();
+      }
+    }
+  };
+  const layer = (count, minLen, maxLen, minW, maxW, alpha) => {
+    for (let i = 0; i < count; i += 1) {
+      const x = random() * size;
+      const y = random() * size;
+      const angle = random() * Math.PI * 2;
+      const length = minLen + random() * (maxLen - minLen);
+      const width = minW + random() * (maxW - minW);
+      const color = palette[Math.floor(random() * palette.length)];
+      strokeBlade(x, y, angle, length, width, color, alpha);
+    }
+  };
+  layer(1200, 12, 24, 1.4, 2.4, 0.5);
+  layer(1600, 9, 19, 1, 1.9, 0.6);
+  layer(1000, 6, 14, 0.8, 1.5, 0.66);
+  context.globalAlpha = 1;
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -175,7 +223,7 @@ function applyWalkGroundAppearance(groundSize) {
   walkGround.material.roughness = grass ? 0.96 : 0.94;
   walkGround.material.envMapIntensity = grass ? 0.22 : 0.35;
   walkGround.material.needsUpdate = true;
-  const tile = groundSize / (grass ? 3.2 : 2.4);
+  const tile = groundSize / (grass ? 1.8 : 2.4);
   map.repeat.set(tile, tile);
 }
 
@@ -485,6 +533,7 @@ function buildWalkColliders() {
   addWalkFacadeTriangles(triangles, stats);
   stats.totalTriangles = triangles.length;
   walkCollisionWorld = buildWalkCollisionGrid(triangles);
+  if (typeof resetWalkGrassCover === 'function') resetWalkGrassCover();
   state.walkCollisionInfo = stats;
   state.walkColliderCount = triangles.length;
   return stats;
@@ -1223,6 +1272,7 @@ function enterWalkMode() {
   if (state.facadeMode) exitFacadeMode();
   if (state.rulerMode) exitRulerMode();
   if (state.sidewalkMode) exitSidewalkMode();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   state.walkSaved = {
     position: camera.position.clone(),
@@ -1349,6 +1399,7 @@ function exitWalkMode() {
   updateWalkCarTransform();
   updateWalkCarUi();
   walkCollisionWorld = null;
+  if (typeof resetWalkGrassCover === 'function') resetWalkGrassCover();
   state.walkCollisionInfo = null;
   state.walkColliderCount = 0;
 

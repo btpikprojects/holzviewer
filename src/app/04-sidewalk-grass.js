@@ -56,6 +56,7 @@ sidewalkPreviewGroup.renderOrder = 4;
 scene.add(sidewalkPreviewGroup);
 
 const sidewalkSpecs = [];
+let sidewalkNextId = 1;
 let sidewalkVersion = 0;
 let sidewalkPlacement = null;
 let sidewalkPreviewMesh = null;
@@ -120,12 +121,113 @@ function normalizeSidewalkSpec(spec) {
   const normalLength = Math.hypot(nx, nz) || 1;
   const width = Number(spec?.width);
   if (!Number.isFinite(width) || width < 0.05) return null;
+  const baseY = (a.y + b.y) * 0.5;
+  if (Number.isFinite(baseY)) {
+    a.y = baseY;
+    b.y = baseY;
+  }
+  const numericId = Number(spec?.id);
   return {
+    id: Number.isInteger(numericId) && numericId > 0 ? numericId : 0,
+    visible: spec?.hidden !== true && spec?.visible !== false,
     a,
     b,
     width: Math.min(SIDEWALK_MAX_WIDTH, width),
     normal: new THREE.Vector3(nx / normalLength, 0, nz / normalLength),
+    mesh: null,
   };
+}
+
+function sidewalkMetrics(spec) {
+  const ax = spec.b.x - spec.a.x;
+  const az = spec.b.z - spec.a.z;
+  const length = Math.max(Math.hypot(ax, az), 1e-4);
+  const ux = ax / length;
+  const uz = az / length;
+  const nx = avoidZero(spec.normal.x);
+  const nz = avoidZero(spec.normal.z);
+  const baseY = (spec.a.y + spec.b.y) * 0.5;
+  return {
+    length,
+    width: spec.width,
+    ux,
+    uz,
+    nx,
+    nz,
+    baseY,
+    centerX: (spec.a.x + spec.b.x) * 0.5 + nx * spec.width * 0.5,
+    centerZ: (spec.a.z + spec.b.z) * 0.5 + nz * spec.width * 0.5,
+    angleDeg: Math.atan2(uz, ux) * (180 / Math.PI),
+  };
+}
+
+function setSidewalkLength(spec, rawLength) {
+  const length = Math.min(500, Math.max(0.2, Number(rawLength)));
+  if (!Number.isFinite(length)) return false;
+  const m = sidewalkMetrics(spec);
+  const half = length * 0.5;
+  const edgeMidX = m.centerX - m.nx * spec.width * 0.5;
+  const edgeMidZ = m.centerZ - m.nz * spec.width * 0.5;
+  spec.a.set(edgeMidX - m.ux * half, m.baseY, edgeMidZ - m.uz * half);
+  spec.b.set(edgeMidX + m.ux * half, m.baseY, edgeMidZ + m.uz * half);
+  return true;
+}
+
+function setSidewalkWidth(spec, rawWidth) {
+  const width = Math.min(SIDEWALK_MAX_WIDTH, Math.max(SIDEWALK_MIN_WIDTH, Number(rawWidth)));
+  if (!Number.isFinite(width)) return false;
+  const m = sidewalkMetrics(spec);
+  const half = m.length * 0.5;
+  const edgeMidX = m.centerX - m.nx * width * 0.5;
+  const edgeMidZ = m.centerZ - m.nz * width * 0.5;
+  spec.a.set(edgeMidX - m.ux * half, m.baseY, edgeMidZ - m.uz * half);
+  spec.b.set(edgeMidX + m.ux * half, m.baseY, edgeMidZ + m.uz * half);
+  spec.width = width;
+  return true;
+}
+
+function moveSidewalkCenter(spec, centerX, centerZ) {
+  const x = Number(centerX);
+  const z = Number(centerZ);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const m = sidewalkMetrics(spec);
+  const dx = x - m.centerX;
+  const dz = z - m.centerZ;
+  spec.a.x += dx;
+  spec.a.z += dz;
+  spec.b.x += dx;
+  spec.b.z += dz;
+  return true;
+}
+
+function setSidewalkBaseY(spec, rawY) {
+  const y = Number(rawY);
+  if (!Number.isFinite(y)) return false;
+  spec.a.y = y;
+  spec.b.y = y;
+  return true;
+}
+
+function setSidewalkAngle(spec, rawDegrees) {
+  const degrees = Number(rawDegrees);
+  if (!Number.isFinite(degrees)) return false;
+  const m = sidewalkMetrics(spec);
+  const angle = degrees * Math.PI / 180;
+  const ux = Math.cos(angle);
+  const uz = Math.sin(angle);
+  let nx = -uz;
+  let nz = ux;
+  if (nx * m.nx + nz * m.nz < 0) {
+    nx = -nx;
+    nz = -nz;
+  }
+  const half = m.length * 0.5;
+  const edgeMidX = m.centerX - nx * spec.width * 0.5;
+  const edgeMidZ = m.centerZ - nz * spec.width * 0.5;
+  spec.a.set(edgeMidX - ux * half, m.baseY, edgeMidZ - uz * half);
+  spec.b.set(edgeMidX + ux * half, m.baseY, edgeMidZ + uz * half);
+  spec.normal.set(nx, 0, nz);
+  return true;
 }
 
 function sidewalkTopCorners(spec) {
@@ -138,20 +240,21 @@ function sidewalkTopCorners(spec) {
   const uz = az / length;
   const nx = avoidZero(normal.x);
   const nz = avoidZero(normal.z);
-  const topA = new THREE.Vector3(a.x, a.y + SIDEWALK_TOP_LIFT, a.z);
-  const topB = new THREE.Vector3(b.x, b.y + SIDEWALK_TOP_LIFT, b.z);
+  const baseY = (a.y + b.y) * 0.5;
+  const topA = new THREE.Vector3(a.x, baseY + SIDEWALK_TOP_LIFT, a.z);
+  const topB = new THREE.Vector3(b.x, baseY + SIDEWALK_TOP_LIFT, b.z);
   const topC = new THREE.Vector3(
     b.x + nx * width,
-    b.y + SIDEWALK_TOP_LIFT,
+    baseY + SIDEWALK_TOP_LIFT,
     b.z + nz * width,
   );
   const topD = new THREE.Vector3(
     a.x + nx * width,
-    a.y + SIDEWALK_TOP_LIFT,
+    baseY + SIDEWALK_TOP_LIFT,
     a.z + nz * width,
   );
   return {
-    length, ux, uz, nx, nz, topA, topB, topC, topD,
+    length, ux, uz, nx, nz, baseY, topA, topB, topC, topD,
   };
 }
 
@@ -159,19 +262,20 @@ function buildSidewalkGeometry(spec) {
   const frame = sidewalkTopCorners(spec);
   if (!frame) return null;
   const {
-    length, ux, uz, nx, nz, topA, topB, topC, topD,
+    length, ux, uz, nx, nz, baseY, topA, topB, topC, topD,
   } = frame;
   const { a, b, width } = spec;
-  const bottomA = new THREE.Vector3(a.x, a.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS, a.z);
-  const bottomB = new THREE.Vector3(b.x, b.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS, b.z);
+  const bottomY = baseY + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS;
+  const bottomA = new THREE.Vector3(a.x, bottomY, a.z);
+  const bottomB = new THREE.Vector3(b.x, bottomY, b.z);
   const bottomC = new THREE.Vector3(
     b.x + nx * width,
-    b.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS,
+    bottomY,
     b.z + nz * width,
   );
   const bottomD = new THREE.Vector3(
     a.x + nx * width,
-    a.y + SIDEWALK_TOP_LIFT - SIDEWALK_THICKNESS,
+    bottomY,
     a.z + nz * width,
   );
 
@@ -233,6 +337,8 @@ function buildSidewalkMesh(spec) {
   mesh.receiveShadow = true;
   mesh.castShadow = false;
   mesh.userData.sidewalk = true;
+  mesh.userData.sidewalkId = spec.id;
+  mesh.visible = spec.visible !== false;
   return mesh;
 }
 
@@ -304,27 +410,68 @@ function updateSidewalkMarkers(pointA, pointB) {
   }
 }
 
+function notifySidewalksChanged() {
+  sidewalkVersion += 1;
+  if (typeof onSidewalksChanged === 'function') onSidewalksChanged();
+  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+}
+
 function rebuildSidewalkGroup() {
   while (sidewalkGroup.children.length) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   for (const spec of sidewalkSpecs) {
-    const mesh = buildSidewalkMesh(spec);
-    if (mesh) sidewalkGroup.add(mesh);
+    spec.mesh = buildSidewalkMesh(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
-  sidewalkVersion += 1;
-  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+}
+
+function updateSidewalkMesh(spec) {
+  if (!spec) return;
+  if (!spec.mesh) {
+    spec.mesh = buildSidewalkMesh(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
+  } else {
+    const geometry = buildSidewalkGeometry(spec);
+    if (geometry) {
+      const previous = spec.mesh.geometry;
+      spec.mesh.geometry = geometry;
+      previous?.dispose?.();
+    }
+  }
+  if (spec.mesh) {
+    spec.mesh.userData.sidewalk = true;
+    spec.mesh.userData.sidewalkId = spec.id;
+    spec.mesh.visible = spec.visible !== false;
+  }
 }
 
 function addSidewalkSpec(rawSpec) {
   const spec = normalizeSidewalkSpec(rawSpec);
-  if (!spec) return false;
+  if (!spec) return null;
+  spec.id = sidewalkNextId;
+  sidewalkNextId += 1;
+  spec.visible = spec.visible !== false;
+  spec.mesh = buildSidewalkMesh(spec);
   sidewalkSpecs.push(spec);
-  const mesh = buildSidewalkMesh(spec);
-  if (mesh) sidewalkGroup.add(mesh);
-  sidewalkVersion += 1;
-  if (typeof updateWalkGrass === 'function') updateWalkGrass(true);
+  if (spec.mesh) sidewalkGroup.add(spec.mesh);
+  notifySidewalksChanged();
+  return spec;
+}
+
+function removeSidewalkSpec(id) {
+  const index = sidewalkSpecs.findIndex((spec) => spec.id === Number(id));
+  if (index < 0) return false;
+  const [spec] = sidewalkSpecs.splice(index, 1);
+  if (spec.mesh) disposeSidewalkObject(spec.mesh);
+  spec.mesh = null;
+  notifySidewalksChanged();
   return true;
+}
+
+function sidewalkById(id) {
+  const numeric = Number(id);
+  return sidewalkSpecs.find((spec) => spec.id === numeric) || null;
 }
 
 function captureSidewalksForPayload() {
@@ -333,6 +480,7 @@ function captureSidewalksForPayload() {
     b: spec.b.toArray(),
     width: spec.width,
     normal: [spec.normal.x, 0, spec.normal.z],
+    ...(spec.visible === false ? { hidden: true } : {}),
   }));
 }
 
@@ -341,22 +489,30 @@ function restoreSidewalksFromPayload(list) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   sidewalkSpecs.length = 0;
+  sidewalkNextId = 1;
   for (const item of Array.isArray(list) ? list : []) {
     const spec = normalizeSidewalkSpec(item);
-    if (spec) sidewalkSpecs.push(spec);
+    if (!spec) continue;
+    spec.id = sidewalkNextId;
+    sidewalkNextId += 1;
+    spec.mesh = buildSidewalkMesh(spec);
+    sidewalkSpecs.push(spec);
+    if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
-  rebuildSidewalkGroup();
+  notifySidewalksChanged();
   return sidewalkSpecs.length;
 }
 
 function resetSidewalksForModel() {
   if (state.sidewalkMode) exitSidewalkMode();
   clearSidewalkPreview();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   while (sidewalkGroup.children.length) {
     disposeSidewalkObject(sidewalkGroup.children[0]);
   }
   sidewalkSpecs.length = 0;
-  sidewalkVersion += 1;
+  sidewalkNextId = 1;
+  notifySidewalksChanged();
 }
 
 function sidewalkBlockedBy(blockers, x, z, margin = 0.05) {
@@ -375,7 +531,7 @@ function sidewalkBlockedBy(blockers, x, z, margin = 0.05) {
 
 const sidewalkRaycaster = new THREE.Raycaster();
 
-function pickSidewalkPoint(clientX, clientY) {
+function pickSidewalkPointDetailed(clientX, clientY) {
   const rect = dom.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -385,26 +541,60 @@ function pickSidewalkPoint(clientX, clientY) {
   const ray = sidewalkRaycaster.ray;
   const groundY = Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0;
 
-  let point = null;
   const targets = typeof elementPickTargets === 'function' ? elementPickTargets() : [];
+  if (state.facadeRows?.length && typeof facadeGroup !== 'undefined') {
+    targets.push(...facadeGroup.children);
+  }
   if (targets.length) {
-    const hits = sidewalkRaycaster.intersectObjects(targets, true);
-    for (const hit of hits) {
-      if (!hit.point) continue;
-      if (hit.point.y < groundY - 0.5 || hit.point.y > groundY + 0.9) continue;
-      point = hit.point.clone();
-      break;
+    const hits = sidewalkRaycaster.intersectObjects([...new Set(targets)], true);
+    for (const rawHit of hits) {
+      if (!rawHit.face) continue;
+      const resolved = typeof resolveBatchedHit === 'function' ? resolveBatchedHit(rawHit) : rawHit;
+      if (!resolved.object?.isMesh || !resolved.face) continue;
+      if (typeof isEffectivelyVisible === 'function' && !isEffectivelyVisible(resolved.object)) continue;
+      if (!rawHit.point) continue;
+      if (rawHit.point.y < groundY - 0.5 || rawHit.point.y > groundY + 1.0) continue;
+      const snapped = typeof snapRulerPointDetailed === 'function'
+        ? snapRulerPointDetailed(resolved, clientX, clientY)
+        : { point: rawHit.point.clone(), kind: 'surface' };
+      const snapPoint = snapped.point || rawHit.point;
+      const snapDy = snapPoint.y - groundY;
+      const validSnap = snapped.kind !== 'surface' && snapDy >= -0.35 && snapDy <= 1.0;
+      const point = (validSnap ? snapPoint : rawHit.point).clone();
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) continue;
+      return { point, kind: validSnap ? snapped.kind : 'surface', hit: resolved };
     }
   }
-  if (!point && Math.abs(ray.direction.y) > 1e-6) {
+  if (Math.abs(ray.direction.y) > 1e-6) {
     const t = (groundY - ray.origin.y) / ray.direction.y;
     if (t >= 0 && t < 5000) {
-      point = ray.origin.clone().addScaledVector(ray.direction, t);
+      const point = ray.origin.clone().addScaledVector(ray.direction, t);
+      if (Number.isFinite(point.x) && Number.isFinite(point.z)) {
+        return { point, kind: 'ground', hit: null };
+      }
     }
   }
-  if (!point) return null;
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return null;
-  return point;
+  return null;
+}
+
+function pickSidewalkPoint(clientX, clientY) {
+  return pickSidewalkPointDetailed(clientX, clientY)?.point || null;
+}
+
+function updateSidewalkSnapCursor(result) {
+  if (!result?.point || typeof positionRulerCursor !== 'function') {
+    if (typeof hideRulerCursor === 'function') hideRulerCursor();
+    return;
+  }
+  positionRulerCursor(result.point);
+  if (typeof rulerCursor !== 'undefined') {
+    rulerCursor.material = result.kind === 'vertex'
+      ? rulerVertexCursorMaterial
+      : result.kind === 'edge'
+        ? rulerEdgeCursorMaterial
+        : rulerSurfaceCursorMaterial;
+    rulerCursor.visible = true;
+  }
 }
 
 function updateSidewalkHud() {
@@ -468,6 +658,7 @@ function exitSidewalkMode() {
   state.sidewalkStage = 'first';
   sidewalkPlacement = null;
   clearSidewalkPreview();
+  if (typeof hideRulerCursor === 'function') hideRulerCursor();
   controls.enabled = true;
   document.body.classList.remove('sidewalk-mode');
   dom.canvas.style.cursor = '';
@@ -533,7 +724,9 @@ function applySidewalkWidthPoint(place, point) {
 
 function updateSidewalkPointer(clientX, clientY) {
   if (!state.sidewalkMode || !sidewalkPlacement) return;
-  const point = pickSidewalkPoint(clientX, clientY);
+  const result = pickSidewalkPointDetailed(clientX, clientY);
+  const point = result?.point;
+  updateSidewalkSnapCursor(result);
   const place = sidewalkPlacement;
   if (!point) return;
   place.hover = point;
@@ -558,8 +751,10 @@ function updateSidewalkPointer(clientX, clientY) {
 
 function handleSidewalkClick(clientX, clientY) {
   if (!state.sidewalkMode || !sidewalkPlacement) return;
-  const point = pickSidewalkPoint(clientX, clientY);
+  const result = pickSidewalkPointDetailed(clientX, clientY);
+  const point = result?.point;
   if (!point) return;
+  updateSidewalkSnapCursor(result);
   const place = sidewalkPlacement;
   if (place.stage === 'first') {
     place.a = point.clone();
@@ -617,14 +812,19 @@ function handleSidewalkClick(clientX, clientY) {
 
 /* ---------- walk-mode grass scatter ---------- */
 
-const WALK_GRASS_TILE = 40;
-const WALK_GRASS_GRID = 72;
+const WALK_GRASS_TILE = 30;
+const WALK_GRASS_GRID = 120;
 const WALK_GRASS_COUNT = WALK_GRASS_GRID * WALK_GRASS_GRID;
-const WALK_GRASS_EDGE_FADE = 0.18;
+const WALK_GRASS_EDGE_FADE = 0.24;
+const WALK_GRASS_COVER_CELL = 0.25;
+const WALK_GRASS_MIN_STEP_SQ = 2.25;
+const WALK_GRASS_MIN_INTERVAL_MS = 90;
 
 const walkGrassBaseX = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassBaseZ = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassYaw = new Float32Array(WALK_GRASS_COUNT);
+const walkGrassCos = new Float32Array(WALK_GRASS_COUNT);
+const walkGrassSin = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassWidth = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassHeight = new Float32Array(WALK_GRASS_COUNT);
 const walkGrassDummy = new THREE.Object3D();
@@ -633,49 +833,80 @@ let walkGrassLastX = NaN;
 let walkGrassLastZ = NaN;
 let walkGrassLastAt = 0;
 let walkGrassLastSidewalkVersion = -1;
+let walkGroundCover = null;
+
+function resetWalkGrassCover() {
+  walkGroundCover = null;
+}
+
+function createWalkGrassBladeColor(r, g, b) {
+  const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  return [color.r, color.g, color.b];
+}
 
 function createWalkGrassTuftGeometry() {
   const positions = [];
   const colors = [];
-  const baseColor = [0.022, 0.052, 0.014];
-  const midColor = [0.058, 0.135, 0.032];
-  const tipColor = [0.11, 0.235, 0.052];
-  const push = (point, color) => {
-    positions.push(point[0], point[1], point[2]);
+  let seed = 0x2c9e4f17;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const palettes = [
+    [[22, 44, 17], [44, 74, 27], [80, 110, 42]],
+    [[26, 50, 19], [52, 84, 30], [92, 122, 48]],
+    [[20, 40, 16], [38, 66, 24], [68, 98, 38]],
+    [[30, 52, 20], [60, 88, 32], [104, 122, 54]],
+  ];
+  const linearPalettes = palettes.map((tone) => tone.map(([r, g, b]) => createWalkGrassBladeColor(r, g, b)));
+  const pushVertex = (x, y, z, color) => {
+    positions.push(x, y, z);
     colors.push(color[0], color[1], color[2]);
   };
-  const blades = 6;
+  const blades = 5;
   for (let blade = 0; blade < blades; blade += 1) {
-    const angle = (blade / blades) * Math.PI * 2 + (blade % 2) * 0.35;
+    const angle = (blade / blades) * Math.PI * 2 + (random() - 0.5) * 0.7;
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const px = -dz;
     const pz = dx;
-    const rootR = 0.03 + (blade % 3) * 0.022;
+    const twist = (random() - 0.5) * 0.5;
+    const cos = Math.cos(twist);
+    const sin = Math.sin(twist);
+    const rx = px * cos - pz * sin;
+    const rz = px * sin + pz * cos;
+    const rootR = 0.025 + random() * 0.08;
     const rootX = dx * rootR;
     const rootZ = dz * rootR;
-    const height = 0.72 + ((blade * 37) % 11) / 11 * 0.5;
-    const lean = (0.1 + (blade % 2) * 0.05) * height;
-    const midLean = lean * 0.38;
-    const baseHalf = 0.026;
-    const midHalf = 0.017;
-    const midY = 0.55 * height;
-    const midX = rootX + dx * midLean;
-    const midZ = rootZ + dz * midLean;
-    const bl = [rootX - px * baseHalf, 0, rootZ - pz * baseHalf];
-    const br = [rootX + px * baseHalf, 0, rootZ + pz * baseHalf];
-    const ml = [midX - px * midHalf, midY, midZ - pz * midHalf];
-    const mr = [midX + px * midHalf, midY, midZ + pz * midHalf];
-    const tip = [rootX + dx * lean, height, rootZ + dz * lean];
-    push(bl, baseColor);
-    push(br, baseColor);
-    push(mr, midColor);
-    push(bl, baseColor);
-    push(mr, midColor);
-    push(ml, midColor);
-    push(ml, midColor);
-    push(mr, midColor);
-    push(tip, tipColor);
+    const height = 0.6 + random() * 0.5;
+    const lean = (0.1 + random() * 0.26) * height;
+    const midY = height * (0.46 + random() * 0.12);
+    const midX = rootX + dx * lean * 0.32 + (random() - 0.5) * 0.025;
+    const midZ = rootZ + dz * lean * 0.32 + (random() - 0.5) * 0.025;
+    const tipX = rootX + dx * lean + (random() - 0.5) * 0.05;
+    const tipZ = rootZ + dz * lean + (random() - 0.5) * 0.05;
+    const baseHalf = 0.009 + random() * 0.007;
+    const midHalf = baseHalf * 0.62;
+    const tipHalf = 0.0012;
+    const tone = linearPalettes[Math.floor(random() * linearPalettes.length)];
+    const bl = [rootX - rx * baseHalf, 0, rootZ - rz * baseHalf];
+    const br = [rootX + rx * baseHalf, 0, rootZ + rz * baseHalf];
+    const ml = [midX - rx * midHalf, midY, midZ - rz * midHalf];
+    const mr = [midX + rx * midHalf, midY, midZ + rz * midHalf];
+    const tl = [tipX - rx * tipHalf, height, tipZ - rz * tipHalf];
+    const tr = [tipX + rx * tipHalf, height, tipZ + rz * tipHalf];
+    pushVertex(bl[0], bl[1], bl[2], tone[0]);
+    pushVertex(br[0], br[1], br[2], tone[0]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(bl[0], bl[1], bl[2], tone[0]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(mr[0], mr[1], mr[2], tone[1]);
+    pushVertex(tr[0], tr[1], tr[2], tone[2]);
+    pushVertex(ml[0], ml[1], ml[2], tone[1]);
+    pushVertex(tr[0], tr[1], tr[2], tone[2]);
+    pushVertex(tl[0], tl[1], tl[2], tone[2]);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -685,15 +916,94 @@ function createWalkGrassTuftGeometry() {
   return geometry;
 }
 
+function buildWalkGroundCover() {
+  walkGroundCover = { empty: true };
+  const world = walkCollisionWorld;
+  const groundY = Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0;
+  if (!world || !world.triangles || !world.triangles.length) return;
+  const low = groundY - 0.45;
+  const high = groundY + 1.35;
+  const near = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const tri of world.triangles) {
+    if (tri.maxY < low || tri.minY > high) continue;
+    const area2 = (tri.bx - tri.ax) * (tri.cz - tri.az)
+      - (tri.cx - tri.ax) * (tri.bz - tri.az);
+    if (Math.abs(area2) < 1e-4) continue;
+    near.push(tri);
+    if (tri.minX < minX) minX = tri.minX;
+    if (tri.maxX > maxX) maxX = tri.maxX;
+    if (tri.minZ < minZ) minZ = tri.minZ;
+    if (tri.maxZ > maxZ) maxZ = tri.maxZ;
+  }
+  if (!near.length) return;
+  let cell = WALK_GRASS_COVER_CELL;
+  const spanX = Math.max(maxX - minX, cell);
+  const spanZ = Math.max(maxZ - minZ, cell);
+  let width = Math.ceil(spanX / cell) + 1;
+  let height = Math.ceil(spanZ / cell) + 1;
+  const maxCells = 3000000;
+  if (width * height > maxCells) {
+    cell *= Math.sqrt((width * height) / maxCells);
+    width = Math.ceil(spanX / cell) + 1;
+    height = Math.ceil(spanZ / cell) + 1;
+  }
+  const mask = new Uint8Array(width * height);
+  for (const tri of near) {
+    const ix0 = Math.max(0, Math.floor((tri.minX - minX) / cell));
+    const ix1 = Math.min(width - 1, Math.floor((tri.maxX - minX) / cell));
+    const iz0 = Math.max(0, Math.floor((tri.minZ - minZ) / cell));
+    const iz1 = Math.min(height - 1, Math.floor((tri.maxZ - minZ) / cell));
+    const ax = tri.ax;
+    const az = tri.az;
+    const bx = tri.bx;
+    const bz = tri.bz;
+    const cx = tri.cx;
+    const cz = tri.cz;
+    const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(det) < 1e-12) continue;
+    for (let iz = iz0; iz <= iz1; iz += 1) {
+      const pz = minZ + (iz + 0.5) * cell;
+      const row = iz * width;
+      for (let ix = ix0; ix <= ix1; ix += 1) {
+        const px = minX + (ix + 0.5) * cell;
+        const u = ((px - ax) * (cz - az) - (cx - ax) * (pz - az)) / det;
+        if (u < -0.001 || u > 1.001) continue;
+        const v = ((bx - ax) * (pz - az) - (px - ax) * (bz - az)) / det;
+        if (v < -0.001 || u + v > 1.001) continue;
+        mask[row + ix] = 1;
+      }
+    }
+  }
+  walkGroundCover = {
+    empty: false,
+    minX,
+    minZ,
+    cell,
+    width,
+    height,
+    mask,
+  };
+}
+
+function walkGroundCoveredAt(x, z) {
+  const cover = walkGroundCover;
+  if (!cover || cover.empty) return false;
+  const ix = Math.floor((x - cover.minX) / cover.cell);
+  const iz = Math.floor((z - cover.minZ) / cover.cell);
+  if (ix < 0 || iz < 0 || ix >= cover.width || iz >= cover.height) return false;
+  return cover.mask[ix + iz * cover.width] === 1;
+}
+
 function initWalkGrass() {
   const geometry = createWalkGrassTuftGeometry();
-  const material = new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
-    roughness: 0.96,
-    metalness: 0,
     vertexColors: true,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.18,
   });
   walkGrassMesh = new THREE.InstancedMesh(geometry, material, WALK_GRASS_COUNT);
   walkGrassMesh.name = 'Walk grass scatter';
@@ -715,17 +1025,20 @@ function initWalkGrass() {
   let index = 0;
   for (let iz = 0; iz < WALK_GRASS_GRID; iz += 1) {
     for (let ix = 0; ix < WALK_GRASS_GRID; ix += 1) {
-      walkGrassBaseX[index] = (ix + 0.12 + 0.76 * random()) * cell - half;
-      walkGrassBaseZ[index] = (iz + 0.12 + 0.76 * random()) * cell - half;
-      walkGrassYaw[index] = random() * Math.PI * 2;
-      walkGrassWidth[index] = 0.55 + random() * 0.45;
-      walkGrassHeight[index] = 0.14 + random() * 0.22;
-      const lightness = 0.72 + random() * 0.28;
-      const tint = random();
+      walkGrassBaseX[index] = (ix + 0.08 + 0.84 * random()) * cell - half;
+      walkGrassBaseZ[index] = (iz + 0.08 + 0.84 * random()) * cell - half;
+      const yaw = random() * Math.PI * 2;
+      walkGrassYaw[index] = yaw;
+      walkGrassCos[index] = Math.cos(yaw);
+      walkGrassSin[index] = Math.sin(yaw);
+      walkGrassWidth[index] = 0.72 + random() * 0.5;
+      walkGrassHeight[index] = 0.08 + random() * 0.095;
+      const brightness = 0.78 + random() * 0.28;
+      const warm = (random() - 0.5) * 0.06;
       color.setRGB(
-        lightness * (0.86 + tint * 0.14),
-        lightness,
-        lightness * (0.82 + (1 - tint) * 0.12),
+        brightness * (1 + warm),
+        brightness,
+        brightness * (1 - warm),
       );
       walkGrassMesh.setColorAt(index, color);
       index += 1;
@@ -750,12 +1063,13 @@ function updateWalkGrass(force = false) {
   const dzCenter = centerZ - walkGrassLastZ;
   const movedSq = dxCenter * dxCenter + dzCenter * dzCenter;
   const versionChanged = walkGrassLastSidewalkVersion !== sidewalkVersion;
-  if (!force && movedSq < 0.09 && !versionChanged) return;
-  if (!force && now - walkGrassLastAt < 45) return;
+  if (!force && movedSq < WALK_GRASS_MIN_STEP_SQ && !versionChanged) return;
+  if (!force && now - walkGrassLastAt < WALK_GRASS_MIN_INTERVAL_MS) return;
   walkGrassLastX = centerX;
   walkGrassLastZ = centerZ;
   walkGrassLastAt = now;
   walkGrassLastSidewalkVersion = sidewalkVersion;
+  if (!walkGroundCover) buildWalkGroundCover();
 
   const half = WALK_GRASS_TILE / 2;
   const fadeStart = half * (1 - WALK_GRASS_EDGE_FADE);
@@ -777,6 +1091,7 @@ function updateWalkGrass(force = false) {
     };
   });
 
+  const matrixArray = walkGrassMesh.instanceMatrix.array;
   for (let i = 0; i < WALK_GRASS_COUNT; i += 1) {
     let dx = walkGrassBaseX[i] - centerX;
     dx = ((dx + half) % WALK_GRASS_TILE + WALK_GRASS_TILE) % WALK_GRASS_TILE - half;
@@ -785,25 +1100,76 @@ function updateWalkGrass(force = false) {
     const worldX = centerX + dx;
     const worldZ = centerZ + dz;
     const edge = Math.max(Math.abs(dx), Math.abs(dz));
+    const offset = i * 16;
+    if (edge > fadeStart) {
+      const fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
+      const smooth = fade * fade * (3 - 2 * fade);
+      if (smooth <= 0.015) {
+        matrixArray[offset] = 0;
+        matrixArray[offset + 1] = 0;
+        matrixArray[offset + 2] = 0;
+        matrixArray[offset + 3] = 0;
+        matrixArray[offset + 4] = 0;
+        matrixArray[offset + 5] = 0;
+        matrixArray[offset + 6] = 0;
+        matrixArray[offset + 7] = 0;
+        matrixArray[offset + 8] = 0;
+        matrixArray[offset + 9] = 0;
+        matrixArray[offset + 10] = 0;
+        matrixArray[offset + 11] = 0;
+        matrixArray[offset + 12] = worldX;
+        matrixArray[offset + 13] = baseY;
+        matrixArray[offset + 14] = worldZ;
+        matrixArray[offset + 15] = 1;
+        continue;
+      }
+    }
+    const blocked = (blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12))
+      || walkGroundCoveredAt(worldX, worldZ);
+    if (blocked) {
+      matrixArray[offset] = 0;
+      matrixArray[offset + 1] = 0;
+      matrixArray[offset + 2] = 0;
+      matrixArray[offset + 3] = 0;
+      matrixArray[offset + 4] = 0;
+      matrixArray[offset + 5] = 0;
+      matrixArray[offset + 6] = 0;
+      matrixArray[offset + 7] = 0;
+      matrixArray[offset + 8] = 0;
+      matrixArray[offset + 9] = 0;
+      matrixArray[offset + 10] = 0;
+      matrixArray[offset + 11] = 0;
+      matrixArray[offset + 12] = worldX;
+      matrixArray[offset + 13] = baseY;
+      matrixArray[offset + 14] = worldZ;
+      matrixArray[offset + 15] = 1;
+      continue;
+    }
     let fade = 1;
     if (edge > fadeStart) {
       fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
       fade = fade * fade * (3 - 2 * fade);
     }
-    const blocked = blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12);
-    if (blocked || fade <= 0.01) {
-      walkGrassDummy.scale.set(0, 0, 0);
-    } else {
-      walkGrassDummy.scale.set(
-        walkGrassWidth[i] * (0.72 + 0.28 * fade),
-        walkGrassHeight[i] * fade,
-        walkGrassWidth[i] * (0.72 + 0.28 * fade),
-      );
-    }
-    walkGrassDummy.position.set(worldX, baseY, worldZ);
-    walkGrassDummy.rotation.set(0, walkGrassYaw[i], 0);
-    walkGrassDummy.updateMatrix();
-    walkGrassMesh.setMatrixAt(i, walkGrassDummy.matrix);
+    const sx = walkGrassWidth[i] * (0.72 + 0.28 * fade);
+    const sy = walkGrassHeight[i] * fade;
+    const cosY = walkGrassCos[i];
+    const sinY = walkGrassSin[i];
+    matrixArray[offset] = cosY * sx;
+    matrixArray[offset + 1] = 0;
+    matrixArray[offset + 2] = -sinY * sx;
+    matrixArray[offset + 3] = 0;
+    matrixArray[offset + 4] = 0;
+    matrixArray[offset + 5] = sy;
+    matrixArray[offset + 6] = 0;
+    matrixArray[offset + 7] = 0;
+    matrixArray[offset + 8] = sinY * sx;
+    matrixArray[offset + 9] = 0;
+    matrixArray[offset + 10] = cosY * sx;
+    matrixArray[offset + 11] = 0;
+    matrixArray[offset + 12] = worldX;
+    matrixArray[offset + 13] = baseY;
+    matrixArray[offset + 14] = worldZ;
+    matrixArray[offset + 15] = 1;
   }
   walkGrassMesh.instanceMatrix.needsUpdate = true;
 }

@@ -246,7 +246,19 @@ function applyLanguage() {
     dom.btnSidewalk.setAttribute('aria-label', t('sidewalk'));
   }
   if (dom.btnSidewalkCancel) dom.btnSidewalkCancel.textContent = t('facadeOffsetCancel');
+  if (dom.sidewalkEditLengthLabel) dom.sidewalkEditLengthLabel.textContent = t('sidewalkEditLength');
+  if (dom.sidewalkEditWidthLabel) dom.sidewalkEditWidthLabel.textContent = t('sidewalkEditWidth');
+  if (dom.sidewalkEditXLabel) dom.sidewalkEditXLabel.textContent = t('sidewalkEditX');
+  if (dom.sidewalkEditYLabel) dom.sidewalkEditYLabel.textContent = t('sidewalkEditY');
+  if (dom.sidewalkEditZLabel) dom.sidewalkEditZLabel.textContent = t('sidewalkEditZ');
+  if (dom.sidewalkEditAngleLabel) dom.sidewalkEditAngleLabel.textContent = t('sidewalkEditAngle');
+  if (dom.btnSidewalkEditorDelete) dom.btnSidewalkEditorDelete.textContent = t('sidewalkEditorDelete');
+  if (dom.btnSidewalkEditorClose) {
+    dom.btnSidewalkEditorClose.setAttribute('aria-label', t('sidewalkEditorClose'));
+    dom.btnSidewalkEditorClose.title = t('sidewalkEditorClose');
+  }
   if (typeof updateSidewalkHud === 'function') updateSidewalkHud();
+  if (typeof refreshSidewalkPanelLanguage === 'function') refreshSidewalkPanelLanguage();
   dom.facadeTitle.textContent = t('facadeTitle');
   dom.facadeSubtitle.textContent = t('facadeSubtitle');
   dom.btnFacadeClose.setAttribute('aria-label', t('facadeClose'));

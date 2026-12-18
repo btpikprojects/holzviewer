@@ -98,6 +98,7 @@ function refreshSelectionUI() {
   buildSelectionOutline(state.selectedElements);
   updateSelectionBar();
   rebuildBeamBadges();
+  if (typeof syncSidewalkPanelSelection === 'function') syncSidewalkPanelSelection();
 }
 
 function revealElementInPanel(element) {
@@ -131,6 +132,7 @@ function revealElementInPanel(element) {
 function selectElement(element, additive = false) {
   if (!element || !element.object.visible) return;
   clearFacadeSelection();
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   if (additive) {
     if (isElementSelected(element)) {
@@ -148,6 +150,7 @@ function selectElement(element, additive = false) {
 function selectGroup(group, additive = false) {
   const candidates = group.elements.filter((element) => element.object.visible);
   if (!candidates.length) return;
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   if (additive) {
     const next = new Set(state.selectedElements);
@@ -162,6 +165,7 @@ function selectGroup(group, additive = false) {
 
 function clearSelection() {
   state.selectedElements = [];
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
   refreshSelectionUI();
 }
 
@@ -230,9 +234,15 @@ function applyElementSearch() {
     matches += groupMatchesCount;
   }
 
+  const sidewalkMatches = typeof applySidewalkPanelSearch === 'function'
+    ? applySidewalkPanelSearch(query)
+    : 0;
+  matches += sidewalkMatches;
+
   dom.elementsEmpty.hidden = matches > 0;
   if (query) {
-    dom.elementsMeta.textContent = `${matches} ${t('of')} ${state.elements.length}`;
+    const total = state.elements.length + (typeof sidewalkSpecs !== 'undefined' ? sidewalkSpecs.length : 0);
+    dom.elementsMeta.textContent = `${matches} ${t('of')} ${total}`;
   } else {
     updatePanelMeta();
   }

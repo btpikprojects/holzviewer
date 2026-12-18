@@ -342,6 +342,7 @@ function buildElementsPanel(root, panelMode = 'obj') {
   const complex = state.elementGroups.length > 1 || state.elements.length > 8;
   const autoOpen = !state.panelTouched && window.innerWidth > 900 && complex;
   setPanelOpen(autoOpen ? true : state.panelOpen, false);
+  if (typeof renderSidewalkPanelGroup === 'function') renderSidewalkPanelGroup();
   prepareFacadeTargets();
 }
 

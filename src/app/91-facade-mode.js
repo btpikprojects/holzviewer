@@ -228,6 +228,7 @@ function facadeRowAllowsBlendeHandles(row) {
 function selectFacadeSheet(sheet, options = {}) {
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
+  if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
 
   let rowSelection = options.row === true;
   if (options.fromScene === true && !rowSelection) {

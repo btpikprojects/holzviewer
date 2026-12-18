@@ -904,6 +904,23 @@
   </button>
 </div>
 
+<div class="sidewalk-editor" id="sidewalkEditor" aria-hidden="true" hidden>
+  <div class="sidewalk-editor-head">
+    <span class="sidewalk-editor-dot" aria-hidden="true"></span>
+    <strong id="sidewalkEditorTitle">Тротуар 1</strong>
+    <button class="sidewalk-editor-delete" id="btnSidewalkEditorDelete" type="button">Удалить</button>
+    <button class="sidewalk-editor-close" id="btnSidewalkEditorClose" type="button" aria-label="Снять выделение">×</button>
+  </div>
+  <div class="sidewalk-editor-fields">
+    <label><span id="sidewalkEditLengthLabel">Длина, м</span><input id="sidewalkEditLength" type="number" min="0.2" step="0.05"></label>
+    <label><span id="sidewalkEditWidthLabel">Ширина, м</span><input id="sidewalkEditWidth" type="number" min="0.2" step="0.05"></label>
+    <label><span id="sidewalkEditXLabel">X, м</span><input id="sidewalkEditX" type="number" step="0.05"></label>
+    <label><span id="sidewalkEditYLabel">Y, м</span><input id="sidewalkEditY" type="number" step="0.05"></label>
+    <label><span id="sidewalkEditZLabel">Z, м</span><input id="sidewalkEditZ" type="number" step="0.05"></label>
+    <label><span id="sidewalkEditAngleLabel">Угол°</span><input id="sidewalkEditAngle" type="number" step="1"></label>
+  </div>
+</div>
+
 <svg class="beam-leaders" id="beamLeaders" aria-hidden="true"></svg>
 <div class="beam-badges" id="beamBadges" aria-hidden="true"></div>
 
@@ -1029,6 +1046,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=b7d28f748e"></script>
+<script type="module" src="src/main.js?v=91d13bf460"></script>
 </body>
 </html>

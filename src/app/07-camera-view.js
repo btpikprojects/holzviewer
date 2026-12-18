@@ -836,6 +836,7 @@ function setCameraViewOpen(open, options = {}) {
     if (state.rulerMode) exitRulerMode();
     if (state.facadeMode) exitFacadeMode();
     if (state.sidewalkMode) exitSidewalkMode();
+    if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
     if (state.helpOpen) setHelpOpen(false);
     setSettingsOpen(false);
     setLangMenuOpen(false);
