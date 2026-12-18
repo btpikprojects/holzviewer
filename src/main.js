@@ -8307,6 +8307,36 @@ const GROUP_WOOD_PRESETS = {
     roughness: 0.95,
     labelKey: 'groupShaderWeathered',
   },
+  concrete: {
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/pbr/concrete/diffuse.jpg',
+      normal: 'assets/textures/pbr/concrete/normal.jpg',
+      roughness: 'assets/textures/pbr/concrete/roughness.jpg',
+    },
+    roughness: 0.92,
+    labelKey: 'groupShaderConcrete',
+  },
+  paving: {
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/pbr/paving/diffuse.jpg',
+      normal: 'assets/textures/pbr/paving/normal.jpg',
+      roughness: 'assets/textures/pbr/paving/roughness.jpg',
+    },
+    roughness: 0.9,
+    labelKey: 'groupShaderPaving',
+  },
+  curb: {
+    kind: 'pbr',
+    maps: {
+      diffuse: 'assets/textures/pbr/curb/diffuse.jpg',
+      normal: 'assets/textures/pbr/curb/normal.jpg',
+      roughness: 'assets/textures/pbr/curb/roughness.jpg',
+    },
+    roughness: 0.85,
+    labelKey: 'groupShaderCurb',
+  },
   'proc-oak': {
     kind: 'procedural',
     palette: 'oak',
@@ -9063,7 +9093,9 @@ function createGroupShaderPanel(group) {
     }
     select.append(groupEl);
   };
-  addGroup('groupShaderReadyGroup', ['oak', 'pine', 'dark', 'weathered']);
+  addGroup('groupShaderReadyGroup', [
+    'oak', 'pine', 'dark', 'weathered', 'concrete', 'paving', 'curb',
+  ]);
   addGroup('groupShaderProceduralGroup', ['proc-oak', 'proc-pine', 'proc-walnut', 'proc-ash']);
   const colorOption = document.createElement('option');
   colorOption.value = 'color';
