@@ -325,6 +325,10 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   if (state.walkMode) return;
   if (state.sidewalkMode) {
     activePointers.add(event.pointerId);
+    if (state.customOrbit) {
+      flushCustomOrbit();
+      finalizeCustomOrbit();
+    }
     if (!event.isPrimary || event.button !== 0) return;
     canvasPress = {
       id: event.pointerId,
@@ -385,19 +389,11 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
-  if (state.sidewalkMode) {
-    if (canvasPress && event.pointerId === canvasPress.id && !canvasPress.moved) {
-      const dx = event.clientX - canvasPress.x;
-      const dy = event.clientY - canvasPress.y;
-      if (Math.hypot(dx, dy) > 6) canvasPress.moved = true;
-    }
-    return;
-  }
   if (state.sidewalkDrag) {
     updateSidewalkDrag(event.clientX, event.clientY);
     return;
   }
-  if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
+  if (!state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
@@ -478,6 +474,11 @@ window.addEventListener('pointerup', (event) => {
     if (!canvasPress || event.pointerId !== canvasPress.id) return;
     const press = canvasPress;
     canvasPress = null;
+    if (state.customOrbit && press.moved) {
+      flushCustomOrbit();
+      finalizeCustomOrbit();
+      return;
+    }
     if (press.moved || performance.now() - press.time > 900) return;
     handleSidewalkClick(event.clientX, event.clientY);
     return;
@@ -578,6 +579,11 @@ window.addEventListener('pointerup', (event) => {
 window.addEventListener('pointercancel', (event) => {
   activePointers.delete(event.pointerId);
   canvasPress = null;
+  if (state.customOrbit && state.sidewalkMode) {
+    state.customOrbit.pendingYaw = 0;
+    state.customOrbit.pendingPitch = 0;
+    finalizeCustomOrbit();
+  }
   if (state.sidewalkDrag) cancelSidewalkDrag();
   if (state.facadeBaseDrag) cancelFacadeBaseDrag();
   if (state.facadeWallDrag) cancelFacadeWallDrag();

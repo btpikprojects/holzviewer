@@ -1349,6 +1349,7 @@ function enterWalkMode() {
   const groundSize = Math.max(state.radius * 20, 80);
   walkGround.scale.set(groundSize, groundSize, 1);
   applyWalkGroundAppearance(groundSize);
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
   state.walkBounds = Math.max(groundSize * 0.5 - 2, 5);
 
   state.walkCarOccupied = false;
@@ -1435,6 +1436,7 @@ function exitWalkMode() {
   walkGround.visible = false;
   walkShadow.visible = false;
   walkCharacterGroup.visible = false;
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
   exitWalkGrass();
   setWalkAnimation('idle');
 

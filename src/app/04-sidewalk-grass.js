@@ -424,6 +424,7 @@ function rebuildSidewalkGroup() {
     spec.mesh = buildSidewalkMesh(spec);
     if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
 }
 
 function updateSidewalkMesh(spec) {
@@ -444,6 +445,24 @@ function updateSidewalkMesh(spec) {
     spec.mesh.userData.sidewalkId = spec.id;
     spec.mesh.visible = spec.visible !== false;
   }
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
+}
+
+function updateSidewalkWalkModeLift() {
+  const groundY = Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0;
+  const walkGroundY = groundY - 0.012;
+  const targetTop = walkGroundY + 0.045;
+  const active = state.walkMode === true;
+  for (const spec of sidewalkSpecs) {
+    if (!spec.mesh) continue;
+    if (!active) {
+      spec.mesh.position.y = 0;
+      continue;
+    }
+    const baseY = (spec.a.y + spec.b.y) * 0.5;
+    const topY = baseY + SIDEWALK_TOP_LIFT;
+    spec.mesh.position.y = Math.max(0, targetTop - topY);
+  }
 }
 
 function addSidewalkSpec(rawSpec) {
@@ -455,6 +474,7 @@ function addSidewalkSpec(rawSpec) {
   spec.mesh = buildSidewalkMesh(spec);
   sidewalkSpecs.push(spec);
   if (spec.mesh) sidewalkGroup.add(spec.mesh);
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
   notifySidewalksChanged();
   return spec;
 }
@@ -499,6 +519,7 @@ function restoreSidewalksFromPayload(list) {
     sidewalkSpecs.push(spec);
     if (spec.mesh) sidewalkGroup.add(spec.mesh);
   }
+  if (typeof updateSidewalkWalkModeLift === 'function') updateSidewalkWalkModeLift();
   notifySidewalksChanged();
   return sidewalkSpecs.length;
 }
