@@ -2073,6 +2073,30 @@ function updateFacadeHud() {
     return;
   }
 
+  if (state.facadeSheetTrimMode) {
+    const pair = state.facadeElement?.sheetPair || 'roof-wall';
+    const pending = state.facadeSheetTrimPending;
+    if (pair === 'roof-wall') {
+      dom.facadeHudText.textContent = pending
+        ? t('facadeSheetTrimWallSecond')
+        : t('facadeSheetTrimRoofFirst');
+    } else {
+      dom.facadeHudText.textContent = pending
+        ? t('facadeSheetTrimRidgeSecond')
+        : t('facadeSheetTrimRidgeFirst');
+    }
+    dom.facadeHudMeta.textContent = t('facadeSheetTrimMeta');
+    if (dom.btnFacadeCapFlip) {
+      dom.btnFacadeCapFlip.hidden = false;
+      dom.btnFacadeCapFlip.textContent = t('facadeCapFlip');
+      dom.btnFacadeCapFlip.title = t('facadeCapFlipHint');
+      dom.btnFacadeCapFlip.setAttribute('aria-pressed', String(state.facadeCapFlip === true));
+      dom.btnFacadeCapFlip.classList.toggle('is-active', state.facadeCapFlip === true);
+    }
+    dom.facadeHud.setAttribute('aria-hidden', String(!state.facadeMode));
+    return;
+  }
+
   if (state.facadeWallManualMode) {
     const stage = state.facadeWallManualStage;
     dom.facadeHudText.textContent = stage === 'height'
