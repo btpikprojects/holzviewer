@@ -24,16 +24,24 @@ scene.add(sidewalkHandleGroup);
 let sidewalkStartHandle = null;
 let sidewalkEndHandle = null;
 let sidewalkWidthHandle = null;
+let sidewalkMoveXHandle = null;
+let sidewalkMoveYHandle = null;
+let sidewalkMoveZHandle = null;
 
 function ensureSidewalkHandleArrows() {
   if (sidewalkStartHandle) return;
-  const makeArrow = (type) => {
+  const makeArrow = (type, color = null) => {
     const arrow = typeof createFacadeHandleArrow === 'function'
       ? createFacadeHandleArrow()
       : new THREE.Group();
     if (arrow.userData) {
       delete arrow.userData.facadeBlendeHandle;
       arrow.userData.sidewalkHandle = type;
+      if (color != null && arrow.userData.fillMaterial) {
+        const tint = new THREE.Color(color);
+        arrow.userData.fillMaterial.color.copy(tint);
+        arrow.userData.fillMaterial.emissive.copy(tint).multiplyScalar(0.35);
+      }
     }
     arrow.visible = false;
     sidewalkHandleGroup.add(arrow);
@@ -42,6 +50,9 @@ function ensureSidewalkHandleArrows() {
   sidewalkStartHandle = makeArrow('start');
   sidewalkEndHandle = makeArrow('end');
   sidewalkWidthHandle = makeArrow('width');
+  sidewalkMoveXHandle = makeArrow('move-x', 0xff6259);
+  sidewalkMoveYHandle = makeArrow('move-y', 0x73df6c);
+  sidewalkMoveZHandle = makeArrow('move-z', 0x5aa8ff);
 }
 
 function getSidewalkHandles() {
@@ -49,7 +60,21 @@ function getSidewalkHandles() {
     start: sidewalkStartHandle,
     end: sidewalkEndHandle,
     width: sidewalkWidthHandle,
+    moveX: sidewalkMoveXHandle,
+    moveY: sidewalkMoveYHandle,
+    moveZ: sidewalkMoveZHandle,
   };
+}
+
+function allSidewalkHandles() {
+  return [
+    sidewalkStartHandle,
+    sidewalkEndHandle,
+    sidewalkWidthHandle,
+    sidewalkMoveXHandle,
+    sidewalkMoveYHandle,
+    sidewalkMoveZHandle,
+  ];
 }
 
 let sidewalkPanelGroup = null;
@@ -84,9 +109,9 @@ function hideSidewalkEditor() {
 function hideSidewalkSelectionVisuals() {
   sidewalkSelectionOutline.visible = false;
   sidewalkHandleGroup.visible = false;
-  if (sidewalkStartHandle) sidewalkStartHandle.visible = false;
-  if (sidewalkEndHandle) sidewalkEndHandle.visible = false;
-  if (sidewalkWidthHandle) sidewalkWidthHandle.visible = false;
+  for (const handle of allSidewalkHandles()) {
+    if (handle) handle.visible = false;
+  }
   hideSidewalkEditor();
 }
 
@@ -163,7 +188,7 @@ function updateSidewalkOutlineGeometry(spec) {
 
 function updateSidewalkHandleScale() {
   if (!sidewalkHandleGroup.visible) return;
-  for (const handle of [sidewalkStartHandle, sidewalkEndHandle, sidewalkWidthHandle]) {
+  for (const handle of allSidewalkHandles()) {
     if (!handle?.visible) continue;
     const distance = camera.position.distanceTo(handle.position);
     const scale = THREE.MathUtils.clamp(distance / 12, 0.55, 3.5);
@@ -187,7 +212,10 @@ function updateSidewalkSelectionVisuals() {
     const up = new THREE.Vector3(0, 1, 0);
     const placeArrow = (handle, x, y, z, dx, dz) => {
       handle.position.set(x, y, z);
-      handle.quaternion.setFromUnitVectors(up, new THREE.Vector3(dx, 0, dz).normalize());
+      const direction = Math.abs(dx) + Math.abs(dz) < 1e-8
+        ? new THREE.Vector3(0, 1, 0)
+        : new THREE.Vector3(dx, 0, dz).normalize();
+      handle.quaternion.setFromUnitVectors(up, direction);
       handle.visible = true;
     };
     placeArrow(
@@ -216,6 +244,9 @@ function updateSidewalkSelectionVisuals() {
       m.nx,
       m.nz,
     );
+    placeArrow(sidewalkMoveXHandle, m.centerX + arrowHalf, handleY, m.centerZ, 1, 0);
+    placeArrow(sidewalkMoveYHandle, m.centerX, handleY + arrowHalf, m.centerZ, 0, 0);
+    placeArrow(sidewalkMoveZHandle, m.centerX, handleY, m.centerZ + arrowHalf, 0, 1);
     sidewalkHandleGroup.visible = true;
     updateSidewalkHandleScale();
   }
@@ -653,39 +684,58 @@ function restoreSidewalkSnapshot(spec, snapshot) {
   spec.normal.copy(snapshot.normal);
 }
 
+function sidewalkAxisParamAtRay(origin, axisDir) {
+  if (!setSidewalkDragRay(sidewalkDragClientX, sidewalkDragClientY)) return null;
+  const ray = sidewalkDragRaycaster.ray;
+  const direction = ray.direction;
+  const w0 = origin.clone().sub(ray.origin);
+  const b = axisDir.dot(direction);
+  const denominator = 1 - b * b;
+  if (Math.abs(denominator) < 1e-6) return null;
+  const d = axisDir.dot(w0);
+  const e = direction.dot(w0);
+  return (b * e - d) / denominator;
+}
+
+let sidewalkDragClientX = 0;
+let sidewalkDragClientY = 0;
+
 function startSidewalkEditDrag(clientX, clientY) {
   if (!sidewalkEditAllowed()) return false;
   const selected = selectedSidewalkSpec();
-  if (selected && sidewalkHandleGroup.visible) {
-    const handle = pickSidewalkHandleAt(clientX, clientY);
-    if (handle) {
-      state.sidewalkDrag = {
-        type: handle,
-        id: selected.id,
-        startClientX: clientX,
-        startClientY: clientY,
-        moved: false,
-        origin: snapshotSidewalkSpec(selected),
-        startPlane: null,
-      };
-      dom.canvas.style.cursor = 'crosshair';
-      return true;
-    }
-  }
-  const spec = pickSidewalkSpecAt(clientX, clientY);
-  if (!spec) return false;
-  if (state.selectedSidewalkId !== spec.id) selectSidewalk(spec.id);
-  const m = sidewalkMetrics(spec);
-  state.sidewalkDrag = {
-    type: 'move',
-    id: spec.id,
+  if (!selected || !sidewalkHandleGroup.visible) return false;
+  const handle = pickSidewalkHandleAt(clientX, clientY);
+  if (!handle) return false;
+  const m = sidewalkMetrics(selected);
+  const drag = {
+    type: handle,
+    id: selected.id,
     startClientX: clientX,
     startClientY: clientY,
     moved: false,
-    origin: snapshotSidewalkSpec(spec),
-    startPlane: intersectSidewalkDragGround(clientX, clientY, m.baseY),
+    origin: snapshotSidewalkSpec(selected),
+    axisDir: null,
+    axisOrigin: null,
+    axisT0: null,
   };
-  dom.canvas.style.cursor = 'move';
+  if (handle === 'move-x' || handle === 'move-y' || handle === 'move-z') {
+    const axis = handle.slice(-1);
+    drag.axisDir = axis === 'x'
+      ? new THREE.Vector3(1, 0, 0)
+      : axis === 'y'
+        ? new THREE.Vector3(0, 1, 0)
+        : new THREE.Vector3(0, 0, 1);
+    drag.axisOrigin = new THREE.Vector3(
+      m.centerX,
+      m.baseY + SIDEWALK_TOP_LIFT + 0.07,
+      m.centerZ,
+    );
+    sidewalkDragClientX = clientX;
+    sidewalkDragClientY = clientY;
+    drag.axisT0 = sidewalkAxisParamAtRay(drag.axisOrigin, drag.axisDir);
+  }
+  state.sidewalkDrag = drag;
+  dom.canvas.style.cursor = handle.startsWith('move-') ? 'move' : 'crosshair';
   return true;
 }
 
@@ -704,17 +754,27 @@ function updateSidewalkDrag(clientX, clientY) {
     cancelSidewalkDrag();
     return;
   }
-  if (drag.type === 'move') {
-    if (!drag.startPlane) return;
-    const m = sidewalkMetrics(spec);
-    const point = intersectSidewalkDragGround(clientX, clientY, m.baseY);
-    if (!point) return;
-    const dx = point.x - drag.startPlane.x;
-    const dz = point.z - drag.startPlane.z;
-    spec.a.set(drag.origin.a.x + dx, drag.origin.a.y, drag.origin.a.z + dz);
-    spec.b.set(drag.origin.b.x + dx, drag.origin.b.y, drag.origin.b.z + dz);
+  if (drag.type === 'move-x' || drag.type === 'move-y' || drag.type === 'move-z') {
+    if (!drag.axisDir || !drag.axisOrigin || drag.axisT0 == null) return;
+    sidewalkDragClientX = clientX;
+    sidewalkDragClientY = clientY;
+    const t = sidewalkAxisParamAtRay(drag.axisOrigin, drag.axisDir);
+    if (t == null) return;
+    const delta = t - drag.axisT0;
+    spec.a.copy(drag.origin.a);
+    spec.b.copy(drag.origin.b);
     spec.width = drag.origin.width;
     spec.normal.copy(drag.origin.normal);
+    if (drag.type === 'move-x') {
+      spec.a.x += delta;
+      spec.b.x += delta;
+    } else if (drag.type === 'move-y') {
+      spec.a.y += delta;
+      spec.b.y += delta;
+    } else {
+      spec.a.z += delta;
+      spec.b.z += delta;
+    }
   } else if (drag.type === 'start' || drag.type === 'end') {
     const result = pickSidewalkPointDetailed(clientX, clientY);
     updateSidewalkSnapCursor(result);

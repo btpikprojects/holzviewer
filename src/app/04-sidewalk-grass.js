@@ -652,7 +652,7 @@ function enterSidewalkMode() {
   if (typeof clearFacadeSelection === 'function') clearFacadeSelection();
   if (state.panelOpen) setPanelOpen(false, false);
   state.autoRotate = false;
-  controls.enabled = false;
+  controls.enabled = true;
   controls.autoRotate = false;
   state.sidewalkMode = true;
   state.sidewalkStage = 'first';
@@ -833,22 +833,48 @@ function handleSidewalkClick(clientX, clientY) {
 
 /* ---------- walk-mode grass scatter ---------- */
 
-const WALK_GRASS_TILE = 30;
-const WALK_GRASS_GRID = 120;
-const WALK_GRASS_COUNT = WALK_GRASS_GRID * WALK_GRASS_GRID;
-const WALK_GRASS_EDGE_FADE = 0.24;
 const WALK_GRASS_COVER_CELL = 0.25;
 const WALK_GRASS_MIN_STEP_SQ = 2.25;
 const WALK_GRASS_MIN_INTERVAL_MS = 90;
 
-const walkGrassBaseX = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassBaseZ = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassYaw = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassCos = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassSin = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassWidth = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassHeight = new Float32Array(WALK_GRASS_COUNT);
-const walkGrassDummy = new THREE.Object3D();
+const walkGrassLayerDefs = [
+  {
+    name: 'Walk grass scatter',
+    tile: 40,
+    grid: 160,
+    blades: 5,
+    seed: 0x2c9e4f17,
+    widthMin: 0.72,
+    widthRange: 0.5,
+    heightMin: 0.08,
+    heightRange: 0.095,
+    innerFade: false,
+    fadeStart: 14.5,
+    fadeEnd: 19.5,
+    stepSq: 1.44,
+    intervalMs: 80,
+  },
+  {
+    name: 'Walk grass scatter far',
+    tile: 130,
+    grid: 145,
+    blades: 3,
+    seed: 0x51a7e329,
+    widthMin: 1.7,
+    widthRange: 1.1,
+    heightMin: 0.075,
+    heightRange: 0.085,
+    innerFade: true,
+    innerStart: 12,
+    innerEnd: 20,
+    fadeStart: 48,
+    fadeEnd: 64,
+    stepSq: 16,
+    intervalMs: 240,
+  },
+];
+
+let walkGrassLayers = [];
 let walkGrassMesh = null;
 let walkGrassLastX = NaN;
 let walkGrassLastZ = NaN;
@@ -860,15 +886,19 @@ function resetWalkGrassCover() {
   walkGroundCover = null;
 }
 
+function getWalkGrassLayers() {
+  return walkGrassLayers;
+}
+
 function createWalkGrassBladeColor(r, g, b) {
   const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
   return [color.r, color.g, color.b];
 }
 
-function createWalkGrassTuftGeometry() {
+function createWalkGrassTuftGeometry(bladeCount = 5, seedValue = 0x2c9e4f17) {
   const positions = [];
   const colors = [];
-  let seed = 0x2c9e4f17;
+  let seed = seedValue;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -884,7 +914,7 @@ function createWalkGrassTuftGeometry() {
     positions.push(x, y, z);
     colors.push(color[0], color[1], color[2]);
   };
-  const blades = 5;
+  const blades = bladeCount;
   for (let blade = 0; blade < blades; blade += 1) {
     const angle = (blade / blades) * Math.PI * 2 + (random() - 0.5) * 0.7;
     const dx = Math.cos(angle);
@@ -1020,81 +1050,126 @@ function walkGroundCoveredAt(x, z) {
 }
 
 function initWalkGrass() {
-  const geometry = createWalkGrassTuftGeometry();
+  if (walkGrassLayers.length) return;
   const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     vertexColors: true,
     side: THREE.DoubleSide,
   });
-  walkGrassMesh = new THREE.InstancedMesh(geometry, material, WALK_GRASS_COUNT);
-  walkGrassMesh.name = 'Walk grass scatter';
-  walkGrassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  walkGrassMesh.frustumCulled = false;
-  walkGrassMesh.castShadow = false;
-  walkGrassMesh.receiveShadow = false;
-  walkGrassMesh.visible = false;
-  scene.add(walkGrassMesh);
-
-  let seed = 0x51a7e329;
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const cell = WALK_GRASS_TILE / WALK_GRASS_GRID;
-  const half = WALK_GRASS_TILE / 2;
   const color = new THREE.Color();
-  let index = 0;
-  for (let iz = 0; iz < WALK_GRASS_GRID; iz += 1) {
-    for (let ix = 0; ix < WALK_GRASS_GRID; ix += 1) {
-      walkGrassBaseX[index] = (ix + 0.08 + 0.84 * random()) * cell - half;
-      walkGrassBaseZ[index] = (iz + 0.08 + 0.84 * random()) * cell - half;
-      const yaw = random() * Math.PI * 2;
-      walkGrassYaw[index] = yaw;
-      walkGrassCos[index] = Math.cos(yaw);
-      walkGrassSin[index] = Math.sin(yaw);
-      walkGrassWidth[index] = 0.72 + random() * 0.5;
-      walkGrassHeight[index] = 0.08 + random() * 0.095;
-      const brightness = 0.78 + random() * 0.28;
-      const warm = (random() - 0.5) * 0.06;
-      color.setRGB(
-        brightness * (1 + warm),
-        brightness,
-        brightness * (1 - warm),
-      );
-      walkGrassMesh.setColorAt(index, color);
-      index += 1;
+  for (const def of walkGrassLayerDefs) {
+    const count = def.grid * def.grid;
+    const geometry = createWalkGrassTuftGeometry(def.blades, def.seed);
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.name = def.name;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.visible = false;
+    scene.add(mesh);
+
+    const layer = {
+      ...def,
+      count,
+      mesh,
+      baseX: new Float32Array(count),
+      baseZ: new Float32Array(count),
+      cos: new Float32Array(count),
+      sin: new Float32Array(count),
+      width: new Float32Array(count),
+      height: new Float32Array(count),
+      lastX: NaN,
+      lastZ: NaN,
+      lastAt: 0,
+      lastVersion: -1,
+    };
+    let seed = def.seed ^ 0x9e3779b9;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const cell = def.tile / def.grid;
+    const half = def.tile / 2;
+    let index = 0;
+    for (let iz = 0; iz < def.grid; iz += 1) {
+      for (let ix = 0; ix < def.grid; ix += 1) {
+        layer.baseX[index] = (ix + 0.08 + 0.84 * random()) * cell - half;
+        layer.baseZ[index] = (iz + 0.08 + 0.84 * random()) * cell - half;
+        const yaw = random() * Math.PI * 2;
+        layer.cos[index] = Math.cos(yaw);
+        layer.sin[index] = Math.sin(yaw);
+        layer.width[index] = def.widthMin + random() * def.widthRange;
+        layer.height[index] = def.heightMin + random() * def.heightRange;
+        const brightness = 0.78 + random() * 0.28;
+        const warm = (random() - 0.5) * 0.06;
+        color.setRGB(
+          brightness * (1 + warm),
+          brightness,
+          brightness * (1 - warm),
+        );
+        mesh.setColorAt(index, color);
+        index += 1;
+      }
     }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const matrixArray = mesh.instanceMatrix.array;
+    for (let i = 0; i < count; i += 1) {
+      matrixArray[i * 16 + 15] = 1;
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    walkGrassLayers.push(layer);
   }
-  if (walkGrassMesh.instanceColor) walkGrassMesh.instanceColor.needsUpdate = true;
-  // Hide all instances until the first walk-mode update.
-  walkGrassDummy.scale.set(0, 0, 0);
-  walkGrassDummy.updateMatrix();
-  for (let i = 0; i < WALK_GRASS_COUNT; i += 1) {
-    walkGrassMesh.setMatrixAt(i, walkGrassDummy.matrix);
-  }
-  walkGrassMesh.instanceMatrix.needsUpdate = true;
+  walkGrassMesh = walkGrassLayers[0]?.mesh || null;
+}
+
+function writeHiddenGrassMatrix(matrixArray, offset, worldX, baseY, worldZ) {
+  matrixArray[offset] = 0;
+  matrixArray[offset + 1] = 0;
+  matrixArray[offset + 2] = 0;
+  matrixArray[offset + 3] = 0;
+  matrixArray[offset + 4] = 0;
+  matrixArray[offset + 5] = 0;
+  matrixArray[offset + 6] = 0;
+  matrixArray[offset + 7] = 0;
+  matrixArray[offset + 8] = 0;
+  matrixArray[offset + 9] = 0;
+  matrixArray[offset + 10] = 0;
+  matrixArray[offset + 11] = 0;
+  matrixArray[offset + 12] = worldX;
+  matrixArray[offset + 13] = baseY;
+  matrixArray[offset + 14] = worldZ;
+  matrixArray[offset + 15] = 1;
 }
 
 function updateWalkGrass(force = false) {
-  if (!walkGrassMesh || !state.walkMode || state.walkGrass !== true) return;
+  if (!walkGrassLayers.length || !state.walkMode || state.walkGrass !== true) return;
   const now = performance.now();
   const centerX = camera.position.x;
   const centerZ = camera.position.z;
-  const dxCenter = centerX - walkGrassLastX;
-  const dzCenter = centerZ - walkGrassLastZ;
-  const movedSq = dxCenter * dxCenter + dzCenter * dzCenter;
-  const versionChanged = walkGrassLastSidewalkVersion !== sidewalkVersion;
-  if (!force && movedSq < WALK_GRASS_MIN_STEP_SQ && !versionChanged) return;
-  if (!force && now - walkGrassLastAt < WALK_GRASS_MIN_INTERVAL_MS) return;
+  const pendingLayers = [];
+  for (const layer of walkGrassLayers) {
+    const dxCenter = centerX - layer.lastX;
+    const dzCenter = centerZ - layer.lastZ;
+    const movedSq = dxCenter * dxCenter + dzCenter * dzCenter;
+    const versionChanged = layer.lastVersion !== sidewalkVersion;
+    if (!force && movedSq < layer.stepSq && !versionChanged) continue;
+    if (!force && now - layer.lastAt < layer.intervalMs) continue;
+    pendingLayers.push(layer);
+  }
+  if (!pendingLayers.length) return;
+  for (const layer of pendingLayers) {
+    layer.lastX = centerX;
+    layer.lastZ = centerZ;
+    layer.lastAt = now;
+    layer.lastVersion = sidewalkVersion;
+  }
   walkGrassLastX = centerX;
   walkGrassLastZ = centerZ;
   walkGrassLastAt = now;
   walkGrassLastSidewalkVersion = sidewalkVersion;
   if (!walkGroundCover) buildWalkGroundCover();
 
-  const half = WALK_GRASS_TILE / 2;
-  const fadeStart = half * (1 - WALK_GRASS_EDGE_FADE);
-  const fadeSpan = Math.max(half - fadeStart, 1e-4);
   const baseY = (Number.isFinite(Number(state.groundY)) ? Number(state.groundY) : 0) - 0.008;
   const blockers = sidewalkSpecs.map((spec) => {
     const ax = spec.b.x - spec.a.x;
@@ -1112,93 +1187,80 @@ function updateWalkGrass(force = false) {
     };
   });
 
-  const matrixArray = walkGrassMesh.instanceMatrix.array;
-  for (let i = 0; i < WALK_GRASS_COUNT; i += 1) {
-    let dx = walkGrassBaseX[i] - centerX;
-    dx = ((dx + half) % WALK_GRASS_TILE + WALK_GRASS_TILE) % WALK_GRASS_TILE - half;
-    let dz = walkGrassBaseZ[i] - centerZ;
-    dz = ((dz + half) % WALK_GRASS_TILE + WALK_GRASS_TILE) % WALK_GRASS_TILE - half;
-    const worldX = centerX + dx;
-    const worldZ = centerZ + dz;
-    const edge = Math.max(Math.abs(dx), Math.abs(dz));
-    const offset = i * 16;
-    if (edge > fadeStart) {
-      const fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
-      const smooth = fade * fade * (3 - 2 * fade);
-      if (smooth <= 0.015) {
-        matrixArray[offset] = 0;
-        matrixArray[offset + 1] = 0;
-        matrixArray[offset + 2] = 0;
-        matrixArray[offset + 3] = 0;
-        matrixArray[offset + 4] = 0;
-        matrixArray[offset + 5] = 0;
-        matrixArray[offset + 6] = 0;
-        matrixArray[offset + 7] = 0;
-        matrixArray[offset + 8] = 0;
-        matrixArray[offset + 9] = 0;
-        matrixArray[offset + 10] = 0;
-        matrixArray[offset + 11] = 0;
-        matrixArray[offset + 12] = worldX;
-        matrixArray[offset + 13] = baseY;
-        matrixArray[offset + 14] = worldZ;
-        matrixArray[offset + 15] = 1;
+  for (const layer of pendingLayers) {
+    const half = layer.tile / 2;
+    const tile = layer.tile;
+    const count = layer.count;
+    const matrixArray = layer.mesh.instanceMatrix.array;
+    for (let i = 0; i < count; i += 1) {
+      let dx = layer.baseX[i] - centerX;
+      dx = ((dx + half) % tile + tile) % tile - half;
+      let dz = layer.baseZ[i] - centerZ;
+      dz = ((dz + half) % tile + tile) % tile - half;
+      const worldX = centerX + dx;
+      const worldZ = centerZ + dz;
+      const offset = i * 16;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      let fade = 1;
+      if (layer.innerFade) {
+        if (dist <= layer.innerStart) {
+          writeHiddenGrassMatrix(matrixArray, offset, worldX, baseY, worldZ);
+          continue;
+        }
+        if (dist < layer.innerEnd) {
+          const t = (dist - layer.innerStart) / Math.max(layer.innerEnd - layer.innerStart, 1e-4);
+          fade = t * t * (3 - 2 * t);
+        }
+      }
+      if (dist > layer.fadeStart) {
+        const t = Math.max(0, Math.min(1, (layer.fadeEnd - dist) / Math.max(layer.fadeEnd - layer.fadeStart, 1e-4)));
+        fade *= t * t * (3 - 2 * t);
+      }
+      if (fade <= 0.015) {
+        writeHiddenGrassMatrix(matrixArray, offset, worldX, baseY, worldZ);
         continue;
       }
-    }
-    const blocked = (blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12))
-      || walkGroundCoveredAt(worldX, worldZ);
-    if (blocked) {
-      matrixArray[offset] = 0;
+      const blocked = (blockers.length > 0 && sidewalkBlockedBy(blockers, worldX, worldZ, 0.12))
+        || walkGroundCoveredAt(worldX, worldZ);
+      if (blocked) {
+        writeHiddenGrassMatrix(matrixArray, offset, worldX, baseY, worldZ);
+        continue;
+      }
+      const sx = layer.width[i] * (0.72 + 0.28 * fade);
+      const sy = layer.height[i] * fade;
+      const cosY = layer.cos[i];
+      const sinY = layer.sin[i];
+      matrixArray[offset] = cosY * sx;
       matrixArray[offset + 1] = 0;
-      matrixArray[offset + 2] = 0;
+      matrixArray[offset + 2] = -sinY * sx;
       matrixArray[offset + 3] = 0;
       matrixArray[offset + 4] = 0;
-      matrixArray[offset + 5] = 0;
+      matrixArray[offset + 5] = sy;
       matrixArray[offset + 6] = 0;
       matrixArray[offset + 7] = 0;
-      matrixArray[offset + 8] = 0;
+      matrixArray[offset + 8] = sinY * sx;
       matrixArray[offset + 9] = 0;
-      matrixArray[offset + 10] = 0;
+      matrixArray[offset + 10] = cosY * sx;
       matrixArray[offset + 11] = 0;
       matrixArray[offset + 12] = worldX;
       matrixArray[offset + 13] = baseY;
       matrixArray[offset + 14] = worldZ;
       matrixArray[offset + 15] = 1;
-      continue;
     }
-    let fade = 1;
-    if (edge > fadeStart) {
-      fade = Math.max(0, Math.min(1, (half - edge) / fadeSpan));
-      fade = fade * fade * (3 - 2 * fade);
-    }
-    const sx = walkGrassWidth[i] * (0.72 + 0.28 * fade);
-    const sy = walkGrassHeight[i] * fade;
-    const cosY = walkGrassCos[i];
-    const sinY = walkGrassSin[i];
-    matrixArray[offset] = cosY * sx;
-    matrixArray[offset + 1] = 0;
-    matrixArray[offset + 2] = -sinY * sx;
-    matrixArray[offset + 3] = 0;
-    matrixArray[offset + 4] = 0;
-    matrixArray[offset + 5] = sy;
-    matrixArray[offset + 6] = 0;
-    matrixArray[offset + 7] = 0;
-    matrixArray[offset + 8] = sinY * sx;
-    matrixArray[offset + 9] = 0;
-    matrixArray[offset + 10] = cosY * sx;
-    matrixArray[offset + 11] = 0;
-    matrixArray[offset + 12] = worldX;
-    matrixArray[offset + 13] = baseY;
-    matrixArray[offset + 14] = worldZ;
-    matrixArray[offset + 15] = 1;
+    layer.mesh.instanceMatrix.needsUpdate = true;
   }
-  walkGrassMesh.instanceMatrix.needsUpdate = true;
 }
 
 function enterWalkGrass() {
-  if (!walkGrassMesh) initWalkGrass();
-  if (!walkGrassMesh) return;
-  walkGrassMesh.visible = true;
+  if (!walkGrassLayers.length) initWalkGrass();
+  if (!walkGrassLayers.length) return;
+  for (const layer of walkGrassLayers) {
+    layer.mesh.visible = true;
+    layer.lastX = NaN;
+    layer.lastZ = NaN;
+    layer.lastAt = 0;
+    layer.lastVersion = -1;
+  }
   walkGrassLastX = NaN;
   walkGrassLastZ = NaN;
   walkGrassLastAt = 0;
@@ -1207,8 +1269,7 @@ function enterWalkGrass() {
 }
 
 function exitWalkGrass() {
-  if (!walkGrassMesh) return;
-  walkGrassMesh.visible = false;
+  for (const layer of walkGrassLayers) layer.mesh.visible = false;
 }
 
 initWalkGrass();

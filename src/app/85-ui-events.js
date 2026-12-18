@@ -556,6 +556,13 @@ window.addEventListener('pointerup', (event) => {
   }
 
   if (!state.hideMode) {
+    const pickedSidewalk = typeof pickSidewalkSpecAt === 'function'
+      ? pickSidewalkSpecAt(event.clientX, event.clientY)
+      : null;
+    if (pickedSidewalk) {
+      selectSidewalk(pickedSidewalk.id);
+      return;
+    }
     const sheet = pickFacadeSheetAt(event.clientX, event.clientY);
     if (sheet) {
       selectFacadeSheet(sheet, { fromScene: true });
