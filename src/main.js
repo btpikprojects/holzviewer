@@ -3285,12 +3285,20 @@ function handleSidewalkClick(clientX, clientY) {
       toast(t('sidewalkTooNarrow'), 'warn', 2600);
       return;
     }
-    const added = addSidewalkSpec({
-      a: place.a,
-      b: place.b,
-      width: place.width,
-      normal: place.normal,
-    });
+    let added = null;
+    const createSidewalk = () => {
+      added = addSidewalkSpec({
+        a: place.a,
+        b: place.b,
+        width: place.width,
+        normal: place.normal,
+      });
+    };
+    if (typeof recordHistoryAction === 'function') {
+      recordHistoryAction(t('historySidewalkAdd'), createSidewalk);
+    } else {
+      createSidewalk();
+    }
     if (!added) return;
     toast(t('sidewalkPlaced', { w: place.width.toFixed(2) }), 'info', 2600);
     sidewalkPlacement = {
@@ -9126,6 +9134,16 @@ function allSidewalkHandles() {
 }
 
 let sidewalkPanelGroup = null;
+let sidewalkFieldEditBefore = null;
+
+function commitSidewalkFieldHistory() {
+  if (!sidewalkFieldEditBefore) return;
+  const before = sidewalkFieldEditBefore;
+  sidewalkFieldEditBefore = null;
+  if (typeof recordHistoryStateChange === 'function') {
+    recordHistoryStateChange(t('historySidewalkEdit'), before);
+  }
+}
 
 function sidewalkDisplayName(spec) {
   return t('sidewalkItem', { n: spec.id });
@@ -9418,8 +9436,17 @@ function deleteSelectedSidewalk() {
   const spec = selectedSidewalkSpec();
   if (!spec) return;
   const id = spec.id;
-  clearSidewalkSelection();
-  if (removeSidewalkSpec(id)) {
+  let removed = false;
+  const remove = () => {
+    clearSidewalkSelection();
+    removed = removeSidewalkSpec(id);
+  };
+  if (typeof recordHistoryAction === 'function') {
+    recordHistoryAction(t('historySidewalkDelete'), remove);
+  } else {
+    remove();
+  }
+  if (removed) {
     toast(t('sidewalkDeleted'), 'info', 2200);
   }
 }
@@ -9610,10 +9637,17 @@ function handleSidewalkPanelClick(event, groupEl) {
     const item = eye.closest('.element-item');
     if (item) {
       const spec = sidewalkById(item.dataset.sidewalkId);
-      if (spec) toggleSidewalkVisible(spec.id);
+      if (spec) {
+        const next = spec.visible === false;
+        recordHistoryAction(next ? t('historyShow') : t('historyHide'), () => {
+          toggleSidewalkVisible(spec.id);
+        });
+      }
     } else {
       const allVisible = sidewalkSpecs.every((spec) => spec.visible !== false);
-      setAllSidewalksVisible(!allVisible);
+      recordHistoryAction(allVisible ? t('historyHide') : t('historyShow'), () => {
+        setAllSidewalksVisible(!allVisible);
+      });
     }
     return true;
   }
@@ -9819,6 +9853,7 @@ function startSidewalkEditDrag(clientX, clientY) {
     startClientY: clientY,
     moved: false,
     origin: snapshotSidewalkSpec(selected),
+    beforeHistory: typeof captureHistoryState === 'function' ? captureHistoryState() : null,
     axisDir: null,
     axisOrigin: null,
     axisT0: null,
@@ -9930,6 +9965,12 @@ function finishSidewalkDrag(clientX, clientY) {
   const drag = state.sidewalkDrag;
   if (!drag) return;
   if (drag.moved) updateSidewalkDrag(clientX, clientY);
+  if (drag.moved && drag.beforeHistory && typeof recordHistoryStateChange === 'function') {
+    const label = drag.type.startsWith('move-')
+      ? t('historySidewalkMove')
+      : t('historySidewalkEdit');
+    recordHistoryStateChange(label, drag.beforeHistory);
+  }
   state.sidewalkDrag = null;
   state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
@@ -9963,9 +10004,28 @@ function registerSidewalkEditorEvents() {
   ];
   for (const [input, field] of fields) {
     if (!input) continue;
+    input.addEventListener('focus', () => {
+      sidewalkFieldEditBefore = selectedSidewalkSpec() && typeof captureHistoryState === 'function'
+        ? captureHistoryState()
+        : null;
+    });
     input.addEventListener('input', () => applySidewalkEditorField(field, input.value));
-    input.addEventListener('change', () => updateSidewalkEditor());
+    input.addEventListener('change', () => {
+      updateSidewalkEditor();
+      commitSidewalkFieldHistory();
+    });
+    input.addEventListener('blur', () => commitSidewalkFieldHistory());
     input.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey
+        && (event.code === 'KeyZ' || event.code === 'KeyY')) {
+        event.preventDefault();
+        event.stopPropagation();
+        commitSidewalkFieldHistory();
+        input.blur();
+        if (event.code === 'KeyY' || event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
       if (event.key === 'Enter') {
         event.preventDefault();
         input.blur();
@@ -11858,6 +11918,10 @@ function captureHistoryState() {
     facade: state.facadeRows.map((row) => row.params),
     cameras: typeof cameraCaptureHistoryState === 'function' ? cameraCaptureHistoryState() : [],
     cameraSelected: state.cameraSelected || null,
+    sidewalks: typeof captureSidewalksForPayload === 'function'
+      ? captureSidewalksForPayload()
+      : [],
+    sidewalkSelected: state.selectedSidewalkId ?? null,
   };
 }
 
@@ -11867,6 +11931,8 @@ function historyStatesEqual(a, b) {
   if (JSON.stringify(a.facade) !== JSON.stringify(b.facade)) return false;
   if (JSON.stringify(a.cameras || []) !== JSON.stringify(b.cameras || [])) return false;
   if ((a.cameraSelected || null) !== (b.cameraSelected || null)) return false;
+  if (JSON.stringify(a.sidewalks || []) !== JSON.stringify(b.sidewalks || [])) return false;
+  if ((a.sidewalkSelected ?? null) !== (b.sidewalkSelected ?? null)) return false;
   if (a.selected.length !== b.selected.length) return false;
   for (let i = 0; i < a.selected.length; i++) {
     if (a.selected[i] !== b.selected[i]) return false;
@@ -11917,6 +11983,18 @@ function applyHistoryState(snapshot) {
   rebuildFacadeRows(snapshot.facade || []);
   if (typeof cameraApplyHistoryState === 'function') {
     cameraApplyHistoryState(snapshot.cameras || [], snapshot.cameraSelected || null);
+  }
+  if (typeof restoreSidewalksFromPayload === 'function') {
+    state.selectedSidewalkId = null;
+    state.sidewalkHoverHandle = null;
+    restoreSidewalksFromPayload(snapshot.sidewalks || []);
+    const restoredSelected = snapshot.sidewalkSelected ?? null;
+    if (restoredSelected != null && typeof sidewalkById === 'function') {
+      const spec = sidewalkById(restoredSelected);
+      if (spec && spec.visible !== false) state.selectedSidewalkId = spec.id;
+    }
+    if (typeof updateSidewalkSelectionVisuals === 'function') updateSidewalkSelectionVisuals();
+    if (typeof syncSidewalkPanelRows === 'function') syncSidewalkPanelRows();
   }
   syncToolbar();
   refreshSelectionUI();
@@ -15813,6 +15891,19 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (state.sidewalkMode) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      if (event.code === 'KeyZ') {
+        event.preventDefault();
+        if (event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
+      if (event.code === 'KeyY') {
+        event.preventDefault();
+        redoHistory();
+        return;
+      }
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       cancelSidewalkPlacement();

@@ -762,6 +762,19 @@ window.addEventListener('keydown', (event) => {
   }
 
   if (state.sidewalkMode) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      if (event.code === 'KeyZ') {
+        event.preventDefault();
+        if (event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
+      if (event.code === 'KeyY') {
+        event.preventDefault();
+        redoHistory();
+        return;
+      }
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       cancelSidewalkPlacement();

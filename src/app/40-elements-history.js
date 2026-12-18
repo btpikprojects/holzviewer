@@ -186,6 +186,10 @@ function captureHistoryState() {
     facade: state.facadeRows.map((row) => row.params),
     cameras: typeof cameraCaptureHistoryState === 'function' ? cameraCaptureHistoryState() : [],
     cameraSelected: state.cameraSelected || null,
+    sidewalks: typeof captureSidewalksForPayload === 'function'
+      ? captureSidewalksForPayload()
+      : [],
+    sidewalkSelected: state.selectedSidewalkId ?? null,
   };
 }
 
@@ -195,6 +199,8 @@ function historyStatesEqual(a, b) {
   if (JSON.stringify(a.facade) !== JSON.stringify(b.facade)) return false;
   if (JSON.stringify(a.cameras || []) !== JSON.stringify(b.cameras || [])) return false;
   if ((a.cameraSelected || null) !== (b.cameraSelected || null)) return false;
+  if (JSON.stringify(a.sidewalks || []) !== JSON.stringify(b.sidewalks || [])) return false;
+  if ((a.sidewalkSelected ?? null) !== (b.sidewalkSelected ?? null)) return false;
   if (a.selected.length !== b.selected.length) return false;
   for (let i = 0; i < a.selected.length; i++) {
     if (a.selected[i] !== b.selected[i]) return false;
@@ -245,6 +251,18 @@ function applyHistoryState(snapshot) {
   rebuildFacadeRows(snapshot.facade || []);
   if (typeof cameraApplyHistoryState === 'function') {
     cameraApplyHistoryState(snapshot.cameras || [], snapshot.cameraSelected || null);
+  }
+  if (typeof restoreSidewalksFromPayload === 'function') {
+    state.selectedSidewalkId = null;
+    state.sidewalkHoverHandle = null;
+    restoreSidewalksFromPayload(snapshot.sidewalks || []);
+    const restoredSelected = snapshot.sidewalkSelected ?? null;
+    if (restoredSelected != null && typeof sidewalkById === 'function') {
+      const spec = sidewalkById(restoredSelected);
+      if (spec && spec.visible !== false) state.selectedSidewalkId = spec.id;
+    }
+    if (typeof updateSidewalkSelectionVisuals === 'function') updateSidewalkSelectionVisuals();
+    if (typeof syncSidewalkPanelRows === 'function') syncSidewalkPanelRows();
   }
   syncToolbar();
   refreshSelectionUI();

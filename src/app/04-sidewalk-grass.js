@@ -808,12 +808,20 @@ function handleSidewalkClick(clientX, clientY) {
       toast(t('sidewalkTooNarrow'), 'warn', 2600);
       return;
     }
-    const added = addSidewalkSpec({
-      a: place.a,
-      b: place.b,
-      width: place.width,
-      normal: place.normal,
-    });
+    let added = null;
+    const createSidewalk = () => {
+      added = addSidewalkSpec({
+        a: place.a,
+        b: place.b,
+        width: place.width,
+        normal: place.normal,
+      });
+    };
+    if (typeof recordHistoryAction === 'function') {
+      recordHistoryAction(t('historySidewalkAdd'), createSidewalk);
+    } else {
+      createSidewalk();
+    }
     if (!added) return;
     toast(t('sidewalkPlaced', { w: place.width.toFixed(2) }), 'info', 2600);
     sidewalkPlacement = {

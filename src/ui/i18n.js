@@ -496,6 +496,10 @@ export const I18N = {
     historyCameraAim: 'Поворот камеры',
     historyCameraRoll: 'Поворот камеры вокруг оси',
     historyCameraMove: 'Перемещение камеры',
+    historySidewalkAdd: 'Добавление тротуара',
+    historySidewalkEdit: 'Изменение тротуара',
+    historySidewalkMove: 'Перемещение тротуара',
+    historySidewalkDelete: 'Удаление тротуара',
     helpSections: [
       {
         title: 'Навигация',
@@ -1054,6 +1058,10 @@ export const I18N = {
     historyCameraAim: 'Kamera schwenken',
     historyCameraRoll: 'Kamera rollen',
     historyCameraMove: 'Kamera verschieben',
+    historySidewalkAdd: 'Gehweg hinzufügen',
+    historySidewalkEdit: 'Gehweg bearbeiten',
+    historySidewalkMove: 'Gehweg verschieben',
+    historySidewalkDelete: 'Gehweg löschen',
     helpSections: [
       {
         title: 'Navigation',
@@ -1612,6 +1620,10 @@ export const I18N = {
     historyCameraAim: 'rotate camera',
     historyCameraRoll: 'roll camera',
     historyCameraMove: 'move camera',
+    historySidewalkAdd: 'sidewalk placement',
+    historySidewalkEdit: 'sidewalk edit',
+    historySidewalkMove: 'sidewalk move',
+    historySidewalkDelete: 'sidewalk deletion',
     helpSections: [
       {
         title: 'Navigation',

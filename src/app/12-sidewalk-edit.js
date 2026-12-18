@@ -82,6 +82,16 @@ function allSidewalkHandles() {
 }
 
 let sidewalkPanelGroup = null;
+let sidewalkFieldEditBefore = null;
+
+function commitSidewalkFieldHistory() {
+  if (!sidewalkFieldEditBefore) return;
+  const before = sidewalkFieldEditBefore;
+  sidewalkFieldEditBefore = null;
+  if (typeof recordHistoryStateChange === 'function') {
+    recordHistoryStateChange(t('historySidewalkEdit'), before);
+  }
+}
 
 function sidewalkDisplayName(spec) {
   return t('sidewalkItem', { n: spec.id });
@@ -374,8 +384,17 @@ function deleteSelectedSidewalk() {
   const spec = selectedSidewalkSpec();
   if (!spec) return;
   const id = spec.id;
-  clearSidewalkSelection();
-  if (removeSidewalkSpec(id)) {
+  let removed = false;
+  const remove = () => {
+    clearSidewalkSelection();
+    removed = removeSidewalkSpec(id);
+  };
+  if (typeof recordHistoryAction === 'function') {
+    recordHistoryAction(t('historySidewalkDelete'), remove);
+  } else {
+    remove();
+  }
+  if (removed) {
     toast(t('sidewalkDeleted'), 'info', 2200);
   }
 }
@@ -566,10 +585,17 @@ function handleSidewalkPanelClick(event, groupEl) {
     const item = eye.closest('.element-item');
     if (item) {
       const spec = sidewalkById(item.dataset.sidewalkId);
-      if (spec) toggleSidewalkVisible(spec.id);
+      if (spec) {
+        const next = spec.visible === false;
+        recordHistoryAction(next ? t('historyShow') : t('historyHide'), () => {
+          toggleSidewalkVisible(spec.id);
+        });
+      }
     } else {
       const allVisible = sidewalkSpecs.every((spec) => spec.visible !== false);
-      setAllSidewalksVisible(!allVisible);
+      recordHistoryAction(allVisible ? t('historyHide') : t('historyShow'), () => {
+        setAllSidewalksVisible(!allVisible);
+      });
     }
     return true;
   }
@@ -775,6 +801,7 @@ function startSidewalkEditDrag(clientX, clientY) {
     startClientY: clientY,
     moved: false,
     origin: snapshotSidewalkSpec(selected),
+    beforeHistory: typeof captureHistoryState === 'function' ? captureHistoryState() : null,
     axisDir: null,
     axisOrigin: null,
     axisT0: null,
@@ -886,6 +913,12 @@ function finishSidewalkDrag(clientX, clientY) {
   const drag = state.sidewalkDrag;
   if (!drag) return;
   if (drag.moved) updateSidewalkDrag(clientX, clientY);
+  if (drag.moved && drag.beforeHistory && typeof recordHistoryStateChange === 'function') {
+    const label = drag.type.startsWith('move-')
+      ? t('historySidewalkMove')
+      : t('historySidewalkEdit');
+    recordHistoryStateChange(label, drag.beforeHistory);
+  }
   state.sidewalkDrag = null;
   state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
@@ -919,9 +952,28 @@ function registerSidewalkEditorEvents() {
   ];
   for (const [input, field] of fields) {
     if (!input) continue;
+    input.addEventListener('focus', () => {
+      sidewalkFieldEditBefore = selectedSidewalkSpec() && typeof captureHistoryState === 'function'
+        ? captureHistoryState()
+        : null;
+    });
     input.addEventListener('input', () => applySidewalkEditorField(field, input.value));
-    input.addEventListener('change', () => updateSidewalkEditor());
+    input.addEventListener('change', () => {
+      updateSidewalkEditor();
+      commitSidewalkFieldHistory();
+    });
+    input.addEventListener('blur', () => commitSidewalkFieldHistory());
     input.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey
+        && (event.code === 'KeyZ' || event.code === 'KeyY')) {
+        event.preventDefault();
+        event.stopPropagation();
+        commitSidewalkFieldHistory();
+        input.blur();
+        if (event.code === 'KeyY' || event.shiftKey) redoHistory();
+        else undoHistory();
+        return;
+      }
       if (event.key === 'Enter') {
         event.preventDefault();
         input.blur();
