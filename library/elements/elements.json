@@ -156,6 +156,7 @@
       "sheetPair": "roof-wall",
       "sheetRun": "slope",
       "sheetContact": "wall",
+      "sheetLift": 0.005,
       "roughness": 0.12
     },
     {
@@ -174,6 +175,7 @@
       "sheetRun": "slope",
       "sheetContact": "wall",
       "sheetContactSign": -1,
+      "sheetLift": 0.005,
       "roughness": 0.12
     },
     {
