@@ -27,6 +27,7 @@ export function createFacadePayload({
   color = DEFAULT_COLOR,
   offset = DEFAULT_OFFSET,
   preserveBottoms = true,
+  model = null,
 } = {}) {
   return normalizeFacadePayload({
     schema: FACADE_SCHEMA,
@@ -34,6 +35,7 @@ export function createFacadePayload({
     color,
     offset,
     rows,
+    ...(model ? { model } : {}),
   });
 }
 
@@ -63,6 +65,8 @@ export function normalizeFacadePayload(value) {
     rows: value.rows.map((row, index) => normalizeRow(row, index)),
   };
   if (value.preserveBottoms === true) payload.preserveBottoms = true;
+  const model = normalizeModelState(value.model);
+  if (model) payload.model = model;
 
   const bytes = new TextEncoder().encode(JSON.stringify(payload)).length;
   if (bytes > MAX_FACADE_BYTES) {
@@ -458,6 +462,64 @@ function normalizeOffset(value, allowNegative = false) {
   if (!Number.isFinite(number)) return DEFAULT_OFFSET;
   const minimum = allowNegative ? -MAX_OFFSET : 0;
   return Math.min(MAX_OFFSET, Math.max(minimum, number));
+}
+
+function normalizeModelState(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const groups = [];
+  if (Array.isArray(value.groups)) {
+    for (const item of value.groups.slice(0, 500)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const key = typeof item.key === 'string' ? item.key.slice(0, 500) : '';
+      const label = typeof item.label === 'string' ? item.label.slice(0, 200) : '';
+      if (!key && !label) continue;
+      const shader = normalizeModelShader(item.shader);
+      if (!shader) continue;
+      groups.push({ key, label, shader });
+    }
+  }
+  const hiddenElements = [];
+  if (Array.isArray(value.hiddenElements)) {
+    for (const item of value.hiddenElements.slice(0, 5000)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const group = typeof item.group === 'string' ? item.group.slice(0, 500) : '';
+      const groupLabel = typeof item.groupLabel === 'string' ? item.groupLabel.slice(0, 200) : '';
+      const name = typeof item.name === 'string' ? item.name.slice(0, 300) : '';
+      const displayName = typeof item.displayName === 'string' ? item.displayName.slice(0, 300) : '';
+      if (!name && !displayName) continue;
+      hiddenElements.push({ group, groupLabel, name, displayName });
+    }
+  }
+  if (!groups.length && !hiddenElements.length) return null;
+  return { groups, hiddenElements };
+}
+
+function normalizeModelShader(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const preset = typeof value.preset === 'string' && value.preset.trim()
+    ? value.preset.trim().slice(0, 80)
+    : 'original';
+  if (preset === 'original') return null;
+  const clamp = (raw, min, max, fallback) => {
+    const number = Number(raw);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.min(max, Math.max(min, number));
+  };
+  const roughnessValue = Number(value.roughness);
+  const roughness = value.roughness == null || !Number.isFinite(roughnessValue)
+    ? null
+    : Math.min(1, Math.max(0, roughnessValue));
+  return {
+    preset,
+    scale: clamp(value.scale, 0.25, 4, 1),
+    contrast: clamp(value.contrast, 0, 1, 0.65),
+    seed: Math.round(clamp(value.seed, 1, 24, 3)),
+    roughness,
+    color: typeof value.color === 'string' && COLOR_PATTERN.test(value.color)
+      ? value.color.toLowerCase()
+      : '#b08968',
+    imperfection: clamp(value.imperfection, 0, 1, 0),
+  };
 }
 
 function invalid(message) {

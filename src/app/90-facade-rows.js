@@ -2568,7 +2568,19 @@ function renderFacadeSheetPanel(openPanel = false) {
       const typeEye = makeEyeControl();
       typeEye.button.classList.add('facade-type-eye');
 
-      typeHead.append(typeCaret, typeDot, typeNameEl, typeCountEl, typeEye.button);
+      const typeDelete = document.createElement('button');
+      typeDelete.type = 'button';
+      typeDelete.className = 'facade-group-delete facade-type-delete';
+      typeDelete.setAttribute('aria-label', `${t('facadeDeleteGroup')}: ${typeName}`);
+      typeDelete.title = `${t('facadeDeleteGroup')}: ${typeName}`;
+      typeDelete.append(facadeTrashIcon());
+      typeDelete.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteFacadeTypeGroup(typeKey, typeName);
+      });
+      typeDelete.addEventListener('keydown', (event) => event.stopPropagation());
+
+      typeHead.append(typeCaret, typeDot, typeNameEl, typeCountEl, typeEye.button, typeDelete);
 
       const typeBody = document.createElement('div');
       typeBody.className = 'facade-type-group-body';
@@ -3304,6 +3316,26 @@ function renderFacadeDetailGroups(host, entries) {
     }
     host.append(group);
   }
+}
+
+function deleteFacadeTypeGroup(typeKey, name) {
+  const targets = new Set(
+    state.facadeRows.filter((row) => facadeRowTypeKey(row) === typeKey),
+  );
+  if (!targets.size) return;
+  recordHistoryAction(t('historyFacadeDeleteRow'), () => {
+    if (state.facadeColorOpen) setFacadeColorOpen(false);
+    const panelScroll = dom.facadeGroups.scrollTop;
+    const paramsList = state.facadeRows
+      .filter((row) => !targets.has(row))
+      .map((row) => row.params);
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+  toast(t('facadeGroupDeleted', { name }), 'info', 6500, {
+    label: t('undo'),
+    onClick: undoHistory,
+  });
 }
 
 function deleteFacadeDetailGroup(entries) {

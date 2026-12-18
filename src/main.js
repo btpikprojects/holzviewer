@@ -16081,7 +16081,19 @@ function renderFacadeSheetPanel(openPanel = false) {
       const typeEye = makeEyeControl();
       typeEye.button.classList.add('facade-type-eye');
 
-      typeHead.append(typeCaret, typeDot, typeNameEl, typeCountEl, typeEye.button);
+      const typeDelete = document.createElement('button');
+      typeDelete.type = 'button';
+      typeDelete.className = 'facade-group-delete facade-type-delete';
+      typeDelete.setAttribute('aria-label', `${t('facadeDeleteGroup')}: ${typeName}`);
+      typeDelete.title = `${t('facadeDeleteGroup')}: ${typeName}`;
+      typeDelete.append(facadeTrashIcon());
+      typeDelete.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteFacadeTypeGroup(typeKey, typeName);
+      });
+      typeDelete.addEventListener('keydown', (event) => event.stopPropagation());
+
+      typeHead.append(typeCaret, typeDot, typeNameEl, typeCountEl, typeEye.button, typeDelete);
 
       const typeBody = document.createElement('div');
       typeBody.className = 'facade-type-group-body';
@@ -16817,6 +16829,26 @@ function renderFacadeDetailGroups(host, entries) {
     }
     host.append(group);
   }
+}
+
+function deleteFacadeTypeGroup(typeKey, name) {
+  const targets = new Set(
+    state.facadeRows.filter((row) => facadeRowTypeKey(row) === typeKey),
+  );
+  if (!targets.size) return;
+  recordHistoryAction(t('historyFacadeDeleteRow'), () => {
+    if (state.facadeColorOpen) setFacadeColorOpen(false);
+    const panelScroll = dom.facadeGroups.scrollTop;
+    const paramsList = state.facadeRows
+      .filter((row) => !targets.has(row))
+      .map((row) => row.params);
+    rebuildFacadeRows(paramsList, { openPanel: true });
+    requestAnimationFrame(() => { dom.facadeGroups.scrollTop = panelScroll; });
+  });
+  toast(t('facadeGroupDeleted', { name }), 'info', 6500, {
+    label: t('undo'),
+    onClick: undoHistory,
+  });
 }
 
 function deleteFacadeDetailGroup(entries) {
@@ -21959,12 +21991,92 @@ function facadeSaveRows() {
     .map(({ row }) => row.params);
 }
 
+function captureFacadeModelState() {
+  const hiddenElements = [];
+  for (const element of state.elements || []) {
+    if (!element?.object || element.object.visible !== false) continue;
+    hiddenElements.push({
+      group: element.group?.key || '',
+      groupLabel: element.group?.label || '',
+      name: element.name || '',
+      displayName: element.displayName || element.name || '',
+    });
+  }
+  const groups = [];
+  for (const group of state.elementGroups || []) {
+    const shader = group?.shader;
+    const preset = typeof shader?.preset === 'string' ? shader.preset : 'original';
+    if (preset === 'original') continue;
+    groups.push({
+      key: group.key || '',
+      label: group.label || '',
+      shader: {
+        preset,
+        scale: Number.isFinite(Number(shader.scale)) ? Number(shader.scale) : 1,
+        contrast: Number.isFinite(Number(shader.contrast)) ? Number(shader.contrast) : 0.65,
+        seed: Number.isFinite(Number(shader.seed)) ? Number(shader.seed) : 3,
+        roughness: shader.roughness == null || !Number.isFinite(Number(shader.roughness))
+          ? null
+          : Number(shader.roughness),
+        color: /^#[0-9a-f]{6}$/i.test(shader.color || '') ? shader.color.toLowerCase() : '#b08968',
+        imperfection: Number.isFinite(Number(shader.imperfection))
+          ? Number(shader.imperfection)
+          : 0,
+      },
+    });
+  }
+  if (!hiddenElements.length && !groups.length) return null;
+  return { groups, hiddenElements };
+}
+
+function applyFacadeModelState(model) {
+  if (!model) return;
+  const groups = state.elementGroups || [];
+  const byKey = new Map();
+  const byLabel = new Map();
+  for (const group of groups) {
+    if (group?.key) byKey.set(group.key, group);
+    if (group?.label && !byLabel.has(group.label)) byLabel.set(group.label, group);
+  }
+
+  let shadersChanged = false;
+  for (const saved of model.groups || []) {
+    const group = byKey.get(saved.key) || byLabel.get(saved.label);
+    if (!group) continue;
+    group.shader = { ...defaultGroupShaderState(), ...saved.shader };
+    applyGroupShader(group, { rebuild: false });
+    shadersChanged = true;
+  }
+  if (shadersChanged) rebuildModelBatchesForMaterials();
+
+  const hidden = new Set();
+  for (const saved of model.hiddenElements || []) {
+    const group = byKey.get(saved.group) || byLabel.get(saved.groupLabel);
+    const candidates = group ? (group.elements || []) : (state.elements || []);
+    for (const element of candidates) {
+      const label = element.displayName || element.name || '';
+      if ((saved.displayName && label === saved.displayName)
+        || (saved.name && element.name === saved.name)) {
+        hidden.add(element);
+      }
+    }
+  }
+  if (!hidden.size) return;
+  for (const element of hidden) {
+    setElementVisible(element, false);
+  }
+  for (const group of groups) syncGroupState(group);
+  updateVisibilitySummary();
+  if (typeof refreshSelectionUI === 'function') refreshSelectionUI();
+}
+
 function createFacadeSnapshot() {
   if (!state.facadeRows.length) return null;
   return createFacadePayload({
     rows: facadeSaveRows(),
     color: state.facadeColor,
     offset: state.facadeOffset,
+    model: captureFacadeModelState(),
   });
 }
 
@@ -22014,6 +22126,7 @@ async function restoreFacadeProject(facade, options = {}) {
   }
 
   if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
+  applyFacadeModelState(payload.model);
   if (payload.preserveBottoms !== true) refreshFacadeCurbBottoms(validRows);
 
   state.facadeColor = payload.color;
@@ -26928,15 +27041,12 @@ function handleFacadeSheetTrimClick(clientX, clientY) {
       toast(t('facadeSheetTrimNeedRoof'), 'info', 2600);
       return;
     }
-    // Two rows of the same slope share their horizontal normal direction;
-    // opposite slopes point away from each other.
-    const horizontalA = new THREE.Vector3(pending.axisZ.x, 0, pending.axisZ.z);
-    const horizontalB = new THREE.Vector3(info.axisZ.x, 0, info.axisZ.z);
-    const hasHorizontal = horizontalA.lengthSq() > 1e-4 && horizontalB.lengthSq() > 1e-4;
-    const sameSlope = hasHorizontal
-      ? horizontalA.normalize().dot(horizontalB.normalize()) > 0.2
-      : Math.abs(info.axisZ.dot(pending.axisZ)) > 0.9;
-    if (sameSlope) {
+    // Two rows form a ridge only when their roof planes are not parallel.
+    // Opposite gable slopes meet along the ridge, and adjacent rows with a
+    // pitch change meet along their shared kink; only coplanar/parallel rows
+    // (the same slope) must be rejected.
+    const ridgeDirection = new THREE.Vector3().crossVectors(pending.axisZ, info.axisZ);
+    if (ridgeDirection.lengthSq() < 1e-4) {
       toast(t('facadeSheetTrimSameSlope'), 'info', 2600);
       return;
     }
