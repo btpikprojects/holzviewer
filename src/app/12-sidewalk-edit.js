@@ -37,10 +37,14 @@ function ensureSidewalkHandleArrows() {
     if (arrow.userData) {
       delete arrow.userData.facadeBlendeHandle;
       arrow.userData.sidewalkHandle = type;
-      if (color != null && arrow.userData.fillMaterial) {
-        const tint = new THREE.Color(color);
-        arrow.userData.fillMaterial.color.copy(tint);
-        arrow.userData.fillMaterial.emissive.copy(tint).multiplyScalar(0.35);
+      const fill = arrow.userData.fillMaterial;
+      if (fill) {
+        if (color != null) {
+          const tint = new THREE.Color(color);
+          fill.color.copy(tint);
+          fill.emissive.copy(tint).multiplyScalar(0.35);
+        }
+        arrow.userData.sidewalkIdleColor = fill.color.clone();
       }
     }
     arrow.visible = false;
@@ -111,6 +115,12 @@ function hideSidewalkSelectionVisuals() {
   sidewalkHandleGroup.visible = false;
   for (const handle of allSidewalkHandles()) {
     if (handle) handle.visible = false;
+  }
+  if (state.sidewalkHoverHandle != null) {
+    state.sidewalkHoverHandle = null;
+    if (!state.sidewalkMode && !state.walkMode && !state.facadeMode && !state.rulerMode) {
+      dom.canvas.style.cursor = '';
+    }
   }
   hideSidewalkEditor();
 }
@@ -186,14 +196,65 @@ function updateSidewalkOutlineGeometry(spec) {
   sidewalkSelectionOutline.visible = true;
 }
 
-function updateSidewalkHandleScale() {
+function updateSidewalkHandleAnimation(delta = 0, time = 0) {
   if (!sidewalkHandleGroup.visible) return;
+  const white = new THREE.Color(0xffffff);
+  const step = Math.max(delta || 0, 0);
   for (const handle of allSidewalkHandles()) {
     if (!handle?.visible) continue;
+    const type = handle.userData.sidewalkHandle;
+    const dragging = state.sidewalkDrag?.type === type;
+    const hovering = state.sidewalkHoverHandle === type || dragging;
     const distance = camera.position.distanceTo(handle.position);
-    const scale = THREE.MathUtils.clamp(distance / 12, 0.55, 3.5);
+    const baseScale = THREE.MathUtils.clamp(distance / 12, 0.55, 3.5);
+    let factor = hovering ? 1.16 : 1;
+    if (dragging) factor = 1.28 + Math.sin(time * 10) * 0.06;
+    const targetScale = baseScale * factor;
+    const scale = step > 0
+      ? THREE.MathUtils.damp(handle.scale.x, targetScale, 14, step)
+      : targetScale;
     handle.scale.setScalar(scale);
+    const fill = handle.userData.fillMaterial;
+    if (!fill) continue;
+    const idle = handle.userData.sidewalkIdleColor || fill.color;
+    const targetColor = dragging
+      ? idle.clone().lerp(white, 0.45)
+      : hovering
+        ? idle.clone().lerp(white, 0.28)
+        : idle;
+    if (step > 0) fill.color.lerp(targetColor, 1 - Math.exp(-14 * step));
+    else fill.color.copy(targetColor);
+    const targetEmissive = dragging ? 0.9 : hovering ? 0.65 : 0.35;
+    fill.emissiveIntensity = step > 0
+      ? THREE.MathUtils.damp(fill.emissiveIntensity, targetEmissive, 14, step)
+      : targetEmissive;
   }
+}
+
+function updateSidewalkHandleScale() {
+  updateSidewalkHandleAnimation(0, 0);
+}
+
+function clearSidewalkHandleHover() {
+  if (state.sidewalkHoverHandle == null) return;
+  state.sidewalkHoverHandle = null;
+  if (state.selectedSidewalkId != null && sidewalkEditAllowed()) {
+    dom.canvas.style.cursor = '';
+  }
+}
+
+function updateSidewalkHover(clientX, clientY) {
+  if (!sidewalkHandleGroup.visible || state.sidewalkDrag || !sidewalkEditAllowed()) {
+    clearSidewalkHandleHover();
+    return;
+  }
+  const hit = pickSidewalkHandleAt(clientX, clientY);
+  if (hit === state.sidewalkHoverHandle) {
+    if (hit) dom.canvas.style.cursor = 'pointer';
+    return;
+  }
+  state.sidewalkHoverHandle = hit || null;
+  dom.canvas.style.cursor = hit ? 'pointer' : '';
 }
 
 function updateSidewalkSelectionVisuals() {
@@ -735,6 +796,7 @@ function startSidewalkEditDrag(clientX, clientY) {
     drag.axisT0 = sidewalkAxisParamAtRay(drag.axisOrigin, drag.axisDir);
   }
   state.sidewalkDrag = drag;
+  state.sidewalkHoverHandle = handle;
   dom.canvas.style.cursor = handle.startsWith('move-') ? 'move' : 'crosshair';
   return true;
 }
@@ -825,6 +887,7 @@ function finishSidewalkDrag(clientX, clientY) {
   if (!drag) return;
   if (drag.moved) updateSidewalkDrag(clientX, clientY);
   state.sidewalkDrag = null;
+  state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
   dom.canvas.style.cursor = '';
   updateSidewalkEditor();
@@ -835,6 +898,7 @@ function cancelSidewalkDrag() {
   const drag = state.sidewalkDrag;
   if (!drag) return;
   state.sidewalkDrag = null;
+  state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
   dom.canvas.style.cursor = '';
   if (!drag.origin) return;

@@ -39,6 +39,7 @@ export const state = {
   sidewalkStage: 'first',
   selectedSidewalkId: null,
   sidewalkDrag: null,
+  sidewalkHoverHandle: null,
   rulerMode: false,
   rulerTool: 'points',
   rulerUnit: 'm',

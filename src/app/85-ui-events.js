@@ -140,6 +140,7 @@ dom.canvas.addEventListener('pointermove', (event) => {
 dom.canvas.addEventListener('pointerleave', () => {
   hideRulerCursor();
   hideRulerEdgePreview();
+  if (typeof clearSidewalkHandleHover === 'function') clearSidewalkHandleHover();
   if (state.facadeCutMode) clearFacadeWallCutPreview();
   if (state.facadeOuterCornerMode && !state.facadeCornerStart) clearFacadeSheetOutline();
 });
@@ -393,6 +394,13 @@ window.addEventListener('pointermove', (event) => {
     updateSidewalkDrag(event.clientX, event.clientY);
     return;
   }
+  if (event.target === dom.canvas && !canvasPress) {
+    if (typeof updateSidewalkHover === 'function') {
+      updateSidewalkHover(event.clientX, event.clientY);
+    }
+  } else if (typeof clearSidewalkHandleHover === 'function') {
+    clearSidewalkHandleHover();
+  }
   if (!state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
@@ -606,6 +614,7 @@ window.addEventListener('pointercancel', (event) => {
 });
 
 dom.canvas.addEventListener('pointerleave', () => {
+  if (typeof clearSidewalkHandleHover === 'function') clearSidewalkHandleHover();
   if (!state.facadeBlendeDrag) state.facadeBlendeHoverSide = null;
   if (!state.facadeBaseDrag) state.facadeBaseHoverSide = null;
   if (!state.facadeRotationDrag) state.facadeRotationHoverAxis = null;

@@ -3344,10 +3344,28 @@ const walkGrassLayerDefs = [
     innerFade: true,
     innerStart: 12,
     innerEnd: 20,
-    fadeStart: 48,
-    fadeEnd: 64,
-    stepSq: 16,
-    intervalMs: 240,
+    fadeStart: 39,
+    fadeEnd: 47,
+    stepSq: 6.25,
+    intervalMs: 160,
+  },
+  {
+    name: 'Walk grass scatter far',
+    tile: 220,
+    grid: 170,
+    blades: 2,
+    seed: 0x7f4a7c15,
+    widthMin: 2.2,
+    widthRange: 1.4,
+    heightMin: 0.07,
+    heightRange: 0.08,
+    innerFade: true,
+    innerStart: 36,
+    innerEnd: 48,
+    fadeStart: 88,
+    fadeEnd: 108,
+    stepSq: 36,
+    intervalMs: 300,
   },
 ];
 
@@ -9063,10 +9081,14 @@ function ensureSidewalkHandleArrows() {
     if (arrow.userData) {
       delete arrow.userData.facadeBlendeHandle;
       arrow.userData.sidewalkHandle = type;
-      if (color != null && arrow.userData.fillMaterial) {
-        const tint = new THREE.Color(color);
-        arrow.userData.fillMaterial.color.copy(tint);
-        arrow.userData.fillMaterial.emissive.copy(tint).multiplyScalar(0.35);
+      const fill = arrow.userData.fillMaterial;
+      if (fill) {
+        if (color != null) {
+          const tint = new THREE.Color(color);
+          fill.color.copy(tint);
+          fill.emissive.copy(tint).multiplyScalar(0.35);
+        }
+        arrow.userData.sidewalkIdleColor = fill.color.clone();
       }
     }
     arrow.visible = false;
@@ -9137,6 +9159,12 @@ function hideSidewalkSelectionVisuals() {
   sidewalkHandleGroup.visible = false;
   for (const handle of allSidewalkHandles()) {
     if (handle) handle.visible = false;
+  }
+  if (state.sidewalkHoverHandle != null) {
+    state.sidewalkHoverHandle = null;
+    if (!state.sidewalkMode && !state.walkMode && !state.facadeMode && !state.rulerMode) {
+      dom.canvas.style.cursor = '';
+    }
   }
   hideSidewalkEditor();
 }
@@ -9212,14 +9240,65 @@ function updateSidewalkOutlineGeometry(spec) {
   sidewalkSelectionOutline.visible = true;
 }
 
-function updateSidewalkHandleScale() {
+function updateSidewalkHandleAnimation(delta = 0, time = 0) {
   if (!sidewalkHandleGroup.visible) return;
+  const white = new THREE.Color(0xffffff);
+  const step = Math.max(delta || 0, 0);
   for (const handle of allSidewalkHandles()) {
     if (!handle?.visible) continue;
+    const type = handle.userData.sidewalkHandle;
+    const dragging = state.sidewalkDrag?.type === type;
+    const hovering = state.sidewalkHoverHandle === type || dragging;
     const distance = camera.position.distanceTo(handle.position);
-    const scale = THREE.MathUtils.clamp(distance / 12, 0.55, 3.5);
+    const baseScale = THREE.MathUtils.clamp(distance / 12, 0.55, 3.5);
+    let factor = hovering ? 1.16 : 1;
+    if (dragging) factor = 1.28 + Math.sin(time * 10) * 0.06;
+    const targetScale = baseScale * factor;
+    const scale = step > 0
+      ? THREE.MathUtils.damp(handle.scale.x, targetScale, 14, step)
+      : targetScale;
     handle.scale.setScalar(scale);
+    const fill = handle.userData.fillMaterial;
+    if (!fill) continue;
+    const idle = handle.userData.sidewalkIdleColor || fill.color;
+    const targetColor = dragging
+      ? idle.clone().lerp(white, 0.45)
+      : hovering
+        ? idle.clone().lerp(white, 0.28)
+        : idle;
+    if (step > 0) fill.color.lerp(targetColor, 1 - Math.exp(-14 * step));
+    else fill.color.copy(targetColor);
+    const targetEmissive = dragging ? 0.9 : hovering ? 0.65 : 0.35;
+    fill.emissiveIntensity = step > 0
+      ? THREE.MathUtils.damp(fill.emissiveIntensity, targetEmissive, 14, step)
+      : targetEmissive;
   }
+}
+
+function updateSidewalkHandleScale() {
+  updateSidewalkHandleAnimation(0, 0);
+}
+
+function clearSidewalkHandleHover() {
+  if (state.sidewalkHoverHandle == null) return;
+  state.sidewalkHoverHandle = null;
+  if (state.selectedSidewalkId != null && sidewalkEditAllowed()) {
+    dom.canvas.style.cursor = '';
+  }
+}
+
+function updateSidewalkHover(clientX, clientY) {
+  if (!sidewalkHandleGroup.visible || state.sidewalkDrag || !sidewalkEditAllowed()) {
+    clearSidewalkHandleHover();
+    return;
+  }
+  const hit = pickSidewalkHandleAt(clientX, clientY);
+  if (hit === state.sidewalkHoverHandle) {
+    if (hit) dom.canvas.style.cursor = 'pointer';
+    return;
+  }
+  state.sidewalkHoverHandle = hit || null;
+  dom.canvas.style.cursor = hit ? 'pointer' : '';
 }
 
 function updateSidewalkSelectionVisuals() {
@@ -9761,6 +9840,7 @@ function startSidewalkEditDrag(clientX, clientY) {
     drag.axisT0 = sidewalkAxisParamAtRay(drag.axisOrigin, drag.axisDir);
   }
   state.sidewalkDrag = drag;
+  state.sidewalkHoverHandle = handle;
   dom.canvas.style.cursor = handle.startsWith('move-') ? 'move' : 'crosshair';
   return true;
 }
@@ -9851,6 +9931,7 @@ function finishSidewalkDrag(clientX, clientY) {
   if (!drag) return;
   if (drag.moved) updateSidewalkDrag(clientX, clientY);
   state.sidewalkDrag = null;
+  state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
   dom.canvas.style.cursor = '';
   updateSidewalkEditor();
@@ -9861,6 +9942,7 @@ function cancelSidewalkDrag() {
   const drag = state.sidewalkDrag;
   if (!drag) return;
   state.sidewalkDrag = null;
+  state.sidewalkHoverHandle = null;
   if (typeof hideRulerCursor === 'function') hideRulerCursor();
   dom.canvas.style.cursor = '';
   if (!drag.origin) return;
@@ -15109,6 +15191,7 @@ dom.canvas.addEventListener('pointermove', (event) => {
 dom.canvas.addEventListener('pointerleave', () => {
   hideRulerCursor();
   hideRulerEdgePreview();
+  if (typeof clearSidewalkHandleHover === 'function') clearSidewalkHandleHover();
   if (state.facadeCutMode) clearFacadeWallCutPreview();
   if (state.facadeOuterCornerMode && !state.facadeCornerStart) clearFacadeSheetOutline();
 });
@@ -15362,6 +15445,13 @@ window.addEventListener('pointermove', (event) => {
     updateSidewalkDrag(event.clientX, event.clientY);
     return;
   }
+  if (event.target === dom.canvas && !canvasPress) {
+    if (typeof updateSidewalkHover === 'function') {
+      updateSidewalkHover(event.clientX, event.clientY);
+    }
+  } else if (typeof clearSidewalkHandleHover === 'function') {
+    clearSidewalkHandleHover();
+  }
   if (!state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
@@ -15575,6 +15665,7 @@ window.addEventListener('pointercancel', (event) => {
 });
 
 dom.canvas.addEventListener('pointerleave', () => {
+  if (typeof clearSidewalkHandleHover === 'function') clearSidewalkHandleHover();
   if (!state.facadeBlendeDrag) state.facadeBlendeHoverSide = null;
   if (!state.facadeBaseDrag) state.facadeBaseHoverSide = null;
   if (!state.facadeRotationDrag) state.facadeRotationHoverAxis = null;
@@ -33348,7 +33439,7 @@ syncToolbar();
 applyLanguage();
 setBootProgress(62, t('bootLoadingLibrary'));
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, flushCustomOrbit, loadFiles: handleFiles, createFacadeSheetTrimJointRow, createFacadeSheetTrimRidgeRow, facadeSheetTrimSheetInfo, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius, sidewalkGroup, sidewalkSpecs, sidewalkMaterials, enterSidewalkMode, exitSidewalkMode, toggleSidewalkMode, handleSidewalkClick, captureSidewalksForPayload, restoreSidewalksFromPayload, addSidewalkSpec, removeSidewalkSpec, sidewalkById, sidewalkBlockedBy, updateWalkGrass, walkGrassMesh, getWalkGrassLayers, toggleWalkGrass, updateSidewalkPointer, sidewalkMetrics, selectSidewalk, clearSidewalkSelection, deleteSelectedSidewalk, setSidewalkLength, setSidewalkWidth, moveSidewalkCenter, setSidewalkBaseY, setSidewalkAngle, startSidewalkEditDrag, updateSidewalkDrag, finishSidewalkDrag, cancelSidewalkDrag, sidewalkSelectionOutline, sidewalkHandleGroup, getSidewalkHandles, ensureSidewalkHandleArrows, updateSidewalkWalkModeLift, sidewalkBlockedBy, resetWalkGrassCover, walkGroundCoveredAt, buildWalkGroundCover, walkCollisionWorld };
+  window.__holzDebug = { state, renderer, scene, modelHolder, stageGroup, gridHelper, camera, controls, selectElement, refreshSelectionUI, computeBeamMetrics, beamScreenBounds, beamBadgeNodes, sliceElementSection, minimumAreaRectangle, measureAxis, normalizeVector, perpendicularVector, analyzeElementBox, collectElementVertices, pickFacadePoint, pickFacadeBlendePoint, pickFacadeCapPoint, pickFacadeUnderPoint, pickFacadeDetailFramePoint, pickFacadeDetailSpanPoint, facadeFrontNormal, isFacadeBlendeTarget, isFacadeDetailTarget, pickFacadeBlendeSnap, pickFacadeRoofPoint, prepareFacadeTargets, facadeRoofGlobalProfile, pickFacadeManualRoofPoint, handleFacadeManualRoofClick, projectFacadeManualRoofSlopePoint, facadeManualRoofEaveFrame, facadeManualRoofFrame, confirmFacadeManualRoof, startFacadeManualRoofMode, facadeRoofHandleGroup, updateFacadeRoofHandle, startFacadeRoofDrag, updateFacadeRoofDrag, finishFacadeRoofDrag, startFacadeBaseDrag, updateFacadeBaseDrag, finishFacadeBaseDrag, facadeElevationHandleGroup, startFacadeElevationDrag, updateFacadeElevationDrag, finishFacadeElevationDrag, facadeRotationHandleGroup, updateFacadeRotationHandles, hideFacadeRotationHandles, pickFacadeRotationRing, startFacadeRotationDrag, updateFacadeRotationDrag, finishFacadeRotationDrag, cancelFacadeRotationDrag, setFacadeRowRotationEuler, facadeRotationEulerDegrees, setFacadeEditMode, setFacadeRoofGeometry, setFacadeRowWorldPosition, setFacadeRowLocalPosition, setFacadeRowSize, facadeRowLocalPosition, replaceFacadeAnyRow, handleFacadeClick, findFacadeConcreteY, findFacadeTorblechConcreteY, facadeTopAt, facadePurlinProfileHeight, trimFacadeProfileToRange, buildFacadeRow, buildFacadeBlende, buildFacadeBase, buildFacadeCap, buildFacadeRoof, buildFacadeAnyRow, facadeRowRotationQuaternion, facadeRowVisibleBox, facadeRowFrame, facadeRowBasePoint, facadeRowBaseRay, facadeRowTransformPoint, facadeRowTransformDirection, facadeRowRotatePlane, facadeClippedMeshPoints, undoHistory, buildFacadePurlinProfile, buildFacadePurlinPlane, buildFacadeWallTopProfile, buildFacadeRoofRayProfile, buildFacadePurlinGableProfile, buildFacadeTopClipPlanes, sharpenFacadePurlinProfile, trimFacadeGableProfile, facadeModelSlopeExtent, facadeRoofObjectsForSlope, facadeRoofSupport, facadeRoofEaveShift, facadeRoofFarLength, facadeRoofHasGableFarSide, facadeRoofBeamProfile, facadeRoofProfileSegment, facadeRoofProfileSpan, facadeRoofRidgeCapCenter, createFacadeRoofPurlinSolution, placeFacadeRoof, facadeRoofNormalFromHits, facadeRoofSlope, facadeRoofRearWallLength, createFacadeRoof, createFacadeCapRow, createFacadeTopCapRow, createFacadeAutoTopCapRow, createFacadeManualTopCapRow, createFacadeUnderRow, createFacadeDetailFrameRow, createFacadeDetailSpanRow, createFacadeDetailRunRow, createFacadeDetail4Row, autoPlaceDetail1, autoPlaceDetail4, autoPlaceTorblechkappe, autoPlaceTorblende, createFacadeOuterCornerRow, autoPlaceOuterCorner, captureFacadeCornerWall, createFacadeBlendeRow, selectFacadeSheet, pickFacadeDetail4Point, setFacadeBlendeHeight, updateFacadeBlendeHandle, facadeBlendeHandleGroup, facadeBaseHandleGroup, facadeWallHandleGroup, updateFacadeWallHandle, startFacadeWallDrag, updateFacadeWallDrag, finishFacadeWallDrag, startFacadeWallCut, applyFacadeWallCut, removeFacadeWallCut, removeFacadeWallCuts, cancelFacadeWallCut, startFacadeOpeningCut, applyFacadeOpeningCut, removeFacadeOpeningCuts, facadeOpeningCutPolygons, facadeRowSupportsOpeningCut, normalizeFacadeOpeningPolygon, facadeApplyOpeningCutsToGeometry, startFacadeTwoPlaneCut, applyFacadeTwoPlaneCut, applyFacadeTwoPlaneExclusionCut, facadeTwoPlaneGableCutPlanes, facadeTwoPlaneCutNormals, facadeCutWedgePolygons, facadeCutWedgeLocalPolygon, facadeRowSupportsCutWedge, handleFacadeWallCutClick, pickFacadeOpeningCutPointAt, updateFacadeOpeningCutPreview, updateFacadeTwoPlaneCutPreview, facadeWallCutPlanes, pickFacadeCutPlaneAt, showFacadeWallCutPreview, clearFacadeWallCutPreview, updateFacadeWallCutCursor, refreshFacadeSheets, createFacadeSnapshot, restoreFacadeProject, captureFacadeThumbnail, clearFacadeRows, rebuildFacadeRows, refreshFacadeCurbBottoms, pickFacadeSheetAt, facadeGroup, facadeSelectionGroup, openFacadeContextMenu, runFacadeContextAction, clearFacadeSelection, flushCustomOrbit, loadFiles: handleFiles, createFacadeSheetTrimJointRow, createFacadeSheetTrimRidgeRow, facadeSheetTrimSheetInfo, getFacadeManualWallPreview: () => facadeManualWallPreview, getFacadeManualTopCapPreview: () => facadeManualTopCapPreview, facadeTopCapAutoFrame, facadeTopCapManualFrame, updateFacadeManualTopCapPointer, handleFacadeManualTopCapClick, startFacadeManualTopCapMode, cancelFacadeManualTopCap, startFacadeManualWallMode, confirmFacadeManualWall, makeRulerHeightResult, rulerCursor, keyLight, shadowCatcher, contactShadow, walkShadow, enterWalkMode, exitWalkMode, walkLook, updateWalk, buildWalkColliders, toggleWalkPerspective, requestWalkJump, walkGround, walkCharacterGroup, walkCarGroup, toggleWalkCar, updateWalkCar, ensureWalkCar, walkCarCollidesAt, walkCarBlocksPlayer, walkCollidesAt, walkSupportHeightAt, walkCarSupportHeightAt, setHdrPreset, setHdrEnabled, setCustomHdr, setDirectionalLightEnabled, setShadowsEnabled, setSsaoEnabled, HDR_PRESETS, THREE, CAMERA_ITEMS, getCameraItem, buildCameraModel, startCameraPlacement, cancelCameraPlacement, updateCameraPlacementPreview, commitCameraPlacement, rotateCameraPlacement, placeCameraObject, removeCameraObject, selectCameraObject, clearCameraSelection, deleteSelectedCameraObject, setCameraLibraryOpen, setCameraViewOpen, openCameraViewWithFocus, setCameraViewFocus, renderCameraViewUi, renderCameraFeed, renderAllCameraFeeds, renderCameraLibrary, cameraRigGroup, deleteCameraObject, applyCameraAimLive, cameraAimReadout, cameraCaptureHistoryState, cameraApplyHistoryState, setCameraCoverage, toggleCameraCoverage, updateCameraCoverageOverlays, cameraCoverageGroup, cameraCoverageRadius, sidewalkGroup, sidewalkSpecs, sidewalkMaterials, enterSidewalkMode, exitSidewalkMode, toggleSidewalkMode, handleSidewalkClick, captureSidewalksForPayload, restoreSidewalksFromPayload, addSidewalkSpec, removeSidewalkSpec, sidewalkById, sidewalkBlockedBy, updateWalkGrass, walkGrassMesh, getWalkGrassLayers, toggleWalkGrass, updateSidewalkPointer, sidewalkMetrics, selectSidewalk, clearSidewalkSelection, deleteSelectedSidewalk, setSidewalkLength, setSidewalkWidth, moveSidewalkCenter, setSidewalkBaseY, setSidewalkAngle, startSidewalkEditDrag, updateSidewalkDrag, finishSidewalkDrag, cancelSidewalkDrag, sidewalkSelectionOutline, sidewalkHandleGroup, getSidewalkHandles, ensureSidewalkHandleArrows, updateSidewalkHover, clearSidewalkHandleHover, updateSidewalkHandleAnimation, updateSidewalkWalkModeLift, sidewalkBlockedBy, resetWalkGrassCover, walkGroundCoveredAt, buildWalkGroundCover, walkCollisionWorld };
 }
 
 let lastViewKey = '';
@@ -33454,6 +33545,8 @@ function animate(now) {
 
   updateCameraCoverageTransforms();
   updateCameraFeeds(currentTime);
+  if (typeof updateSidewalkHandleAnimation === 'function') updateSidewalkHandleAnimation(delta, time);
+  else if (typeof updateSidewalkHandleScale === 'function') updateSidewalkHandleScale();
   renderFrame();
 }
 
