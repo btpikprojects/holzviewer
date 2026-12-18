@@ -190,6 +190,7 @@
       "sheetTrim": true,
       "sheetPair": "roof-roof",
       "sheetRun": "ridge",
+      "sheetLift": 0.002,
       "roughness": 0.12
     },
     {

@@ -3610,7 +3610,7 @@ test('Pulthaube covers the roof-wall joint and Firsthaube centers on the ridge',
   test.setTimeout(180000);
   await page.goto('/?debug');
   await loadGableFixture(page);
-  for (const name of ['Wandtrapezblech', 'Trapezblech Dach', 'Pulthaube', 'Firsthaube', 'Ortganghaube A']) {
+  for (const name of ['Wandtrapezblech', 'Trapezblech Dach', 'Pulthaube', 'Firsthaube', 'Ortganghaube A', 'Ortganghaube B']) {
     await page.locator('#btnFacade').click();
     await page.waitForTimeout(500);
     await page.locator('.facade-card').filter({ hasText: name }).first().click();
@@ -3674,23 +3674,87 @@ test('Pulthaube covers the roof-wall joint and Firsthaube centers on the ridge',
       bottomProfile: [{ t: 0, y: 1 }, { t: 6, y: 1 }],
     };
     const wall2Group = d.buildFacadeRow(wall2Params);
+    // A second wall under the high edge of the same roof: Pulthaube must land
+    // on the selected wall plane instead of the roof's low edge.
+    const highWallParams = {
+      ...wallParams,
+      origin: [0, 1, -1.4],
+      manualHeight: 6,
+    };
+    const highWallGroup = d.buildFacadeRow(highWallParams);
+    // Two gable end walls at the left and right roof edges for Ortganghaube.
+    const leftWallParams = {
+      ...wallParams,
+      origin: [-2, 1, 0],
+      axisX: [0, 0, -1],
+      axisZ: [-1, 0, 0],
+      manualHeight: 6,
+    };
+    const rightWallParams = {
+      ...wallParams,
+      origin: [2, 1, 0],
+      axisX: [0, 0, -1],
+      axisZ: [1, 0, 0],
+      manualHeight: 6,
+    };
+    const leftWallGroup = d.buildFacadeRow(leftWallParams);
+    const rightWallGroup = d.buildFacadeRow(rightWallParams);
     d.state.facadeRows.push({ group: wallGroup, params: wallParams });
     d.state.facadeRows.push({ group: roofGroup, params: roofParams });
     d.state.facadeRows.push({ group: wall2Group, params: wall2Params });
+    d.state.facadeRows.push({ group: highWallGroup, params: highWallParams });
+    d.state.facadeRows.push({ group: leftWallGroup, params: leftWallParams });
+    d.state.facadeRows.push({ group: rightWallGroup, params: rightWallParams });
     d.refreshFacadeSheets(false);
     const wallSheet = d.state.facadeSheets.find((s) => s.row?.params?.elementId === 'wandtrapezblech');
     const wall2Sheet = d.state.facadeSheets.find((s) => s.row?.params === wall2Params);
+    const highWallSheet = d.state.facadeSheets.find((s) => s.row?.params === highWallParams);
+    const leftWallSheet = d.state.facadeSheets.find((s) => s.row?.params === leftWallParams);
+    const rightWallSheet = d.state.facadeSheets.find((s) => s.row?.params === rightWallParams);
     const roofSheet = d.state.facadeSheets.find((s) => s.row?.params?.elementId === 'trapezblech');
     const element = d.state.facadeElements.find((e) => e.id === 'pulthaube');
     const roofInfo = d.facadeSheetTrimSheetInfo(roofSheet);
     const wallInfo = d.facadeSheetTrimSheetInfo(wallSheet);
     const wall2Info = d.facadeSheetTrimSheetInfo(wall2Sheet);
+    const highWallInfo = d.facadeSheetTrimSheetInfo(highWallSheet);
+    const leftWallInfo = d.facadeSheetTrimSheetInfo(leftWallSheet);
+    const rightWallInfo = d.facadeSheetTrimSheetInfo(rightWallSheet);
     const rowsBefore = d.state.facadeRows.length;
     d.createFacadeSheetTrimJointRow(roofInfo, wallInfo, element);
     const row = d.state.facadeRows[rowsBefore];
     const ortgangElement = d.state.facadeElements.find((e) => e.id === 'ortganghaube-a');
+    const ortgangBElement = d.state.facadeElements.find((e) => e.id === 'ortganghaube-b');
     const ortgangPlaced = d.createFacadeSheetTrimJointRow(roofInfo, wall2Info, ortgangElement);
     const ortgang = d.state.facadeRows[rowsBefore + 1];
+    const highRowBefore = d.state.facadeRows.length;
+    d.createFacadeSheetTrimJointRow(roofInfo, highWallInfo, element);
+    const highRow = d.state.facadeRows[highRowBefore];
+    const highOrigin = highRow ? new d.THREE.Vector3().fromArray(highRow.params.origin) : null;
+    const highAxisY = highRow ? new d.THREE.Vector3().fromArray(highRow.params.axisY) : null;
+    const highPreLift = highOrigin && highAxisY
+      ? highOrigin.clone().addScaledVector(highAxisY, -0.005)
+      : null;
+    const ortgangSides = {};
+    for (const [key, info, ortgangEl] of [
+      ['aLeft', leftWallInfo, ortgangElement],
+      ['aRight', rightWallInfo, ortgangElement],
+      ['bLeft', leftWallInfo, ortgangBElement],
+      ['bRight', rightWallInfo, ortgangBElement],
+    ]) {
+      const beforeSide = d.state.facadeRows.length;
+      const placedSide = d.createFacadeSheetTrimJointRow(roofInfo, info, ortgangEl);
+      const sideRow = d.state.facadeRows[beforeSide];
+      ortgangSides[key] = sideRow ? {
+        placed: placedSide,
+        origin: sideRow.params.origin,
+        axisX: sideRow.params.axisX,
+        axisY: sideRow.params.axisY,
+        axisZ: sideRow.params.axisZ,
+        length: sideRow.params.length,
+        wallPlaneDistance: new d.THREE.Vector3().fromArray(sideRow.params.origin)
+          .dot(info.axisZ) - info.maxZ,
+      } : { placed: placedSide };
+    }
     const roofPlane = new d.THREE.Plane().setFromNormalAndCoplanarPoint(
       roofInfo.axisZ.clone(),
       roofInfo.axisZ.clone().multiplyScalar(roofInfo.maxZ),
@@ -3712,6 +3776,22 @@ test('Pulthaube covers the roof-wall joint and Firsthaube centers on the ridge',
           new d.THREE.Vector3().fromArray(row.params.origin),
         ),
       } : null,
+      highWall: highRow ? {
+        elementId: highRow.params.elementId,
+        origin: highRow.params.origin,
+        axisX: highRow.params.axisX,
+        axisY: highRow.params.axisY,
+        axisZ: highRow.params.axisZ,
+        length: highRow.params.length,
+        count: highRow.params.count,
+        roofPlaneDistance: highPreLift
+          ? highPreLift.dot(roofInfo.axisZ) - roofInfo.maxZ
+          : null,
+        wallPlaneDistance: highPreLift
+          ? highPreLift.dot(highWallInfo.axisZ) - highWallInfo.maxZ
+          : null,
+      } : null,
+      ortgangSides,
       ortgang: ortgang ? {
         elementId: ortgang.params.elementId,
         axisX: ortgang.params.axisX,
@@ -3744,6 +3824,34 @@ test('Pulthaube covers the roof-wall joint and Firsthaube centers on the ridge',
   expect(joint.ortgang.elementId).toBe('ortganghaube-a');
   expect(Math.abs(joint.ortgang.axisZ[0])).toBeCloseTo(1, 3);
   expect(joint.ortgang.axisY[1]).toBeGreaterThanOrEqual(0);
+  // The selected high wall decides the joint: Pulthaube lands on that wall
+  // plane, not on the low roof edge near the front wall.
+  expect(joint.highWall).not.toBeNull();
+  expect(joint.highWall.elementId).toBe('pulthaube');
+  expect(joint.highWall.origin[2]).toBeLessThan(-1.0);
+  expect(Math.abs(joint.highWall.roofPlaneDistance)).toBeLessThan(0.005);
+  expect(Math.abs(joint.highWall.wallPlaneDistance)).toBeLessThan(0.005);
+  expect(joint.highWall.length).toBeCloseTo(joint.wallSpan, 2);
+  expect(joint.highWall.count).toBe(2);
+  // Its wide flange (local -Z) points into the roof (down-slope here).
+  const highWallSlopeDot = joint.highWall.axisZ
+    .reduce((sum, value, index) => sum + value * joint.roofAxes.axisY[index], 0);
+  expect(highWallSlopeDot).toBeGreaterThan(0.95);
+  // Ortganghaube points its top side into the roof on both gable sides, with
+  // mirrored profiles A and B.
+  for (const [key, side] of Object.entries(joint.ortgangSides)) {
+    expect(side.placed, key).toBeGreaterThan(0);
+    expect(Math.abs(side.wallPlaneDistance), key).toBeLessThan(0.005);
+    const isB = key.startsWith('b');
+    const toward = key.endsWith('Left') ? 1 : -1;
+    const flangeAlongX = isB ? side.axisZ[0] : -side.axisZ[0];
+    expect(flangeAlongX * toward, key).toBeGreaterThan(0.95);
+    const slopeDot = side.axisX
+      .reduce((sum, value, index) => sum + value * joint.roofAxes.axisY[index], 0);
+    expect(Math.abs(slopeDot), key).toBeCloseTo(1, 3);
+    const sideSign = key.endsWith('Left') ? -1 : 1;
+    expect(side.origin[0] * sideSign, key).toBeGreaterThan(1.5);
+  }
 
   const ridge = await page.evaluate(() => {
     const d = globalThis.__holzDebug;
@@ -3829,8 +3937,10 @@ test('Pulthaube covers the roof-wall joint and Firsthaube centers on the ridge',
   expect(ridge.axisY[1]).toBeCloseTo(1, 3);
   expect(ridge.length).toBeCloseTo(10, 1);
   expect(ridge.count).toBe(3);
-  // Centered on the ridge (x = 0 is the middle of the -5..5 spans).
+  // Centered on the ridge (x = 0 is the middle of the -5..5 spans) and lifted
+  // 2 mm above the roof planes.
   expect(ridge.origin[0]).toBeCloseTo(5, 1);
+  expect(ridge.origin[1]).toBeCloseTo(0.5 / Math.cos(0.5) + 0.002, 3);
   // Both wings follow the roof pitches instead of standing nearly vertical.
   expect(ridge.faceNormals.length).toBeGreaterThan(0);
   for (const normal of ridge.faceNormals) {

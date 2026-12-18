@@ -9568,12 +9568,12 @@ function createFacadeSheetTrimJointRow(roofInfo, wallInfo, element) {
   if (!roofInfo || !wallInfo) return 0;
   const slopeRun = element?.sheetRun === 'slope';
   const axisY = roofInfo.axisZ.clone();
-  const cornerA = wallInfo.axisX.clone().multiplyScalar(wallInfo.minX)
+  const wallCornerA = wallInfo.axisX.clone().multiplyScalar(wallInfo.minX)
     .addScaledVector(wallInfo.axisZ, wallInfo.maxZ);
-  const cornerB = wallInfo.axisX.clone().multiplyScalar(wallInfo.maxX)
+  const wallCornerB = wallInfo.axisX.clone().multiplyScalar(wallInfo.maxX)
     .addScaledVector(wallInfo.axisZ, wallInfo.maxZ);
-  const tA = cornerA.dot(roofInfo.axisX);
-  const tB = cornerB.dot(roofInfo.axisX);
+  const tA = wallCornerA.dot(roofInfo.axisX);
+  const tB = wallCornerB.dot(roofInfo.axisX);
   const tMin = Math.min(tA, tB);
   const tMax = Math.max(tA, tB);
   const mid = (tA + tB) / 2;
@@ -9582,15 +9582,66 @@ function createFacadeSheetTrimJointRow(roofInfo, wallInfo, element) {
   let origin;
   let length;
   if (slopeRun) {
-    // Up the slope at the side of the garage that was picked.
-    axisX = roofInfo.axisY.clone();
-    const edgeX = wallInfo.centerAlongX >= mid ? tMax : tMin;
-    origin = facadeTrimPoint(roofInfo, edgeX, roofInfo.minY, roofInfo.maxZ);
+    // Up the slope at the picked gable side. The wide flange must face the roof
+    // interior: local -Z for Ortganghaube A, local +Z for B (mirrored profile).
+    const roofCenter = (roofInfo.minX + roofInfo.maxX) / 2;
+    const atMaxSide = mid >= roofCenter;
+    const contactSign = Number(element?.sheetContactSign) < 0 ? -1 : 1;
+    const runSign = (atMaxSide ? 1 : -1) * contactSign;
+    axisX = roofInfo.axisY.clone().multiplyScalar(runSign);
+    const edgeX = atMaxSide ? tMax : tMin;
+    const startY = runSign > 0 ? roofInfo.minY : roofInfo.maxY;
+    origin = facadeTrimPoint(roofInfo, edgeX, startY, roofInfo.maxZ);
     length = Math.max(0, roofInfo.maxY - roofInfo.minY);
   } else {
-    axisX = roofInfo.axisX.clone();
-    origin = facadeTrimPoint(roofInfo, tMin, roofInfo.minY, roofInfo.maxZ);
-    length = tMax - tMin;
+    // Eave flashing: sit on the exact junction of the roof plane and the
+    // selected wall's outer plane, spanning that wall's width. Using the wall
+    // plane keeps the row on the clicked wall even when the roof row runs in
+    // the opposite slope direction or meets a wall at its high edge.
+    const wallNormal = wallInfo.axisZ.clone();
+    const lineDir = new THREE.Vector3().crossVectors(axisY, wallNormal);
+    if (lineDir.lengthSq() < 1e-8) return 0;
+    lineDir.normalize();
+    const planeDot = axisY.dot(wallNormal);
+    const planeDenom = 1 - planeDot * planeDot;
+    if (Math.abs(planeDenom) < 1e-8) return 0;
+    const roofAlong = (roofInfo.maxZ - wallInfo.maxZ * planeDot) / planeDenom;
+    const wallAlong = (wallInfo.maxZ - roofInfo.maxZ * planeDot) / planeDenom;
+    const jointPoint = axisY.clone().multiplyScalar(roofAlong)
+      .addScaledVector(wallNormal, wallAlong);
+    const roofCenter = roofInfo.axisX.clone()
+      .multiplyScalar((roofInfo.minX + roofInfo.maxX) / 2)
+      .addScaledVector(roofInfo.axisY, (roofInfo.minY + roofInfo.maxY) / 2)
+      .addScaledVector(axisY, roofInfo.maxZ);
+    let intoRoof = roofCenter.sub(jointPoint);
+    intoRoof.addScaledVector(axisY, -intoRoof.dot(axisY));
+    intoRoof.addScaledVector(lineDir, -intoRoof.dot(lineDir));
+    if (intoRoof.lengthSq() < 1e-8) {
+      intoRoof = roofInfo.axisY.clone()
+        .addScaledVector(axisY, -roofInfo.axisY.dot(axisY))
+        .addScaledVector(lineDir, -roofInfo.axisY.dot(lineDir));
+    }
+    if (intoRoof.lengthSq() < 1e-8) return 0;
+    intoRoof.normalize();
+    axisX = lineDir.clone();
+    const probeZ = new THREE.Vector3().crossVectors(axisX, axisY).normalize();
+    // Local -Z carries the wide top flange, so it has to point into the roof.
+    if (probeZ.dot(intoRoof) > 0) axisX.negate();
+    const jointAlong = (point) => {
+      const horizontalSq = axisX.x * axisX.x + axisX.z * axisX.z;
+      if (horizontalSq > 1e-8) {
+        return ((point.x - jointPoint.x) * axisX.x
+          + (point.z - jointPoint.z) * axisX.z) / horizontalSq;
+      }
+      return point.clone().sub(jointPoint).dot(axisX);
+    };
+    const alongA = jointAlong(wallCornerA);
+    const alongB = jointAlong(wallCornerB);
+    const minAlong = Math.min(alongA, alongB);
+    const maxAlong = Math.max(alongA, alongB);
+    length = maxAlong - minAlong;
+    if (!(length >= 0.2)) return 0;
+    origin = jointPoint.clone().addScaledVector(axisX, minAlong);
   }
   axisX.addScaledVector(axisY, -axisX.dot(axisY));
   if (axisX.lengthSq() < 1e-8) return 0;
@@ -9646,6 +9697,8 @@ function facadeSheetTrimRidgeParams(firstInfo, secondInfo, element) {
   const max = Math.max(s1.max, s2.max);
   if (!(max - min >= 0.2)) return null;
   const origin = ridge.clone().addScaledVector(axisX, min - ridge.dot(axisX));
+  const lift = Number(element?.sheetLift) || 0;
+  if (lift) origin.addScaledVector(axisY, lift);
   const frame = { origin, axisX, axisY, axisZ, length: max - min };
 
   // Match both wings to the two pitches by bending each wing around the ridge
