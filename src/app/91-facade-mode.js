@@ -4901,6 +4901,79 @@ function applyFacadeModelState(model) {
   if (typeof refreshSelectionUI === 'function') refreshSelectionUI();
 }
 
+function legacyFacadeRowWorld(params) {
+  const rotation = facadeRowRotationQuaternion(params);
+  const origin = new THREE.Vector3().fromArray(params.origin || [0, 0, 0]);
+  if (Array.isArray(params.rotationPivot) && params.rotationPivot.length === 3) {
+    const pivot = new THREE.Vector3().fromArray(params.rotationPivot);
+    origin.sub(pivot).applyQuaternion(rotation).add(pivot);
+  }
+  const axis = (values, fallback) => new THREE.Vector3()
+    .fromArray(Array.isArray(values) ? values : fallback)
+    .applyQuaternion(rotation)
+    .normalize();
+  return {
+    origin,
+    axisX: axis(params.axisX, [1, 0, 0]),
+    axisY: axis(params.axisY, [0, 1, 0]),
+    axisZ: axis(params.axisZ, [0, 0, 1]),
+  };
+}
+
+// Older saved projects did not serialize Firsthaube capBendPos/capBendNeg.
+// Recover the wing bends from the saved roof rows so those projects open with
+// the cap fitted to both pitches instead of the raw 45-degree profile.
+function recoverLegacyFirsthaubeBends(rows) {
+  const firsthaubes = rows.filter((row) => (
+    row.elementId === 'firsthaube'
+    && row.kind === 'blende'
+    && row.capBendPos == null
+    && row.capBendNeg == null
+  ));
+  if (!firsthaubes.length) return;
+  const roofs = rows
+    .filter((row) => row.kind === 'roof' && row.elementId === 'trapezblech')
+    .map((row) => ({ row, ...legacyFacadeRowWorld(row) }));
+  if (!roofs.length) return;
+  const depth = Number(state.facadeGeometries?.trapezblech?.base?.depth) || 0;
+
+  for (const fiParams of firsthaubes) {
+    const fi = legacyFacadeRowWorld(fiParams);
+    let bestPositive = null;
+    let bestNegative = null;
+    for (const roof of roofs) {
+      const normal = roof.axisZ;
+      if (!(normal.y > 0.2)) continue;
+      if (Math.abs(normal.dot(fi.axisX)) > 0.35) continue;
+      const alongY = normal.dot(fi.axisY);
+      const alongZ = normal.dot(fi.axisZ);
+      if (!(alongY > 0.15) || Math.abs(alongZ) < 1e-4) continue;
+      const planeOffset = roof.origin.dot(normal) + depth;
+      const dist = Math.abs(fi.origin.dot(normal) - planeOffset);
+      if (dist > 0.15) continue;
+      const local = fi.origin.clone().sub(roof.origin);
+      const alongX = local.dot(roof.axisX);
+      if (alongX < -0.75 || alongX > Number(roof.row.width) + 0.75) continue;
+      const alongSlope = local.dot(roof.axisY);
+      if (alongSlope < -0.75 || alongSlope > Number(roof.row.length) + 0.75) continue;
+      const candidate = { alongY, alongZ, dist };
+      if (alongZ >= 0) {
+        if (!bestPositive || dist < bestPositive.dist) bestPositive = candidate;
+      } else if (!bestNegative || dist < bestNegative.dist) {
+        bestNegative = candidate;
+      }
+    }
+    if (bestPositive && bestNegative) {
+      fiParams.capBendPos = Math.atan(Math.abs(bestPositive.alongZ) / bestPositive.alongY)
+        - Math.PI / 4;
+      fiParams.capBendNeg = Math.PI / 4
+        - Math.atan(Math.abs(bestNegative.alongZ) / bestNegative.alongY);
+      fiParams.centeredTopCap = true;
+      fiParams.sheetTrim = true;
+    }
+  }
+}
+
 function createFacadeSnapshot() {
   if (!state.facadeRows.length) return null;
   return createFacadePayload({
@@ -4958,6 +5031,7 @@ async function restoreFacadeProject(facade, options = {}) {
 
   if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
   applyFacadeModelState(payload.model);
+  recoverLegacyFirsthaubeBends(validRows);
   if (payload.preserveBottoms !== true) refreshFacadeCurbBottoms(validRows);
 
   state.facadeColor = payload.color;
