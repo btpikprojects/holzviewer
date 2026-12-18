@@ -191,6 +191,14 @@
     transform: translate(-50%, 0);
   }
 
+  body.sidewalk-mode .sidewalk-hud {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(-50%, 0);
+  }
+
+  body.sidewalk-mode #scene { cursor: crosshair; }
+
   .facade-mode-panel {
     position: fixed;
     left: 50%;

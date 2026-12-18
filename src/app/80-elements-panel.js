@@ -779,6 +779,10 @@ function syncToolbar() {
   dom.btnRuler.setAttribute('aria-pressed', String(state.rulerMode));
   dom.btnWalk.classList.toggle('active', state.walkMode);
   dom.btnWalk.setAttribute('aria-pressed', String(state.walkMode));
+  if (dom.btnSidewalk) {
+    dom.btnSidewalk.classList.toggle('active', state.sidewalkMode === true);
+    dom.btnSidewalk.setAttribute('aria-pressed', String(state.sidewalkMode === true));
+  }
   dom.btnRotate.setAttribute('aria-pressed', String(state.autoRotate));
   dom.btnWire.setAttribute('aria-pressed', String(state.wireframe));
   dom.btnGrid.setAttribute('aria-pressed', String(state.grid));
@@ -854,6 +858,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
 
   clearModel();
   resetCameraRigForNewModel();
+  if (typeof resetSidewalksForModel === 'function') resetSidewalksForModel();
   modelHolder.add(object);
   state.materials = materials;
   state.modelType = panelMode;
@@ -909,8 +914,11 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   decoGroup.visible = false;
   document.body.classList.add('has-model');
   dom.emptyState.setAttribute('aria-hidden', 'true');
-  for (const button of [dom.btnElements, dom.btnHideMode, dom.btnReset, dom.btnRotate, dom.btnWire, dom.btnGrid, dom.btnRuler, dom.btnWalk, dom.btnShot]) {
-    button.disabled = false;
+  for (const button of [
+    dom.btnElements, dom.btnHideMode, dom.btnReset, dom.btnRotate, dom.btnWire,
+    dom.btnGrid, dom.btnRuler, dom.btnWalk, dom.btnShot, dom.btnSidewalk,
+  ]) {
+    if (button) button.disabled = false;
   }
   syncToolbar();
   buildElementsPanel(object, panelMode);
@@ -1301,6 +1309,7 @@ async function handleFiles(rawFiles, context = {}) {
 
   if (state.walkMode) exitWalkMode();
   if (state.rulerMode) exitRulerMode();
+  if (state.sidewalkMode) exitSidewalkMode();
   if (state.cameraPlacement) cancelCameraPlacement();
   if (state.cameraLibraryOpen) setCameraLibraryOpen(false);
   if (state.cameraViewOpen) setCameraViewOpen(false);

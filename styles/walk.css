@@ -90,6 +90,11 @@
 
   .walk-exit:hover { border-color: rgba(255, 190, 90, .55); background: rgba(255, 190, 90, .15); }
   .walk-view:hover { border-color: rgba(190, 214, 255, .5); background: rgba(190, 214, 255, .14); }
+  .walk-grass[aria-pressed="true"] {
+    border-color: rgba(142, 214, 118, .5);
+    background: rgba(142, 214, 118, .14);
+    color: #dcf3d2;
+  }
 
   .walk-crosshair {
     position: fixed;

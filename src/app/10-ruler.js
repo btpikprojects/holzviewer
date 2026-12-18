@@ -1214,6 +1214,7 @@ function toggleRulerMode() {
 function enterRulerMode() {
   if (!state.hasModel || state.rulerMode || state.walkMode) return;
   if (state.facadeMode) exitFacadeMode();
+  if (state.sidewalkMode) exitSidewalkMode();
 
   state.rulerMode = true;
   state.rulerPoints = [];

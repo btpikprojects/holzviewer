@@ -240,6 +240,13 @@ function applyLanguage() {
   dom.btnFacadeLabel.textContent = t('facade');
   dom.btnFacade.title = t('facade');
   dom.btnFacade.setAttribute('aria-label', t('facade'));
+  if (dom.btnSidewalk) {
+    dom.btnSidewalkLabel.textContent = t('sidewalk');
+    dom.btnSidewalk.title = t('sidewalk');
+    dom.btnSidewalk.setAttribute('aria-label', t('sidewalk'));
+  }
+  if (dom.btnSidewalkCancel) dom.btnSidewalkCancel.textContent = t('facadeOffsetCancel');
+  if (typeof updateSidewalkHud === 'function') updateSidewalkHud();
   dom.facadeTitle.textContent = t('facadeTitle');
   dom.facadeSubtitle.textContent = t('facadeSubtitle');
   dom.btnFacadeClose.setAttribute('aria-label', t('facadeClose'));

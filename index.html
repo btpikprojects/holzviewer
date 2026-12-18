@@ -286,6 +286,13 @@
       </svg>
       <span id="btnFacadeLabel">Фасад</span>
     </button>
+    <button class="library-btn" id="btnSidewalk" type="button" aria-label="Тротуар" title="Тротуар" aria-pressed="false" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 7h18M3 12h18M3 17h18"/>
+        <path d="M8 7v5M16 7v5M6 12v5M12 12v5M18 12v5"/>
+      </svg>
+      <span id="btnSidewalkLabel">Тротуар</span>
+    </button>
     <button class="library-btn camera-top-btn" id="btnCameras" type="button" aria-label="Камеры" title="Камеры" aria-haspopup="dialog" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cctv"/></svg>
       <span id="btnCamerasLabel">Камеры</span>
@@ -476,6 +483,13 @@
   <span class="facade-hud-meta" id="facadeHudMeta">Отступ 70 мм · Esc — выйти</span>
   <button class="facade-hud-btn" id="btnFacadeCapFlip" type="button" hidden>Развернуть</button>
   <button class="facade-hud-btn" id="btnFacadeSheets" type="button">Листы</button>
+</div>
+
+<div class="facade-hud sidewalk-hud" id="sidewalkHud" aria-hidden="true">
+  <span class="facade-hud-dot" aria-hidden="true"></span>
+  <span class="facade-hud-text" id="sidewalkHudText">Кликните первую точку тротуара</span>
+  <span class="facade-hud-meta" id="sidewalkHudMeta">Клик по земле или модели · Esc — отмена</span>
+  <button class="facade-hud-btn" id="btnSidewalkCancel" type="button">Отмена</button>
 </div>
 
 <div class="facade-mode-panel" id="facadeModePanel" hidden>
@@ -903,6 +917,7 @@
     <span class="walk-car-hint" id="walkCarHint" hidden></span>
   </div>
   <div class="walk-hud-actions">
+    <button class="walk-view walk-grass" id="btnWalkGrass" type="button" aria-pressed="false">Трава: выкл</button>
     <button class="walk-view" id="btnWalkView" type="button" aria-pressed="false">Вид: 1-е лицо</button>
     <button class="walk-exit" id="btnWalkExit" type="button">Выйти</button>
   </div>
@@ -1014,6 +1029,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=e745d50862"></script>
+<script type="module" src="src/main.js?v=b7d28f748e"></script>
 </body>
 </html>

@@ -77,10 +77,85 @@ function makeSidewalkTexture() {
   return texture;
 }
 
+function makeGrassGroundTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(size, size);
+  const data = image.data;
+
+  const hash = (ix, iy) => {
+    let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const noise = (u, v, period) => {
+    const fx = u * period;
+    const fy = v * period;
+    const ix = Math.floor(fx);
+    const iy = Math.floor(fy);
+    const tx = fx - ix;
+    const ty = fy - iy;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const x0 = ((ix % period) + period) % period;
+    const y0 = ((iy % period) + period) % period;
+    const x1 = (x0 + 1) % period;
+    const y1 = (y0 + 1) % period;
+    const a = hash(x0, y0);
+    const b = hash(x1, y0);
+    const c = hash(x0, y1);
+    const d = hash(x1, y1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+  const mix = (from, to, t) => [
+    from[0] + (to[0] - from[0]) * t,
+    from[1] + (to[1] - from[1]) * t,
+    from[2] + (to[2] - from[2]) * t,
+  ];
+  const dark = [36, 58, 28];
+  const mid = [68, 102, 44];
+  const light = [104, 138, 62];
+
+  let cursor = 0;
+  for (let y = 0; y < size; y += 1) {
+    const v = y / size;
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const broad = 0.48 * noise(u, v, 4)
+        + 0.28 * noise(u, v, 9)
+        + 0.14 * noise(u, v, 19)
+        + 0.10 * noise(u, v, 37);
+      const blades = noise(u, v, 64);
+      const specks = noise(u, v, 128);
+      let t = 0.14 + broad * 0.62 + (blades - 0.5) * 0.26 + (specks - 0.5) * 0.10;
+      t = Math.max(0, Math.min(1, t));
+      const rgb = t < 0.5 ? mix(dark, mid, t * 2) : mix(mid, light, (t - 0.5) * 2);
+      data[cursor] = Math.round(rgb[0]);
+      data[cursor + 1] = Math.round(rgb[1]);
+      data[cursor + 2] = Math.round(rgb[2]);
+      data[cursor + 3] = 255;
+      cursor += 4;
+    }
+  }
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return texture;
+}
+
+const walkSidewalkGroundTexture = makeSidewalkTexture();
+const walkGrassGroundTexture = makeGrassGroundTexture();
+
 const walkGround = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1),
   new THREE.MeshStandardMaterial({
-    map: makeSidewalkTexture(),
+    map: walkSidewalkGroundTexture,
     color: 0xffffff,
     roughness: 0.94,
     metalness: 0,
@@ -92,6 +167,17 @@ walkGround.position.y = -0.012;
 walkGround.visible = false;
 walkGround.receiveShadow = true;
 scene.add(walkGround);
+
+function applyWalkGroundAppearance(groundSize) {
+  const grass = state.walkGrass === true;
+  const map = grass ? walkGrassGroundTexture : walkSidewalkGroundTexture;
+  walkGround.material.map = map;
+  walkGround.material.roughness = grass ? 0.96 : 0.94;
+  walkGround.material.envMapIntensity = grass ? 0.22 : 0.35;
+  walkGround.material.needsUpdate = true;
+  const tile = groundSize / (grass ? 3.2 : 2.4);
+  map.repeat.set(tile, tile);
+}
 
 const walkShadow = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1),
@@ -939,6 +1025,13 @@ function syncWalkViewUi() {
     dom.btnWalkView.setAttribute('aria-label', t('walkViewToggle'));
     dom.btnWalkView.setAttribute('aria-pressed', String(thirdPerson));
   }
+  if (dom.btnWalkGrass) {
+    const grass = state.walkGrass === true;
+    dom.btnWalkGrass.textContent = t(grass ? 'walkGrassOn' : 'walkGrassOff');
+    dom.btnWalkGrass.title = t('walkGrassToggle');
+    dom.btnWalkGrass.setAttribute('aria-label', t('walkGrassToggle'));
+    dom.btnWalkGrass.setAttribute('aria-pressed', String(grass));
+  }
   document.body.classList.toggle(
     'walk-third-person',
     Boolean(state.walkMode && state.walkThirdPerson),
@@ -951,6 +1044,17 @@ function toggleWalkPerspective() {
   syncWalkViewUi();
   updateWalkCamera();
   updateWalkCharacterTransform();
+}
+
+function toggleWalkGrass(force) {
+  const next = typeof force === 'boolean' ? force : state.walkGrass !== true;
+  if (state.walkGrass === next) return;
+  state.walkGrass = next;
+  syncWalkViewUi();
+  if (!state.walkMode) return;
+  applyWalkGroundAppearance(walkGround.scale.x);
+  if (state.walkGrass) enterWalkGrass();
+  else exitWalkGrass();
 }
 
 function updateWalk(delta) {
@@ -1118,6 +1222,7 @@ function enterWalkMode() {
   if (!state.hasModel || state.walkMode) return;
   if (state.facadeMode) exitFacadeMode();
   if (state.rulerMode) exitRulerMode();
+  if (state.sidewalkMode) exitSidewalkMode();
 
   state.walkSaved = {
     position: camera.position.clone(),
@@ -1181,6 +1286,7 @@ function enterWalkMode() {
   buildWalkColliders();
 
   stageGroup.visible = false;
+  if (gridHelper) gridHelper.visible = false;
   walkGround.visible = true;
   walkGround.position.y = state.groundY - 0.012;
   walkShadow.visible = !shadowsActive();
@@ -1192,8 +1298,7 @@ function enterWalkMode() {
   );
   const groundSize = Math.max(state.radius * 20, 80);
   walkGround.scale.set(groundSize, groundSize, 1);
-  const map = walkGround.material.map;
-  map.repeat.set(groundSize / 2.4, groundSize / 2.4);
+  applyWalkGroundAppearance(groundSize);
   state.walkBounds = Math.max(groundSize * 0.5 - 2, 5);
 
   state.walkCarOccupied = false;
@@ -1215,6 +1320,8 @@ function enterWalkMode() {
   updateWalkCharacterTransform();
   updateWalkCarUi();
   updateWalkCamera();
+  if (state.walkGrass) enterWalkGrass();
+  else exitWalkGrass();
   setWalkAnimation('idle');
 
   try {
@@ -1277,6 +1384,7 @@ function exitWalkMode() {
   walkGround.visible = false;
   walkShadow.visible = false;
   walkCharacterGroup.visible = false;
+  exitWalkGrass();
   setWalkAnimation('idle');
 
   document.body.classList.remove('walk-mode');

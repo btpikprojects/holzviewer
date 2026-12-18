@@ -4975,12 +4975,14 @@ function recoverLegacyFirsthaubeBends(rows) {
 }
 
 function createFacadeSnapshot() {
-  if (!state.facadeRows.length) return null;
+  const sidewalks = captureSidewalksForPayload();
+  if (!state.facadeRows.length && !sidewalks.length) return null;
   return createFacadePayload({
     rows: facadeSaveRows(),
     color: state.facadeColor,
     offset: state.facadeOffset,
     model: captureFacadeModelState(),
+    sidewalks,
   });
 }
 
@@ -5024,9 +5026,10 @@ async function restoreFacadeProject(facade, options = {}) {
     validRows.push(row);
   }
 
+  const restoredSidewalks = restoreSidewalksFromPayload(payload.sidewalks || []);
   if (!validRows.length) {
-    toast(t('facadeRestorePartial'), 'warn', 4200);
-    return { rows: 0, sheets: 0, skipped };
+    if (payload.rows.length) toast(t('facadeRestorePartial'), 'warn', 4200);
+    return { rows: 0, sheets: 0, skipped, sidewalks: restoredSidewalks };
   }
 
   if (!(state.facadeConcreteTargets || []).length) prepareFacadeTargets();
@@ -5306,6 +5309,7 @@ async function enterFacadeMode() {
 
   if (state.walkMode) exitWalkMode();
   if (state.rulerMode) exitRulerMode();
+  if (state.sidewalkMode) exitSidewalkMode();
   setHideMode(false, false);
   clearSelection();
   state.facadeWallManualMode = false;

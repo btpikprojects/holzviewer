@@ -447,6 +447,7 @@ function setLibraryOpen(open) {
   if (open) {
     finishBootProgress(t('bootReady'));
     app.exitFacadeMode?.();
+    app.sidewalk?.exitSidewalkMode?.();
     app.setFacadeOpen?.(false);
     app.setLangMenuOpen?.(false);
     requestAnimationFrame(() => {

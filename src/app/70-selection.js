@@ -167,6 +167,7 @@ function clearSelection() {
 
 function setHideMode(enabled, announce = true) {
   if (enabled && state.facadeMode) exitFacadeMode();
+  if (enabled && state.sidewalkMode) exitSidewalkMode();
   state.hideMode = enabled;
   dom.canvas.classList.toggle('hide-mode', enabled);
   dom.canvas.style.cursor = enabled ? 'crosshair' : '';

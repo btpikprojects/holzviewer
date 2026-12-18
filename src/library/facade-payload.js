@@ -28,6 +28,7 @@ export function createFacadePayload({
   offset = DEFAULT_OFFSET,
   preserveBottoms = true,
   model = null,
+  sidewalks = null,
 } = {}) {
   return normalizeFacadePayload({
     schema: FACADE_SCHEMA,
@@ -36,6 +37,7 @@ export function createFacadePayload({
     offset,
     rows,
     ...(model ? { model } : {}),
+    ...(Array.isArray(sidewalks) && sidewalks.length ? { sidewalks } : {}),
   });
 }
 
@@ -55,7 +57,8 @@ export function normalizeFacadePayload(value) {
   if (!Array.isArray(value.rows)) {
     throw invalid('The facade rows must be an array.');
   }
-  if (!value.rows.length) {
+  const sidewalks = normalizeSidewalks(value.sidewalks);
+  if (!value.rows.length && !sidewalks.length) {
     throw new FacadePayloadError('FACADE_EMPTY', 'A facade project needs at least one row.');
   }
   const payload = {
@@ -67,6 +70,7 @@ export function normalizeFacadePayload(value) {
   if (value.preserveBottoms === true) payload.preserveBottoms = true;
   const model = normalizeModelState(value.model);
   if (model) payload.model = model;
+  if (sidewalks.length) payload.sidewalks = sidewalks;
 
   const bytes = new TextEncoder().encode(JSON.stringify(payload)).length;
   if (bytes > MAX_FACADE_BYTES) {
@@ -473,6 +477,46 @@ function normalizeOffset(value, allowNegative = false) {
   if (!Number.isFinite(number)) return DEFAULT_OFFSET;
   const minimum = allowNegative ? -MAX_OFFSET : 0;
   return Math.min(MAX_OFFSET, Math.max(minimum, number));
+}
+
+function normalizeSidewalks(value) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  for (const item of value.slice(0, 500)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const point = (raw) => (
+      Array.isArray(raw) && raw.length === 3 && raw.every((entry) => Number.isFinite(Number(entry)))
+        ? raw.map(Number)
+        : null
+    );
+    const a = point(item.a);
+    const b = point(item.b);
+    if (!a || !b) continue;
+    const width = Number(item.width);
+    if (!Number.isFinite(width) || width < 0.05) continue;
+    let normal = null;
+    if (Array.isArray(item.normal) && item.normal.length === 3
+      && Number.isFinite(Number(item.normal[0])) && Number.isFinite(Number(item.normal[2]))) {
+      const nx = Number(item.normal[0]);
+      const nz = Number(item.normal[2]);
+      const length = Math.hypot(nx, nz);
+      if (length > 1e-6) normal = [nx / length, 0, nz / length];
+    }
+    if (!normal) {
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const length = Math.hypot(dx, dz);
+      if (!(length > 1e-6)) continue;
+      normal = [-dz / length, 0, dx / length];
+    }
+    result.push({
+      a,
+      b,
+      width: Math.min(100, width),
+      normal,
+    });
+  }
+  return result;
 }
 
 function normalizeModelState(value) {

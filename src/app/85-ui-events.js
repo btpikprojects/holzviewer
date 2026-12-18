@@ -72,11 +72,19 @@ dom.btnWalkView.addEventListener('click', () => {
   toggleWalkPerspective();
   dom.btnWalkView.blur();
 });
+if (dom.btnWalkGrass) {
+  dom.btnWalkGrass.addEventListener('click', () => {
+    toggleWalkGrass();
+    dom.btnWalkGrass.blur();
+  });
+}
 dom.btnWalkExit.addEventListener('click', exitWalkMode);
 
 dom.btnRuler.addEventListener('click', toggleRulerMode);
 dom.btnRulerClose.addEventListener('click', exitRulerMode);
 dom.btnRulerClear.addEventListener('click', resetRulerMeasurement);
+if (dom.btnSidewalk) dom.btnSidewalk.addEventListener('click', toggleSidewalkMode);
+if (dom.btnSidewalkCancel) dom.btnSidewalkCancel.addEventListener('click', exitSidewalkMode);
 dom.rulerModes.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-ruler-mode]');
   if (button) setRulerTool(button.dataset.rulerMode);
@@ -87,6 +95,13 @@ dom.rulerUnits.addEventListener('click', (event) => {
 });
 
 dom.canvas.addEventListener('pointermove', (event) => {
+  if (state.sidewalkMode) {
+    hideRulerCursor();
+    hideRulerEdgePreview();
+    if (event.buttons || canvasPress) return;
+    updateSidewalkPointer(event.clientX, event.clientY);
+    return;
+  }
   if (state.facadeMode) {
     if (event.buttons || canvasPress) {
       hideRulerCursor();
@@ -308,6 +323,18 @@ let canvasPress = null;
 const activePointers = new Set();
 dom.canvas.addEventListener('pointerdown', (event) => {
   if (state.walkMode) return;
+  if (state.sidewalkMode) {
+    activePointers.add(event.pointerId);
+    if (!event.isPrimary || event.button !== 0) return;
+    canvasPress = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+      moved: false,
+    };
+    return;
+  }
   activePointers.add(event.pointerId);
   if (state.customOrbit) {
     flushCustomOrbit();
@@ -352,6 +379,14 @@ dom.canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('pointermove', (event) => {
+  if (state.sidewalkMode) {
+    if (canvasPress && event.pointerId === canvasPress.id && !canvasPress.moved) {
+      const dx = event.clientX - canvasPress.x;
+      const dy = event.clientY - canvasPress.y;
+      if (Math.hypot(dx, dy) > 6) canvasPress.moved = true;
+    }
+    return;
+  }
   if (!state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
@@ -429,6 +464,14 @@ window.addEventListener('pointermove', (event) => {
 window.addEventListener('pointerup', (event) => {
   activePointers.delete(event.pointerId);
   if (state.walkMode) return;
+  if (state.sidewalkMode) {
+    if (!canvasPress || event.pointerId !== canvasPress.id) return;
+    const press = canvasPress;
+    canvasPress = null;
+    if (press.moved || performance.now() - press.time > 900) return;
+    handleSidewalkClick(event.clientX, event.clientY);
+    return;
+  }
   if (state.facadeBaseDrag) {
     updateFacadeBaseDrag(event.clientX, event.clientY, true);
     finishFacadeBaseDrag();
@@ -675,6 +718,15 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'ArrowDown') {
       event.preventDefault();
       rotateCameraPlacement(1, 'pitch');
+      return;
+    }
+    return;
+  }
+
+  if (state.sidewalkMode) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelSidewalkPlacement();
       return;
     }
     return;
