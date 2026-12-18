@@ -3576,11 +3576,15 @@ function updateFacadeBlendeHandle(rowIndex = state.facadeBlendeHandleRow) {
     .addScaledVector(axisZ, 0.02);
   const gap = 0.12;
   const up = new THREE.Vector3(0, 1, 0);
-  const topAnchored = row.params?.cap === true;
+  const isOuterCorner = row.params?.elementId === 'profil-aussenecke';
+  const topAnchored = row.params?.cap === true && !isOuterCorner;
 
   // Top-anchored cap rows only need one offset handle: the hanging edge.
+  // Profil Außenecke resizes its vertical length with the top/bottom handles.
   handles.top.visible = !topAnchored;
   handles.bottom.visible = true;
+  handles.start.visible = !isOuterCorner;
+  handles.end.visible = !isOuterCorner;
   if (topAnchored) handles.top.position.copy(middle);
   else {
     handles.top.position.copy(middle).addScaledVector(axisY, rowHeight + gap);
@@ -3674,8 +3678,10 @@ function setFacadeBlendeHeight(rowIndex, bottomY, rowHeight) {
   params.rowHeight = nextHeight;
   if (Array.isArray(params.origin)) {
     // Top-anchored rows (cap profiles) keep their origin on the mounting top
-    // edge while the hanging profile height changes.
-    params.origin[1] = params.cap === true
+    // edge while the hanging profile height changes. Profil Außenecke stays
+    // bottom-anchored while its vertical length changes.
+    const topAnchored = params.cap === true && params.elementId !== 'profil-aussenecke';
+    params.origin[1] = topAnchored
       ? nextBottom + nextHeight
       : nextBottom;
   }
@@ -3780,8 +3786,9 @@ function updateFacadeBlendeDrag(clientX, clientY, force = false) {
 
   const origin = new THREE.Vector3().fromArray(row.params.origin);
   const axisZ = new THREE.Vector3().fromArray(row.params.axisZ).normalize();
+  const isOuterCorner = row.params?.elementId === 'profil-aussenecke';
 
-  if (row.params?.cap === true) {
+  if (row.params?.cap === true && !isOuterCorner) {
     // Cap rows have a single handle: it slides the profile away from the face
     // along its mounting normal instead of changing the height.
     const before = drag.beforeParams || row.params;
@@ -3857,7 +3864,8 @@ function finishFacadeBlendeDrag() {
 
   const before = cloneFacadeParams(drag.beforeParams);
   const isWidth = drag.side === 'start' || drag.side === 'end';
-  const isCapOffset = !isWidth && row.params?.cap === true;
+  const isOuterCorner = row.params?.elementId === 'profil-aussenecke';
+  const isCapOffset = !isWidth && row.params?.cap === true && !isOuterCorner;
   const unchanged = isWidth
     ? Math.abs(row.params.length - before.length) < 0.002
     : isCapOffset
@@ -3922,9 +3930,9 @@ function finishFacadeBlendeDrag() {
           facadeBlendeAdjustedParams(before, side, deltaMm / 1000),
         );
       },
-      labelKey: 'facadeAdjustHeight',
+      labelKey: isOuterCorner ? 'facadeBaseAdjustLength' : 'facadeAdjustHeight',
       unitKey: 'facadeOffsetUnit',
-      metaLabelKey: 'facadeAdjustHeightRow',
+      metaLabelKey: isOuterCorner ? 'facadeBaseAdjustLength' : 'facadeAdjustHeightRow',
       metaUnitKey: 'facadeOffsetUnit',
       metaValue: (currentRow) => String(Math.round((currentRow.params.rowHeight || 0) * 1000)),
       historyEntry,
@@ -4419,10 +4427,10 @@ function facadeBlendeAdjustedParams(beforeParams, side, deltaMeters) {
   next.bottomY = nextBottom;
   if (!Array.isArray(next.origin)) next.origin = [0, 0, 0];
   // Top-anchored rows (cap profiles) keep their origin on the mounting top
-  // edge while the hanging profile height changes.
-  next.origin[1] = next.cap === true
-    ? nextBottom + height
-    : nextBottom;
+  // edge while the hanging profile height changes. Profil Außenecke is a
+  // bottom-anchored vertical profile, so its length resizes from the bottom.
+  const topAnchored = next.cap === true && next.elementId !== 'profil-aussenecke';
+  next.origin[1] = topAnchored ? nextBottom + height : nextBottom;
   facadeTranslateAdjustedCuts(
     next,
     before,
@@ -4681,6 +4689,21 @@ function setFacadeRowLocalPosition(rowIndex, localPosition) {
 
 function facadeRowResizedParams(params, { length = null, width = null } = {}) {
   const nextParams = cloneFacadeParams(params);
+  if (nextParams.elementId === 'profil-aussenecke') {
+    // This vertical corner profile keeps its cross-section fixed; the row
+    // length is its vertical extent (rowHeight), anchored at the bottom.
+    if (length !== null && Number.isFinite(Number(length))) {
+      nextParams.rowHeight = THREE.MathUtils.clamp(Number(length), 0.05, 20);
+      if (Array.isArray(nextParams.origin)) {
+        const bottomY = Number(nextParams.bottomY);
+        if (Number.isFinite(bottomY)) nextParams.origin[1] = bottomY;
+      }
+    }
+    if (width !== null && Number.isFinite(Number(width))) {
+      nextParams.width = THREE.MathUtils.clamp(Number(width), 0.05, FACADE_MAX_ROW_SIZE);
+    }
+    return nextParams;
+  }
   if (length !== null && Number.isFinite(Number(length))) {
     nextParams.length = THREE.MathUtils.clamp(Number(length), 0.05, FACADE_MAX_ROW_SIZE);
   }

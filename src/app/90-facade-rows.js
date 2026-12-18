@@ -2475,7 +2475,9 @@ function createFacadeCoordinateSettings(row, rowIndex) {
   sizeTitle.className = 'facade-coord-heading';
   sizeTitle.textContent = t('facadeSizeLength') + ' / ' + t('facadeSizeWidth');
   sizeRow.append(sizeTitle);
-  const lengthValue = Number.isFinite(Number(row.params.length)) ? Number(row.params.length) : 0;
+  const lengthValue = row.params?.elementId === 'profil-aussenecke'
+    ? (Number.isFinite(Number(row.params.rowHeight)) ? Number(row.params.rowHeight) : 0)
+    : (Number.isFinite(Number(row.params.length)) ? Number(row.params.length) : 0);
   const widthValue = Number.isFinite(Number(row.params.width)) ? Number(row.params.width) : 0;
   const lengthField = createFacadeCoordinateField(t('facadeSizeLength'), lengthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});
   const widthField = createFacadeCoordinateField(t('facadeSizeWidth'), widthValue.toFixed(3), '0.001', t('facadeSizeUnit'), () => {});

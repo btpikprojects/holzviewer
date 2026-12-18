@@ -318,6 +318,7 @@
       "color": "#383e42",
       "placement": "detail",
       "detailMode": "outer-corner",
+      "rowResize": true,
       "roughness": 0.12
     },
     {
