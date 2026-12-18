@@ -8310,9 +8310,9 @@ const GROUP_WOOD_PRESETS = {
   concrete: {
     kind: 'pbr',
     maps: {
-      diffuse: 'assets/textures/pbr/concrete/diffuse.jpg',
-      normal: 'assets/textures/pbr/concrete/normal.jpg',
-      roughness: 'assets/textures/pbr/concrete/roughness.jpg',
+      diffuse: 'assets/textures/pbr/concrete/diffuse.jpg?v=2',
+      normal: 'assets/textures/pbr/concrete/normal.jpg?v=2',
+      roughness: 'assets/textures/pbr/concrete/roughness.jpg?v=2',
     },
     roughness: 0.92,
     labelKey: 'groupShaderConcrete',
@@ -8320,11 +8320,11 @@ const GROUP_WOOD_PRESETS = {
   paving: {
     kind: 'pbr',
     maps: {
-      diffuse: 'assets/textures/pbr/paving/diffuse.jpg',
-      normal: 'assets/textures/pbr/paving/normal.jpg',
-      roughness: 'assets/textures/pbr/paving/roughness.jpg',
+      diffuse: 'assets/textures/pbr/paving/diffuse.jpg?v=2',
+      normal: 'assets/textures/pbr/paving/normal.jpg?v=2',
+      roughness: 'assets/textures/pbr/paving/roughness.jpg?v=2',
     },
-    roughness: 0.9,
+    roughness: 0.88,
     labelKey: 'groupShaderPaving',
   },
   curb: {
