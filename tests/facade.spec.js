@@ -1319,7 +1319,7 @@ test('rear wall base profile places with the base mode', async ({ page }) => {
   expect(Math.abs(result.pieces[0].minZ - result.wallZ)).toBeLessThan(0.01);
 });
 
-test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
+test('BSH4 covers the picked timber', async ({ page }) => {
   test.setTimeout(60000);
   await page.goto('/?debug');
   await page.waitForTimeout(1000);
@@ -1379,7 +1379,8 @@ test('BSH4 covers only the 440x120 Blende', async ({ page }) => {
     };
   });
 
-  expect(screen.wallHit).toBe(false);
+  // Any timber is a valid target now, including the wall panel.
+  expect(screen.wallHit).toBe(true);
 
   await page.mouse.click(screen.a.x, screen.a.y);
   await page.waitForTimeout(250);
@@ -3427,6 +3428,184 @@ test('Einlaufblech and BSH3 cap any timber and follow the clicked side with a fl
   expect(flipped).not.toBeNull();
   expect(flipped.flipCap).toBe(true);
   expect(flipped.axisZ[2]).toBeLessThan(-0.9);
+});
+
+test('opening a project with a facade keeps the loading screen until the metal is loaded', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForFunction(() => Boolean(globalThis.__holzDebug));
+  if (await page.evaluate(() => globalThis.document.body.classList.contains('library-open'))) {
+    await page.locator('#btnLibraryClose').click();
+  }
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'Wandtrapezblech' }).first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#facadeOffsetApply').click();
+  await page.waitForFunction(() => globalThis.__holzDebug?.state?.facadeMode === true);
+
+  const result = await page.evaluate(async () => {
+    const d = globalThis.__holzDebug;
+    const wallParams = {
+      elementId: 'wandtrapezblech', origin: [0, 1, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1],
+      width: 1.0839, height: 1, effectiveWidth: 1.035, count: 2, length: 2.1, bottomY: 1, offset: 0,
+      color: '#c7d0da', manualWall: true, manualHeight: 2, bottomProfile: [{ t: 0, y: 1 }, { t: 2.1, y: 1 }],
+    };
+    const wallGroup = d.buildFacadeRow(wallParams);
+    d.state.facadeRows.push({ group: wallGroup, params: wallParams });
+    // A cap row whose element geometry is not loaded yet, so the restore has a
+    // real network step to show.
+    d.state.facadeRows.push({
+      group: new d.THREE.Group(),
+      params: {
+        elementId: 'bsh3', kind: 'blende', origin: [0, 2, 0], axisX: [1, 0, 0], axisY: [0, 1, 0], axisZ: [0, 0, 1],
+        width: 3.55, height: 0.13, rowHeight: 0.13, effectiveWidth: 3.45, count: 1, length: 3.55,
+        bottomY: 2, offset: 0, color: '#383e42', strip: true, cap: true,
+      },
+    });
+    d.refreshFacadeSheets(false);
+    const snapshot = d.createFacadeSnapshot();
+    d.clearFacadeRows();
+    d.exitFacadeMode?.();
+
+    const text = async (url) => (await fetch(url)).text();
+    const objFile = new File([await text('/tests/fixtures/blende/blende.obj')], 'blende.obj');
+    const mtlFile = new File([await text('/tests/fixtures/blende/blende.mtl')], 'blende.mtl');
+
+    const loader = globalThis.document.querySelector('#loader');
+    const samples = [];
+    const timer = setInterval(() => {
+      samples.push({
+        show: loader.classList.contains('show'),
+        status: globalThis.document.querySelector('#loaderStatus')?.textContent || '',
+      });
+    }, 5);
+    await d.loadFiles([objFile, mtlFile], { facade: snapshot });
+    clearInterval(timer);
+    return {
+      samples,
+      rows: d.state.facadeRows.length,
+      sheets: d.state.facadeSheets.length,
+      loaderHidden: !loader.classList.contains('show'),
+      loaderAria: loader.getAttribute('aria-hidden'),
+      bodyLoading: globalThis.document.body.classList.contains('loading'),
+    };
+  });
+
+  const metalShown = result.samples.some((sample) => sample.show && /metall|metal/i.test(sample.status));
+  expect(metalShown).toBe(true);
+  expect(result.rows).toBe(2);
+  expect(result.sheets).toBeGreaterThanOrEqual(3);
+  expect(result.loaderHidden).toBe(true);
+  expect(result.loaderAria).toBe('true');
+  expect(result.bodyLoading).toBe(false);
+});
+
+test('BSH4 and BSH1 can be placed on any timber, not only a Blende', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/?debug');
+  await page.waitForTimeout(1000);
+  await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/blende/blende.obj',
+    'tests/fixtures/blende/blende.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  if (await page.locator('#elementsPanel').evaluate((el) => el.classList.contains('open'))) {
+    await page.locator('#btnCloseElements').click();
+  }
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'BSH4' }).first().click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeBlendeMode === true,
+    null,
+    { timeout: 15000 },
+  );
+
+  // The wall panel is not Blende-shaped, but it is timber and can host rows.
+  const probe = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.state.autoRotate = false;
+    d.controls.autoRotate = false;
+    d.controls.enableDamping = false;
+    d.controls.enabled = false;
+    d.state.tween = null;
+    d.state.customOrbit = null;
+    d.state.zoomTargetDistance = null;
+    const wall = d.state.elements.find((element) => /wand|wall/i.test(element.group?.label || ''))
+      || d.state.elements.find((element) => !d.state.facadeConcreteTargets?.includes(element));
+    const box = new d.THREE.Box3().setFromObject(wall.object);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const project = (point) => {
+      const view = point.clone().project(d.camera);
+      return {
+        x: rect.left + (view.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-view.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+    const a = project(new d.THREE.Vector3(box.min.x + 1.5, box.min.y + 1, box.max.z - 0.001));
+    const b = project(new d.THREE.Vector3(box.min.x + 3.5, box.min.y + 1, box.max.z - 0.001));
+    const hit = d.pickFacadeBlendePoint(a.x, a.y);
+    const end = d.pickFacadeBlendePoint(b.x, b.y);
+    d.createFacadeBlendeRow(hit, hit ? end : null);
+    const row = d.state.facadeRows[0];
+    return {
+      wallName: wall.name,
+      hit: hit ? { element: hit.element?.name || null, normal: hit.normal.toArray().map((v) => +v.toFixed(3)) } : null,
+      end: end ? { element: end.element?.name || null } : null,
+      isBlendeShaped: hit ? d.state.facadeBlendeTargets.includes(hit.element) : null,
+      row: row ? {
+        elementId: row.params.elementId,
+        axisX: row.params.axisX,
+        length: row.params.length,
+        rowHeight: row.params.rowHeight,
+      } : null,
+    };
+  });
+  expect(probe.hit?.element).toBe(probe.wallName);
+  expect(probe.end?.element).toBe(probe.wallName);
+  expect(probe.isBlendeShaped).toBe(false);
+  expect(probe.hit?.normal[2]).toBeGreaterThan(0.9);
+  expect(probe.row?.elementId).toBe('bsh4');
+  expect(probe.row?.axisX[0]).toBeCloseTo(1, 3);
+  expect(probe.row?.length).toBeCloseTo(2, 1);
+  expect(probe.row?.rowHeight).toBeGreaterThan(1);
+
+  // The strip element BSH1 uses the same generalized picker.
+  await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    d.clearFacadeRows();
+  });
+  await page.locator('#btnFacade').click();
+  await page.waitForTimeout(1200);
+  await page.locator('.facade-card').filter({ hasText: 'BSH1' }).first().click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug?.state?.facadeBlendeMode === true
+      && globalThis.__holzDebug?.state?.facadeElement?.id === 'bsh1',
+    null,
+    { timeout: 15000 },
+  );
+  const strip = await page.evaluate(() => {
+    const d = globalThis.__holzDebug;
+    const wall = d.state.elements.find((element) => /wand|wall/i.test(element.group?.label || ''));
+    const box = new d.THREE.Box3().setFromObject(wall.object);
+    const rect = d.renderer.domElement.getBoundingClientRect();
+    const view = new d.THREE.Vector3(box.min.x + 2, box.min.y + 1, box.max.z - 0.001).project(d.camera);
+    const x = rect.left + (view.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-view.y * 0.5 + 0.5) * rect.height;
+    const hit = d.pickFacadeBlendePoint(x, y);
+    return hit ? { element: hit.element?.name || null } : null;
+  });
+  expect(strip?.element).toBe('Wall');
 });
 
 test('Detail 4 runs along the side of a 60x40 post', async ({ page }) => {

@@ -926,6 +926,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
     batch.receiveShadow = shadowsActive();
   }
   refreshShadowDecorations();
+  scheduleWalkAssetsPreload();
 }
 
 function createAssetManager(files, urls, blobUrls) {
@@ -1338,11 +1339,22 @@ async function handleFiles(rawFiles, context = {}) {
   state.libraryProject = context.libraryProject || null;
   if (!context.facade) return;
 
+  showLoader({ name: t('facadeLoadingTitle'), size: 0 });
+  setLoaderStatus(t('facadeLoadingMetal'));
+  setRing(8, true);
   try {
-    await restoreFacadeProject(context.facade);
+    await restoreFacadeProject(context.facade, {
+      onProgress: ({ loaded, total }) => {
+        if (!total) return;
+        setRing(8 + 92 * Math.min(loaded / total, 1), false);
+        setLoaderStatus(t('facadeLoadingMetalProgress', { n: loaded, total }));
+      },
+    });
   } catch (error) {
     console.warn('Could not restore the saved facade', error);
     toast(t('facadeRestoreFailed'), 'warn', 4200);
+  } finally {
+    hideLoader();
   }
 }
 

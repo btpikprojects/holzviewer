@@ -86,6 +86,7 @@
       "color": "#383e42",
       "placement": "cap",
       "anchor": "top",
+      "capFlip": true,
       "roughness": 0.12
     },
     {
@@ -101,6 +102,7 @@
       "anchor": "top",
       "capLift": 0.0035,
       "capInset": 0.12,
+      "capFlip": true,
       "roughness": 0.12
     },
     {

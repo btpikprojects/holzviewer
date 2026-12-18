@@ -4717,7 +4717,7 @@ function createFacadeSnapshot() {
   });
 }
 
-async function restoreFacadeProject(facade) {
+async function restoreFacadeProject(facade, options = {}) {
   let payload = null;
   try {
     payload = normalizeFacadePayload(facade);
@@ -4729,6 +4729,9 @@ async function restoreFacadeProject(facade) {
 
   await loadFacadeElements();
   const elementsById = new Map((state.facadeElements || []).map((element) => [element.id, element]));
+  const neededIds = [...new Set(payload.rows.map((row) => row.elementId))]
+    .filter((id) => elementsById.has(id));
+  const total = neededIds.length;
   const loadedElements = new Set();
   const validRows = [];
   let skipped = 0;
@@ -4740,9 +4743,11 @@ async function restoreFacadeProject(facade) {
       continue;
     }
     if (!loadedElements.has(element.id)) {
+      options.onProgress?.({ loaded: loadedElements.size, total, elementId: element.id });
       try {
         await ensureFacadeElement(element);
         loadedElements.add(element.id);
+        options.onProgress?.({ loaded: loadedElements.size, total, elementId: element.id });
       } catch (error) {
         console.warn('Could not load a facade element', error);
         skipped += 1;

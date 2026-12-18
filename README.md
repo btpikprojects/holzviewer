@@ -37,7 +37,7 @@ Viewer feature code is split into ordered source parts in `src/app/` and concate
 
 ## Importing projects
 
-Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed.
+Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed. Opening a saved project with a facade keeps the loading screen up (with a progress ring and the current metal element) until every facade element of the project has been fetched and rebuilt.
 
 The token must be a fine-grained personal access token for `btpikprojects/holzviewer` with:
 
@@ -96,6 +96,8 @@ Trapezblech Dach automatic placement now uses the first visible purlin: in model
 
 BSH3 and Einlaufblech can cap any visible timber, not only a Blende: click any point on the member and the profile sits on its top edge, following the member's real direction even when it is rotated in plan. The side of the board that was clicked decides which way the profile points; the `Развернуть` button in the HUD (during placement) or in the row settings flips a placed row around. Both still repeat with their overlap and keep cuts, handles and save/restore.
 
+BSH4 and BSH1 rows can also be placed on any visible timber, not only on Blende-shaped boards: the picker accepts every non-concrete model element with a usable vertical face, and follows the member's real direction for rotated boards.
+
 Selecting any facade row/detail shows a bottom action panel: `Переместить`, `Длина/ширина`, `Поворот`, and `Подрез`. Move shows only a green universal up/down handle pair and hides the existing type-specific handles; Length/width restores the row's own handles; Rotate shows three 3D rings for the row's local X/Y/Z axes and adds X/Y/Z degree fields to the expanded coordinates section. Detail length groups get a group rotation block that rotates every row in the group. Rotation is around the row centre, keeps cuts attached, and is one undo step per ring drag or numeric apply. Every facade row, including Torblechkappe, Torblende, Detail, corner, wall, base, and roof, can be moved, rotated, and cut. The expanded row settings include world X/Y/Z coordinates in metres and local X/Y/Z in millimetres along that row's axes, plus numeric length/width. Numeric edits move only the selected facade row and are one undo step; saved projects are not migrated or changed until an edit is applied.
 
 After a Move, Length/width, or Rotate handle drag, the row change panel opens with the delta just applied in millimetres or degrees. Typing another value rebuilds the change from the pre-drag state, so the drag and panel edit remain one undo step; Enter, Close, or a click outside commits, while Esc or Ctrl+Z cancels and restores the pre-drag row. Numeric fields in the expanded settings do not open this panel. The rotation rings use a radius of 8% of the row's largest base dimension, clamped to 0.08–0.7 m (about five times smaller than before), with unchanged screen-space line thickness.
@@ -117,6 +119,8 @@ A placed camera or mount can be selected by clicking it in 3D; after deselecting
 ## Walk mode
 
 `F` enters walk mode in first person on a sidewalk around the model. Movement uses `WASD` or the arrow keys, `Shift` runs, the mouse looks around, `Space` jumps, `V` (or the HUD view button) switches between first and third person, and `Esc` exits. Watch for the `E` hint near the Porsche Taycan GTS: `E` gets in and out; while driving `W` accelerates, `S` brakes/reverses, `A`/`D` steer, and `V` switches between the cockpit and chase views. The player has gravity, lands back on floors and collider tops, and can step over curbs up to 32 cm.
+
+The walk character and the Porsche are preloaded in the background (idle callback a couple of seconds after a model loads), so entering walk mode shows them right away instead of waiting for their GLB download and parse. The preload is skipped on `?debug` pages so the automated test suite stays deterministic.
 
 Walk collision is built when entering walk mode from the actual visible triangles of all model meshes in `state.elements` and all visible, non-proxy facade sheets. Hidden elements, hidden rows/sheets and proxies are skipped, and clipped facade sheets (including 100 m gable blanks and cut profiles) are clipped per triangle before collision. Players move as a 24 cm radius cylinder against the triangle mesh with a uniform spatial grid and vertical support rays, so openings, gaps and rotated shapes stay passable while walls, posts and sheets block exactly where their meshes are. Movement is resolved per axis with wall sliding, curb step-up and landing on mesh surfaces.
 

@@ -822,8 +822,7 @@ function setWalkAnimation(name) {
 }
 
 function ensureWalkCharacter() {
-  if (walkCharacterLoadPromise) return walkCharacterLoadPromise;
-  const loader = new GLTFLoader();
+  if (walkCharacterLoadPromise) return walkCharacterLoadPromise;  const loader = new GLTFLoader();
   const animationDataPromise = fetch(WALK_ANIMATIONS_URL)
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
@@ -896,6 +895,31 @@ function ensureWalkCharacter() {
     return null;
   });
   return walkCharacterLoadPromise;
+}
+
+let walkAssetsPreloadStarted = false;
+
+// Warm the walk assets while the app is idle so entering walk mode shows the
+// character and the car immediately instead of after their download and parse.
+function preloadWalkAssets() {
+  if (walkAssetsPreloadStarted) return;
+  walkAssetsPreloadStarted = true;
+  ensureWalkCar();
+  ensureWalkCharacter();
+}
+
+function scheduleWalkAssetsPreload() {
+  // Debug pages are used by the automated tests; preloading there would make
+  // every test page download the walk assets.
+  if (new URLSearchParams(location.search).has('debug')) return;
+  if (walkAssetsPreloadStarted) return;
+  setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => preloadWalkAssets(), { timeout: 5000 });
+    } else {
+      preloadWalkAssets();
+    }
+  }, 2500);
 }
 
 function requestWalkJump() {

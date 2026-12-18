@@ -6,7 +6,9 @@ import { hideToast } from './toast.js';
 export function showLoader(file) {
   hideToast();
   document.body.classList.add('loading');
-  dom.loaderFile.textContent = `${file.name} · ${formatBytes(file.size)}`;
+  dom.loaderFile.textContent = file.size
+    ? `${file.name} · ${formatBytes(file.size)}`
+    : file.name;
   dom.loaderNote.textContent = file.size > 120 * 1024 * 1024
     ? 'Большой файл — разбор может занять несколько минут.'
     : '';

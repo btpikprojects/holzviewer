@@ -456,8 +456,37 @@ test('walk mode spawns the Porsche Taycan GTS and E enters/exits it', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('walk mode keeps working when the car model fails to load', async ({ page }) => {
+test('walk character and car preload in the background after a model loads', async ({ page }) => {
   test.setTimeout(90000);
+  const requests = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (/business-man\.glb|porsche-taycan-gts\.glb|mixamo-animations\.json/.test(url)) {
+      requests.push(url.split('/').pop().split('?')[0]);
+    }
+  });
+  // No ?debug: the preload is skipped on debug pages so the test suite stays
+  // deterministic, exactly like the deployed site.
+  await page.goto('/');
+  const overlay = page.locator('#libraryOverlay');
+  if (await overlay.isVisible()) await page.locator('#btnLibraryClose').click();
+  await page.locator('#fileInput').setInputFiles([
+    'tests/fixtures/gable/gable.obj',
+    'tests/fixtures/gable/gable.mtl',
+  ]);
+  await expect(page.locator('body')).toHaveClass(/has-model/);
+  await expect.poll(
+    () => requests.filter((name) => name === 'porsche-taycan-gts.glb').length,
+    { timeout: 25000 },
+  ).toBe(1);
+  await expect.poll(
+    () => requests.filter((name) => name === 'business-man.glb').length,
+    { timeout: 25000 },
+  ).toBe(1);
+  expect(requests).toContain('mixamo-animations.json');
+});
+
+test('walk mode keeps working when the car model fails to load', async ({ page }) => {  test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/assets/vehicles/porsche-taycan-gts.glb', (route) => route.fulfill({

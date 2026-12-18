@@ -490,16 +490,16 @@ function pickFacadeBlendePoint(clientX, clientY) {
   if (x < -1 || x > 1 || y < -1 || y > 1) return null;
 
   facadeRaycaster.setFromCamera(new THREE.Vector2(x, y), camera);
-  const targets = (state.facadeBlendeTargets || [])
-    .filter((element) => element.object && isEffectivelyVisible(element.object))
-    .map((element) => element.object);
+  // BSH1/BSH4 can be placed on any visible timber, not only Blende-shaped
+  // boards: every non-concrete model element is a candidate.
+  const targets = elementPickTargets();
   if (!targets.length) return null;
 
   const hits = facadeRaycaster.intersectObjects([...new Set(targets)], true);
   for (const rawHit of hits) {
     if (!rawHit.face) continue;
     const element = facadeElementForHit(rawHit);
-    if (!element || !state.facadeBlendeTargets?.includes(element)) continue;
+    if (!element || state.facadeConcreteTargets?.includes(element)) continue;
 
     const resolved = resolveBatchedHit(rawHit);
     if (!resolved.object?.isMesh || !resolved.face) continue;
@@ -518,9 +518,12 @@ function pickFacadeBlendePoint(clientX, clientY) {
 
     // Only the long front/back faces are usable; the small end caps would
     // start a row across the board instead of along it.
-    const longAxis = size.x >= size.z
-      ? new THREE.Vector3(1, 0, 0)
-      : new THREE.Vector3(0, 0, 1);
+    const board = facadeTopCapBoardFrame(resolved.object);
+    const longAxis = board?.axis?.clone?.()
+      || (size.x >= size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1));
+    longAxis.y = 0;
+    if (longAxis.lengthSq() < 1e-8) continue;
+    longAxis.normalize();
     if (Math.abs(normal.dot(longAxis)) > 0.35) continue;
 
     const point = rawHit.point.clone();
