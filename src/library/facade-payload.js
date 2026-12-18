@@ -203,12 +203,23 @@ function normalizeRow(value, index) {
     }
     if (value.stretch === true) row.stretch = true;
     if (value.swapLegs === true || value.extendShortLeg === true) row.swapLegs = true;
+    if (value.centeredTopCap === true) row.centeredTopCap = true;
+    if (value.sheetTrim === true) row.sheetTrim = true;
+    if (value.flipCap === true) row.flipCap = true;
     if (value.height != null) {
       row.height = normalizePositive(value.height, `row ${index} height`);
     }
     if (value.cornerBendAngle != null) {
       const bend = normalizeFinite(value.cornerBendAngle, `row ${index} cornerBendAngle`);
       if (Math.abs(bend) > 1e-6) row.cornerBendAngle = bend;
+    }
+    if (value.capBendPos != null) {
+      const bend = normalizeFinite(value.capBendPos, `row ${index} capBendPos`);
+      if (Math.abs(bend) > 1e-6) row.capBendPos = bend;
+    }
+    if (value.capBendNeg != null) {
+      const bend = normalizeFinite(value.capBendNeg, `row ${index} capBendNeg`);
+      if (Math.abs(bend) > 1e-6) row.capBendNeg = bend;
     }
     const blendeCutPlanes = normalizeCutPlanes(value, `row ${index}`);
     if (blendeCutPlanes.length) row.cutPlanes = blendeCutPlanes;
