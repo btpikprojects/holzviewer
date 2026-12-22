@@ -1,5 +1,6 @@
 // Pure triangle-mesh duplicate and intersection detection used by the clash audit.
 // No DOM or three.js dependencies: inputs are world-space triangles in metres.
+// detectIntersections accepts optional exclude keys and an ignore(a, b) predicate.
 
 const AREA2_EPS = 1e-16;
 const PLANE_EPS = 1e-9;
@@ -544,6 +545,23 @@ function edgeInsideDepth(fromSet, intoSet) {
       if (d > best) best = d;
     }
   }
+
+  // Shallow crossings can hide aligned partial overlaps where every boundary
+  // sample of fromSet lies on intoSet's surface (same cross-section shifted
+  // along an axis). Sample triangle centroids only when nothing deeper was
+  // found yet so the common case stays fast.
+  if (best < 0.002) {
+    for (let i = 0; i < fromSet.count; i++) {
+      const fo = i * 9;
+      const px = (FT[fo] + FT[fo + 3] + FT[fo + 6]) / 3;
+      const py = (FT[fo + 1] + FT[fo + 4] + FT[fo + 7]) / 3;
+      const pz = (FT[fo + 2] + FT[fo + 5] + FT[fo + 8]) / 3;
+      if (!pointStrictlyInsideBox(intoSet, px, py, pz, 1e-6)) continue;
+      if (!pointInsideSet(intoSet, px, py, pz)) continue;
+      const d = distancePointToSet(intoSet, px, py, pz);
+      if (d > best) best = d;
+    }
+  }
   return best;
 }
 
@@ -649,6 +667,7 @@ function testElementPair(A, B, indexA, indexB, tol) {
 export function detectIntersections(sets, {
   tolerance = INTERSECTION_TOLERANCE,
   exclude = null,
+  ignore = null,
 } = {}) {
   const tol = Math.max(0, Number(tolerance) || 0);
   const n = sets.length;
@@ -677,6 +696,7 @@ export function detectIntersections(sets, {
       if (B.max[2] <= A.min[2] + AABB_EPS || A.max[2] <= B.min[2] + AABB_EPS) continue;
       const lo = Math.min(i, j); const hi = Math.max(i, j);
       if (exclude && exclude.has(lo * n + hi)) continue;
+      if (ignore && ignore(lo, hi)) continue;
       const pair = testElementPair(A, B, lo, hi, tol);
       if (pair) results.push(pair);
     }

@@ -127,6 +127,17 @@ test('fully contained elements are found through inside vertices', () => {
   assert.deepEqual(detectIntersections(sets, { tolerance: 0.9 }), []);
 });
 
+test('aligned partial overlap keeps a positive depth', () => {
+  const sets = setsOf(
+    boxTriangles(0, 0, 0, 2, 1, 1),
+    boxTriangles(1, 0, 0, 2, 1, 1),
+  );
+  const pairs = detectIntersections(sets, { tolerance: 0.001 });
+  assert.equal(pairs.length, 1);
+  assert.ok(pairs[0].depth > 0.3, `depth ${pairs[0].depth}`);
+  assert.ok(pairs[0].segments.length > 0);
+});
+
 test('excluded pair keys are skipped', () => {
   const sets = setsOf(
     boxTriangles(0, 0, 0, 2, 0.2, 0.2),
@@ -134,4 +145,6 @@ test('excluded pair keys are skipped', () => {
   );
   const exclude = new Set([0 * 2 + 1]);
   assert.deepEqual(detectIntersections(sets, { exclude }), []);
+  assert.equal(detectIntersections(sets, { ignore: (a, b) => a === 0 && b === 1 }).length, 0);
+  assert.equal(detectIntersections(sets, { ignore: () => false }).length, 1);
 });

@@ -23,10 +23,9 @@ visible `state.elements` entries of every group kind participate.
   the same modes (ignored while typing or in modal overlays, consistent with
   existing shortcuts).
 - **Duplicates**: two visible elements are a duplicate pair when their
-  world-space bounding boxes differ by at most 1 mm on every side, they have
-  the same triangle count and their unique world vertex sets match within
-  1 mm. Pairs collapse into groups (union-find). Duplicate groups are excluded
-  from the intersection report.
+  world-space bounding boxes differ by at most 1 mm on every side and their
+  unique world vertex sets match within 1 mm. Pairs collapse into groups
+  (union-find). Duplicate groups are excluded from the intersection report.
 - **Intersections**: triangle-triangle narrow phase for AABB-overlapping
   visible element pairs. Surfaces that only touch/coincide are not reported.
   A pair is reported only when its penetration depth is greater than the
@@ -36,6 +35,11 @@ visible `state.elements` entries of every group kind participate.
   other (inside-edge interval midpoints and inside vertices), in metres.
   Fully contained elements (no surface crossing) are detected through their
   inside vertices. For tolerance 0 the depth filter is skipped.
+  OSB-on-wood pairs are skipped: OSB elements (the `OSB` group, `Board…`
+  names, names containing `OSB`, e.g. `Floor layer T1 OSB 22mm`) are not
+  reported against wood elements (non-OSB, non-concrete, non-opening,
+  non-service objects). OSB-on-OSB intersections stay; duplicates are not
+  affected.
 - **Duplicate overlay**: every element in a duplicate group gets a violet
   (`#b46bff`) outline visible through geometry plus a translucent violet tint,
   built from its meshes' world matrices (same approach as selection outline).
@@ -58,7 +62,8 @@ visible `state.elements` entries of every group kind participate.
     active schedules a debounced refresh of active results, overlays and panel;
   - loading another model resets both modes, overlays, panel and cached
     results; cached world triangles are keyed by element identity (`WeakMap`)
-    and reused across runs;
+    and reused across runs; strict crossing pairs are computed once with their
+    depths and the millimetre tolerance only re-filters that cached list;
   - language switching relabels rail buttons, panel headings, empty states,
     tolerance label and row formatting.
 

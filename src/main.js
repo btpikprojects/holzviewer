@@ -33762,12 +33762,36 @@ function clashExcludeSet(groups, entryCount) {
   return exclude;
 }
 
+function isClashOsbElement(element) {
+  if (!element) return false;
+  if (element.group?.key === 'osb' || /^osb$/i.test(element.group?.label || '')) return true;
+  const name = String(element.name || '');
+  return /^board(?:$|[^a-z])/i.test(name) || /\bosb\b/i.test(name);
+}
+
+function isClashWoodElement(element) {
+  if (!element || isClashOsbElement(element)) return false;
+  if (state.facadeConcreteTargets?.includes(element)) return false;
+  if (state.facadeTorblechConcreteTargets?.includes(element)) return false;
+  const name = String(element.name || '').trim();
+  if (/^(door|window)$/i.test(name)) return false;
+  if (/^3d\s*object\b/i.test(name)) return false;
+  if (/shape$/i.test(name)) return false;
+  return true;
+}
+
+function isClashOsbWoodPair(a, b) {
+  return (isClashOsbElement(a) && isClashWoodElement(b))
+    || (isClashOsbElement(b) && isClashWoodElement(a));
+}
+
 function runClashIntersections(entries, duplicates) {
   const sets = entries.map((entry) => entry.set);
   const exclude = clashExcludeSet(duplicates.groups, entries.length);
+  const ignore = (a, b) => isClashOsbWoodPair(entries[a].element, entries[b].element);
   // Compute every strict crossing once with its depth; the millimetre
   // tolerance is then only a cheap filter so edits stay instant.
-  const rawPairs = detectIntersections(sets, { tolerance: 0, exclude });
+  const rawPairs = detectIntersections(sets, { tolerance: 0, exclude, ignore });
   const pairs = rawPairs.map((pair) => ({
     a: entries[pair.a].element,
     b: entries[pair.b].element,

@@ -94,10 +94,13 @@ The right-hand tool rail has two audit buttons (enabled once a model is loaded):
   a row click focuses both objects. Changing the tolerance re-filters cached
   results instantly.
 
-Duplicate pairs are excluded from the intersection list. Hidden objects (eye
-off) are skipped; hiding or showing objects while a tool is active refreshes
-results automatically. Loading another model clears both tools and overlays;
-the audit panel's close button or `Esc` turns them off.
+Duplicate pairs are excluded from the intersection list, and OSB-on-timber
+pairs are skipped there as well: OSB elements (the `OSB` group, `Board…`
+names and names containing `OSB`, e.g. `Floor layer T1 OSB 22mm`) are not
+reported against wood elements; OSB-on-OSB and duplicates still are. Hidden
+objects (eye off) are skipped; hiding or showing objects while a tool is
+active refreshes results automatically. Loading another model clears both
+tools and overlays; the audit panel's close button or `Esc` turns them off.
 
 ## Facade behavior
 
