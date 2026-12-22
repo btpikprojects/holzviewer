@@ -16,7 +16,6 @@ test('site branding uses ParkPlan Studio across the page and UI strings', () => 
   assert.ok(!html.includes('DAE Studio'), 'index.html should not keep the old DAE Studio brand');
   for (const path of [
     'src/app/20-layout-help.js',
-    'src/app/80-elements-panel.js',
     'src/app/91-facade-mode.js',
   ]) {
     const source = read(path);

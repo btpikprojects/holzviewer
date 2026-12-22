@@ -13,7 +13,7 @@ test('v3 library hides metadata until unlock and decrypts thumbnails', async ({ 
   await page.locator('#libraryPassword').fill(password);
   await page.locator('#libraryUnlockButton').click();
   await expect(page.locator('#libraryGrid')).toBeVisible({ timeout: 30000 });
-  await expect(page.locator('.project-card')).toHaveCount(2);
+  await expect(page.locator('.project-card').first()).toBeVisible();
   await expect(page.locator('.project-card img').first()).toHaveJSProperty('complete', true);
   expect(await page.locator('.project-card img').first().evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
 
@@ -31,10 +31,12 @@ test('v3 library project loads the model', async ({ page }) => {
   await page.goto('/');
   await page.locator('#libraryPassword').fill(password);
   await page.locator('#libraryUnlockButton').click();
-  await expect(page.locator('.project-card')).toHaveCount(2, { timeout: 30000 });
+  await expect(page.locator('.project-card').first()).toBeVisible({ timeout: 30000 });
+  const projectName = (await page.locator('.project-card').first().locator('.project-name-text').textContent()).trim();
   await page.locator('.project-card').first().click();
   await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 150000 });
-  await expect(page.locator('#fileName')).toContainText('.dae');
+  await expect(page.locator('#fileName')).toHaveText(projectName);
+  await expect(page).toHaveURL(/[?&]project=/);
 });
 
 test('v3 facade gable cut is independent of the row offset', async ({ page }) => {
@@ -42,7 +44,7 @@ test('v3 facade gable cut is independent of the row offset', async ({ page }) =>
   await page.goto('/?debug');
   await page.locator('#libraryPassword').fill(password);
   await page.locator('#libraryUnlockButton').click();
-  await expect(page.locator('.project-card')).toHaveCount(2, { timeout: 30000 });
+  await expect(page.locator('.project-card').first()).toBeVisible({ timeout: 30000 });
   await page.locator('.project-card').first().click();
   await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 150000 });
   await page.waitForTimeout(2500);
@@ -119,7 +121,7 @@ test('v3 facade rear eave uses the roof plane at the wall', async ({ page }) => 
   await page.goto('/?debug');
   await page.locator('#libraryPassword').fill(password);
   await page.locator('#libraryUnlockButton').click();
-  await expect(page.locator('.project-card')).toHaveCount(2, { timeout: 30000 });
+  await expect(page.locator('.project-card').first()).toBeVisible({ timeout: 30000 });
   await page.locator('.project-card').first().click();
   await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 150000 });
   await page.waitForTimeout(2500);

@@ -118,6 +118,7 @@ function animate(now) {
 
 const app = {
   loadFiles: handleFiles,
+  updateFileHeading,
   createFacadeSnapshot,
   restoreFacadeProject,
   captureFacadeThumbnail,

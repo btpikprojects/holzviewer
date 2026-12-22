@@ -27,6 +27,11 @@ import {
   detectIntersections,
 } from './core/clash-detection.js';
 import {
+  buildProjectLink,
+  copyText,
+  syncProjectUrl,
+} from './core/share-link.js';
+import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
   IMAGE_FILE,

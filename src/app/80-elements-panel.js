@@ -878,6 +878,8 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
 
   state.hasModel = true;
   state.fileName = modelFile.name;
+  state.libraryProject = state.pendingLibraryProject || null;
+  state.pendingLibraryProject = null;
   state.radius = info.radius;
   state.height = info.height;
   state.size.copy(info.size);
@@ -908,7 +910,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   controls.update();
   flyTo(fit.position, fit.target, 1050);
 
-  dom.fileName.textContent = modelFile.name;
+  updateFileHeading();
   state.fileSize = modelFile.size;
   state.materialModeKey = materialMode.includes('DAE') ? 'materialsDae' : materialMode.includes('MTL') ? 'materialsMtl' : 'studioMaterial';
   state.meshCount = info.meshes;
@@ -920,7 +922,6 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   dom.dimensions.textContent =
     `${formatDimension(info.size.x)} × ${formatDimension(info.size.y)} × ${formatDimension(info.size.z)}`;
 
-  document.title = `${modelFile.name} - ParkPlan Studio`;
   decoGroup.visible = false;
   document.body.classList.add('has-model');
   dom.emptyState.setAttribute('aria-hidden', 'true');
@@ -1346,18 +1347,18 @@ async function handleFiles(rawFiles, context = {}) {
   if (!models.length) {
     if (state.hasModel && state.currentModelFile && state.currentFiles) {
       const merged = mergeFileSets(state.currentFiles, files);
-      await loadModel(state.currentModelFile, merged);
-      return;
+      return (await loadModel(state.currentModelFile, merged)) === true;
     }
     toast('Нужен файл .dae. Можно перетащить его вместе с текстурами или выбрать папку целиком.', 'warn', 6000);
-    return;
+    return false;
   }
 
+  state.pendingLibraryProject = context.libraryProject || null;
   const loaded = await loadModel(models[0], files);
-  if (!loaded) return;
+  state.pendingLibraryProject = null;
+  if (!loaded) return false;
 
-  state.libraryProject = context.libraryProject || null;
-  if (!context.facade) return;
+  if (!context.facade) return true;
 
   showLoader({ name: t('facadeLoadingTitle'), size: 0 });
   setLoaderStatus(t('facadeLoadingMetal'));
@@ -1376,6 +1377,7 @@ async function handleFiles(rawFiles, context = {}) {
   } finally {
     hideLoader();
   }
+  return true;
 }
 
 function downloadPreview() {

@@ -101,6 +101,33 @@ function updateFileSub() {
   dom.fileSub.textContent = `${formatBytes(state.fileSize)} · ${t(state.materialModeKey)}`;
 }
 
+function updateProjectLinkUi() {
+  if (!dom.btnProjectLink) return;
+  const project = state.libraryProject;
+  const linkable = Boolean(state.hasModel && project?.id);
+  dom.btnProjectLink.hidden = !linkable;
+  const label = t('libraryCopyLink');
+  dom.btnProjectLink.title = label;
+  dom.btnProjectLink.setAttribute(
+    'aria-label',
+    linkable && project?.name ? `${label}: ${project.name}` : label,
+  );
+}
+
+/**
+ * The bottom file card shows the library project name for library projects
+ * and falls back to the model file name for locally opened files.
+ */
+function updateFileHeading() {
+  const project = state.libraryProject;
+  const title = project?.name || state.fileName || 'model';
+  dom.fileName.textContent = title;
+  dom.fileName.title = title;
+  document.title = `${title} - ParkPlan Studio`;
+  updateProjectLinkUi();
+  syncProjectUrl(project?.id || null);
+}
+
 function setFilebarCollapsed(collapsed) {
   dom.filebar.classList.toggle('collapsed', collapsed);
   dom.btnFileToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -356,6 +383,7 @@ function applyLanguage() {
   document.querySelector('.drop-inner span').textContent = t('dropSub');
 
   updateFileSub();
+  updateProjectLinkUi();
   for (const group of state.elementGroups) syncGroupShaderUi(group);
   if (dom.elementsSearch.value.trim()) applyElementSearch();
   else updatePanelMeta();

@@ -27,6 +27,20 @@ dom.btnFileToggle.addEventListener('click', () => {
   setFilebarCollapsed(!dom.filebar.classList.contains('collapsed'));
 });
 
+if (dom.btnProjectLink) {
+  dom.btnProjectLink.addEventListener('click', async () => {
+    const projectId = state.libraryProject?.id;
+    if (!projectId) return;
+    const url = buildProjectLink(location.href, projectId);
+    const ok = await copyText(url);
+    toast(
+      ok ? t('libraryLinkCopied') : t('libraryLinkCopyFailed'),
+      ok ? 'ok' : 'warn',
+      3000,
+    );
+  });
+}
+
 dom.btnHelp.addEventListener('click', () => setHelpOpen(true));
 dom.btnHelpClose.addEventListener('click', () => setHelpOpen(false));
 dom.btnHelpDone.addEventListener('click', () => setHelpOpen(false));

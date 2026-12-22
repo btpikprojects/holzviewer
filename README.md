@@ -35,6 +35,27 @@ True ES modules live in:
 
 Viewer feature code is split into ordered source parts in `src/app/` and concatenated because it shares a large amount of state and rendering context. Further extraction can be done incrementally.
 
+## Project links and project names
+
+Every library card has a copy-link button (chain icon next to rename), and the
+bottom file card has the same button whenever the open model came from the
+library. A link is the current page URL with `?project=<project id>`.
+
+Opening a `?project=<id>` link:
+
+- with the library password remembered on this computer (`Запомнить на этом
+  компьютере`), loads the project automatically without opening the library;
+- otherwise shows the library lock screen; after entering the password the
+  requested project opens automatically, without picking the card in the grid;
+- for an unknown id shows a warning and leaves the unlocked library open; the
+  invalid `project` query parameter is removed.
+
+The address bar stays in sync with the loaded project: `?project=<id>` is set
+when a library project opens and cleared when a local file is opened. The
+bottom file card and page title show the library project name for library
+projects and the model file name for locally opened files; renaming the current
+project or saving a facade project updates the displayed name.
+
 ## Importing projects
 
 Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed. Opening a saved project with a facade keeps the loading screen up (with a progress ring and the current metal element) until every facade element of the project has been fetched and rebuilt.

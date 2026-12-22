@@ -105,6 +105,7 @@ export const state = {
   libraryUnlocking: false,
   libraryLoading: false,
   libraryProject: null,
+  pendingLibraryProject: null,
   libraryDbPromise: null,
   facadeMode: false,
   facadeOpen: false,

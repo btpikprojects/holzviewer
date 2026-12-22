@@ -30,6 +30,11 @@ import {
   detectIntersections,
 } from './core/clash-detection.js';
 import {
+  buildProjectLink,
+  copyText,
+  syncProjectUrl,
+} from './core/share-link.js';
+import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
   IMAGE_FILE,
@@ -10152,6 +10157,33 @@ function updateFileSub() {
   dom.fileSub.textContent = `${formatBytes(state.fileSize)} · ${t(state.materialModeKey)}`;
 }
 
+function updateProjectLinkUi() {
+  if (!dom.btnProjectLink) return;
+  const project = state.libraryProject;
+  const linkable = Boolean(state.hasModel && project?.id);
+  dom.btnProjectLink.hidden = !linkable;
+  const label = t('libraryCopyLink');
+  dom.btnProjectLink.title = label;
+  dom.btnProjectLink.setAttribute(
+    'aria-label',
+    linkable && project?.name ? `${label}: ${project.name}` : label,
+  );
+}
+
+/**
+ * The bottom file card shows the library project name for library projects
+ * and falls back to the model file name for locally opened files.
+ */
+function updateFileHeading() {
+  const project = state.libraryProject;
+  const title = project?.name || state.fileName || 'model';
+  dom.fileName.textContent = title;
+  dom.fileName.title = title;
+  document.title = `${title} - ParkPlan Studio`;
+  updateProjectLinkUi();
+  syncProjectUrl(project?.id || null);
+}
+
 function setFilebarCollapsed(collapsed) {
   dom.filebar.classList.toggle('collapsed', collapsed);
   dom.btnFileToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -10407,6 +10439,7 @@ function applyLanguage() {
   document.querySelector('.drop-inner span').textContent = t('dropSub');
 
   updateFileSub();
+  updateProjectLinkUi();
   for (const group of state.elementGroups) syncGroupShaderUi(group);
   if (dom.elementsSearch.value.trim()) applyElementSearch();
   else updatePanelMeta();
@@ -14562,6 +14595,8 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
 
   state.hasModel = true;
   state.fileName = modelFile.name;
+  state.libraryProject = state.pendingLibraryProject || null;
+  state.pendingLibraryProject = null;
   state.radius = info.radius;
   state.height = info.height;
   state.size.copy(info.size);
@@ -14592,7 +14627,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   controls.update();
   flyTo(fit.position, fit.target, 1050);
 
-  dom.fileName.textContent = modelFile.name;
+  updateFileHeading();
   state.fileSize = modelFile.size;
   state.materialModeKey = materialMode.includes('DAE') ? 'materialsDae' : materialMode.includes('MTL') ? 'materialsMtl' : 'studioMaterial';
   state.meshCount = info.meshes;
@@ -14604,7 +14639,6 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   dom.dimensions.textContent =
     `${formatDimension(info.size.x)} × ${formatDimension(info.size.y)} × ${formatDimension(info.size.z)}`;
 
-  document.title = `${modelFile.name} - ParkPlan Studio`;
   decoGroup.visible = false;
   document.body.classList.add('has-model');
   dom.emptyState.setAttribute('aria-hidden', 'true');
@@ -15030,18 +15064,18 @@ async function handleFiles(rawFiles, context = {}) {
   if (!models.length) {
     if (state.hasModel && state.currentModelFile && state.currentFiles) {
       const merged = mergeFileSets(state.currentFiles, files);
-      await loadModel(state.currentModelFile, merged);
-      return;
+      return (await loadModel(state.currentModelFile, merged)) === true;
     }
     toast('Нужен файл .dae. Можно перетащить его вместе с текстурами или выбрать папку целиком.', 'warn', 6000);
-    return;
+    return false;
   }
 
+  state.pendingLibraryProject = context.libraryProject || null;
   const loaded = await loadModel(models[0], files);
-  if (!loaded) return;
+  state.pendingLibraryProject = null;
+  if (!loaded) return false;
 
-  state.libraryProject = context.libraryProject || null;
-  if (!context.facade) return;
+  if (!context.facade) return true;
 
   showLoader({ name: t('facadeLoadingTitle'), size: 0 });
   setLoaderStatus(t('facadeLoadingMetal'));
@@ -15060,6 +15094,7 @@ async function handleFiles(rawFiles, context = {}) {
   } finally {
     hideLoader();
   }
+  return true;
 }
 
 function downloadPreview() {
@@ -15173,6 +15208,20 @@ dom.btnReset.addEventListener('click', () => resetView(true));
 dom.btnFileToggle.addEventListener('click', () => {
   setFilebarCollapsed(!dom.filebar.classList.contains('collapsed'));
 });
+
+if (dom.btnProjectLink) {
+  dom.btnProjectLink.addEventListener('click', async () => {
+    const projectId = state.libraryProject?.id;
+    if (!projectId) return;
+    const url = buildProjectLink(location.href, projectId);
+    const ok = await copyText(url);
+    toast(
+      ok ? t('libraryLinkCopied') : t('libraryLinkCopyFailed'),
+      ok ? 'ok' : 'warn',
+      3000,
+    );
+  });
+}
 
 dom.btnHelp.addEventListener('click', () => setHelpOpen(true));
 dom.btnHelpClose.addEventListener('click', () => setHelpOpen(false));
@@ -34465,6 +34514,7 @@ function animate(now) {
 
 const app = {
   loadFiles: handleFiles,
+  updateFileHeading,
   createFacadeSnapshot,
   restoreFacadeProject,
   captureFacadeThumbnail,

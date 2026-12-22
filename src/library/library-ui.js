@@ -23,10 +23,17 @@ import {
 import { createGitHubImportClient } from './import/github-api.js';
 import { renameLibraryProject } from './rename-project.js';
 import { initFacadeSave } from './facade-save-ui.js';
+import {
+  buildProjectLink,
+  copyText,
+  requestedProjectId,
+  syncProjectUrl,
+} from '../core/share-link.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const IMPORT_BUTTON_ID = 'btnImportProject';
 const freshThumbs = new Map();
+let pendingProjectId = null;
 
 function setLibraryLockError(message) {
   dom.libraryLockError.textContent = message;
@@ -160,6 +167,23 @@ function renderLibrary(projects) {
     name.className = 'project-name-text';
     name.textContent = project.name;
 
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'project-link';
+    link.title = t('libraryCopyLink');
+    link.setAttribute('aria-label', `${t('libraryCopyLink')}: ${project.name}`);
+    link.append(linkIcon());
+    link.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      const url = buildProjectLink(location.href, project.id || project.name);
+      const ok = await copyText(url);
+      toast(
+        ok ? t('libraryLinkCopied') : t('libraryLinkCopyFailed'),
+        ok ? 'ok' : 'warn',
+        3000,
+      );
+    });
+
     const rename = document.createElement('button');
     rename.type = 'button';
     rename.className = 'project-rename';
@@ -182,11 +206,11 @@ function renderLibrary(projects) {
     const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
     arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
     arrow.append(arrowPath);
-    nameRow.append(name, rename, arrow);
+    nameRow.append(name, link, rename, arrow);
 
     card.append(thumb, nameRow);
     card.addEventListener('click', (event) => {
-      if (event.target.closest('.project-rename, .project-rename-input')) return;
+      if (event.target.closest('.project-link, .project-rename, .project-rename-input')) return;
       loadLibraryProject(card, project);
     });
     card.addEventListener('keydown', (event) => {
@@ -211,6 +235,23 @@ function pencilIcon() {
   const path = document.createElementNS(SVG_NAMESPACE, 'path');
   path.setAttribute('d', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z');
   svg.append(path);
+  return svg;
+}
+
+function linkIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const first = document.createElementNS(SVG_NAMESPACE, 'path');
+  first.setAttribute('d', 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71');
+  const second = document.createElementNS(SVG_NAMESPACE, 'path');
+  second.setAttribute('d', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71');
+  svg.append(first, second);
   return svg;
 }
 
@@ -282,6 +323,7 @@ async function commitRename(project, value, input) {
     if (state.libraryProject?.id === project.id) {
       state.libraryProject = state.libraryProjects.find((entry) => entry.id === project.id)
         || { ...state.libraryProject, name };
+      app?.updateFileHeading?.();
     }
     renderLibrary(state.libraryProjects);
     toast(
@@ -319,6 +361,7 @@ async function unlockLibrary(password, remember) {
     dom.libraryPassword.value = '';
     showLibraryContent();
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
+    if (pendingProjectId) await openPendingProject();
   } catch (error) {
     console.warn('Library unlock failed', error);
     if (error?.message === 'Wrong password') {
@@ -333,18 +376,26 @@ async function unlockLibrary(password, remember) {
   }
 }
 
+function findProjectCard(project) {
+  const key = project?.id || project?.name;
+  if (!key) return null;
+  return Array.from(dom.libraryGrid.querySelectorAll('.project-card'))
+    .find((element) => element.dataset.project === key) || null;
+}
+
 async function loadLibraryProject(card, project) {
-  if (state.libraryLoading) return;
+  if (state.libraryLoading) return false;
   if (!state.libraryUnlocked) {
     showLibraryLock();
-    return;
+    return false;
   }
 
   state.libraryLoading = true;
-  card.classList.add('loading');
-  card.setAttribute('aria-busy', 'true');
+  card?.classList.add('loading');
+  card?.setAttribute('aria-busy', 'true');
 
-  const statusLabel = card.querySelector('.project-status span:last-child');
+  const statusLabel = card?.querySelector('.project-status span:last-child')
+    || document.createElement('span');
 
   try {
     const baseProject = project.baseProjectId
@@ -353,7 +404,7 @@ async function loadLibraryProject(card, project) {
 
     if (!baseProject) {
       toast(t('libraryBaseMissing'), 'warn', 6000);
-      return;
+      return false;
     }
     if (
       !Array.isArray(baseProject.files)
@@ -361,23 +412,46 @@ async function loadLibraryProject(card, project) {
       || baseProject.baseProjectId
     ) {
       toast(t('libraryBaseInvalid'), 'warn', 6000);
-      return;
+      return false;
     }
 
     const files = await loadProjectFiles(state.libraryKey, baseProject, card, statusLabel);
     setLibraryOpen(false);
-    await app.loadFiles(files, {
+    finishBootProgress(t('bootReady'));
+    const loaded = await app.loadFiles(files, {
       libraryProject: project,
       facade: project.facade || null,
     });
+    return loaded === true;
   } catch (error) {
     console.error('Project load failed', error);
     toast(t('libraryError'), 'warn', 5000);
+    return false;
   } finally {
     state.libraryLoading = false;
-    card.classList.remove('loading');
-    card.removeAttribute('aria-busy');
+    card?.classList.remove('loading');
+    card?.removeAttribute('aria-busy');
   }
+}
+
+/**
+ * Opens the project requested by `?project=<id>` after the library becomes
+ * available (remembered key or a successful password unlock).
+ */
+async function openPendingProject() {
+  const id = pendingProjectId;
+  pendingProjectId = null;
+  if (!id) return false;
+  const project = state.libraryProjects.find((entry) => (
+    entry.id === id || (!entry.id && entry.name === id)
+  ));
+  if (!project) {
+    syncProjectUrl(null);
+    toast(t('libraryProjectMissing'), 'warn', 6000);
+    return false;
+  }
+  setBootProgress(94, t('libraryLoading'), t('bootTitle'));
+  return loadLibraryProject(findProjectCard(project), project);
 }
 
 /**
@@ -511,11 +585,13 @@ export function initLibrary(instance) {
       state.libraryProjects = result.catalog.projects;
       state.libraryProject = result.project;
       freshThumbs.set(result.project.id, thumbnailBlob);
+      app.updateFileHeading?.();
       renderLibrary(state.libraryProjects);
     },
   });
   createImportButton();
   syncImportButton();
+  pendingProjectId = requestedProjectId();
 
   dom.btnLibrary.addEventListener('click', openLibrary);
   dom.btnLibraryClose.addEventListener('click', () => setLibraryOpen(false));
@@ -586,6 +662,10 @@ async function bootstrap() {
 
   if (state.libraryUnlocked) {
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
+    if (pendingProjectId) {
+      const opened = await openPendingProject();
+      if (opened) return;
+    }
     showLibraryContent();
   } else {
     showLibraryLock();

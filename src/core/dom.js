@@ -14,6 +14,7 @@ export const dom = {
   loaderRing: $('#loaderRing'),
   fileName: $('#fileName'),
   fileSub: $('#fileSub'),
+  btnProjectLink: $('#btnProjectLink'),
   filebar: $('.filebar'),
   btnFileToggle: $('#btnFileToggle'),
   statTris: $('#statTris'),
