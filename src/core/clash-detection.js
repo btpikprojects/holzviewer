@@ -3,7 +3,7 @@
 
 const AREA2_EPS = 1e-16;
 const PLANE_EPS = 1e-9;
-const SEGMENT_EPS = 1e-7;
+const SEGMENT_EPS = 1e-6;
 const AABB_EPS = 1e-7;
 const INSIDE_EPS = 1e-9;
 
@@ -332,8 +332,11 @@ function triangleCrossingSegment(A, ai, B, bi, out) {
   const t0 = (lo - aMinS) / span;
   const t1 = (hi - aMinS) / span;
   const sx = aMaxX - aMinX; const sy = aMaxY - aMinY; const sz = aMaxZ - aMinZ;
-  out[0] = aMinX + sx * t0; out[1] = aMinY + sy * t0; out[2] = aMinZ + sz * t0;
-  out[3] = aMinX + sx * t1; out[4] = aMinY + sy * t1; out[5] = aMinZ + sz * t1;
+  const x0 = aMinX + sx * t0; const y0 = aMinY + sy * t0; const z0 = aMinZ + sz * t0;
+  const x1 = aMinX + sx * t1; const y1 = aMinY + sy * t1; const z1 = aMinZ + sz * t1;
+  if (Math.hypot(x1 - x0, y1 - y0, z1 - z0) <= SEGMENT_EPS) return false;
+  out[0] = x0; out[1] = y0; out[2] = z0;
+  out[3] = x1; out[4] = y1; out[5] = z1;
   return true;
 }
 
@@ -557,6 +560,15 @@ function pairSpreadSegment(segments) {
   return [x / n, y / n, z / n];
 }
 
+function aabbContains(outer, inner, eps = 1e-6) {
+  return inner.min[0] >= outer.min[0] - eps
+    && inner.min[1] >= outer.min[1] - eps
+    && inner.min[2] >= outer.min[2] - eps
+    && inner.max[0] <= outer.max[0] + eps
+    && inner.max[1] <= outer.max[1] + eps
+    && inner.max[2] <= outer.max[2] + eps;
+}
+
 function findContainment(A, B, tol) {
   // No strict surface crossing: look for vertices of one element inside the
   // other (fully contained piece).
@@ -621,6 +633,8 @@ function testElementPair(A, B, indexA, indexB, tol) {
     };
   }
 
+  // A fully contained element always has its bounding box inside the other.
+  if (!aabbContains(A, B) && !aabbContains(B, A)) return null;
   const contained = findContainment(A, B, tol);
   if (!contained) return null;
   return {
