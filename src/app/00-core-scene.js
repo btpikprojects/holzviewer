@@ -22,6 +22,11 @@ import { $$, dom } from './core/dom.js';
 import { RAL_CLASSIC_COLORS } from './core/ral-colors.js';
 import { setBootProgress } from './core/boot-progress.js';
 import {
+  prepareTriangleSet,
+  detectDuplicateGroups,
+  detectIntersections,
+} from './core/clash-detection.js';
+import {
   REDUCED_MOTION,
   SUPPORTED_FILE,
   IMAGE_FILE,

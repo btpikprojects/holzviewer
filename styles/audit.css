@@ -165,6 +165,16 @@
 
   .audit-list:empty { display: none; }
 
+  #btnDuplicates.active {
+    color: #b46bff;
+    background: rgba(180, 107, 255, .14);
+  }
+
+  #btnIntersections.active {
+    color: #ff6a5c;
+    background: rgba(255, 59, 48, .14);
+  }
+
   .audit-row {
     display: flex;
     flex-direction: column;

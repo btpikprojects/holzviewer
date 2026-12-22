@@ -74,6 +74,31 @@ The library password is managed outside this repository. Only encrypted assets, 
 
 `scripts/migrate-library.mjs` is the one-time library migration tool. `scripts/rekey-library.mjs` can re-encrypt the library if the password is changed.
 
+## Object audit
+
+The right-hand tool rail has two audit buttons (enabled once a model is loaded):
+
+- **Дубликаты** (`D`, copy icon) finds visible Elements-panel objects occupying
+  the same place with the same shape: world bounding boxes and unique vertex
+  sets must match within 1 mm. Matching objects are outlined and tinted violet;
+  the audit panel lists each group (`N × name`, group label) and clicking a row
+  focuses the camera on it.
+- **Пересечения** (`I`, overlapping-circles icon) finds pairs of visible
+  Elements-panel objects whose surfaces strictly cross (touching faces/edges
+  are ignored) and whose penetration depth exceeds the tolerance field
+  (`Погрешность, мм`, default `1`, range `0…500`; `0` disables depth
+  filtering). Penetration depth is the largest distance from inside boundary
+  samples of one object to the surface of the other. Intersection segments are
+  drawn as glowing red lines with a red point at each pair centroid; the panel
+  lists pairs sorted by depth (first 200 rows, with a note when truncated) and
+  a row click focuses both objects. Changing the tolerance re-filters cached
+  results instantly.
+
+Duplicate pairs are excluded from the intersection list. Hidden objects (eye
+off) are skipped; hiding or showing objects while a tool is active refreshes
+results automatically. Loading another model clears both tools and overlays;
+the audit panel's close button or `Esc` turns them off.
+
 ## Facade behavior
 
 Wall and roof targets are detected from known group names when available, with a geometry fallback (vertical/top surface area) for new models whose groups are named differently. For eave walls the roof surface is fitted as a plane and evaluated at the clicked wall, so the row reaches the roof/eave line instead of the highest purlin inside the roof. For gable walls the vertical roof ray profile is used, so the row follows the rake. Gable rows are cut at the intersection of the purlin top planes (Koppelpfetten): one plane is fitted through the upper faces on each slope and the sheet apex is where those planes meet, so the angle matches the roof and the peak is sharp. The cut is independent of the row offset; the offset only moves the sheet bottom. Roof cut sampling is anchored to the model ground, not the row offset, so changing the cladding offset moves only the bottom of the row and leaves the roof cut unchanged. Wall sheet bottoms are sampled from the curb (Bordüre), not the lower concrete slab. Older saved facades whose rows still stored the concrete level are lifted to the local curb when the project is restored, and their corner profiles keep the same top edge. Purlin-like roof beams are recognized by their long/narrow geometry instead of group names, so parks with different naming, roof angles and wall heights use the same rule. Gable sheets are rendered from a 100 m blank and clipped by the roof planes; a hidden pick proxy at the visible height keeps ruler and selection measurements at the real sheet length. Cut profiles are kept within the row range; if the measured roof profile ends before the row edge, its slope continues to the edge, so the first/last sheet is cut at the roof angle instead of a horizontal step. This also stops a narrow end sheet from sticking above the rest of the row. The second click is resolved against both clicked wall planes; a corner/edge click no longer makes the row fail when the second point is on the adjacent wall.

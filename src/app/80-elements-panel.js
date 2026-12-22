@@ -520,6 +520,7 @@ function disposeObject(root) {
 }
 
 function clearModel() {
+  if (typeof resetClashAudit === 'function') resetClashAudit();
   disposeAllGroupShaderResources();
   const batchTextures = new Set();
   for (const batch of state.batches) {
@@ -789,6 +790,14 @@ function syncToolbar() {
   dom.btnGrid.setAttribute('aria-pressed', String(state.grid));
   dom.btnElements.setAttribute('aria-pressed', String(state.panelOpen));
   dom.btnHideMode.setAttribute('aria-pressed', String(state.hideMode));
+  if (dom.btnDuplicates) {
+    dom.btnDuplicates.classList.toggle('active', state.auditDuplicatesOn === true);
+    dom.btnDuplicates.setAttribute('aria-pressed', String(state.auditDuplicatesOn === true));
+  }
+  if (dom.btnIntersections) {
+    dom.btnIntersections.classList.toggle('active', state.auditIntersectionsOn === true);
+    dom.btnIntersections.setAttribute('aria-pressed', String(state.auditIntersectionsOn === true));
+  }
 }
 
 function detectFloorLevel(object) {
@@ -918,6 +927,7 @@ function commitModel(object, modelFile, info, urls, materialMode, materials, pan
   for (const button of [
     dom.btnElements, dom.btnHideMode, dom.btnReset, dom.btnRotate, dom.btnWire,
     dom.btnGrid, dom.btnRuler, dom.btnWalk, dom.btnShot, dom.btnSidewalk,
+    dom.btnDuplicates, dom.btnIntersections,
   ]) {
     if (button) button.disabled = false;
   }
@@ -1437,6 +1447,7 @@ function onResize() {
   rulerDimMaterial.resolution.set(width, height);
   rulerPreviewMaterial.resolution.set(width, height);
   rulerGuideMaterial.resolution.set(width, height);
+  if (typeof updateClashAuditLineResolution === 'function') updateClashAuditLineResolution();
 
   decoGroup.visible = !state.hasModel && width > 1180;
 

@@ -936,6 +936,12 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
+  if (event.key === 'Escape' && (state.auditDuplicatesOn || state.auditIntersectionsOn)) {
+    event.preventDefault();
+    closeClashAudit();
+    return;
+  }
+
   if (event.key === 'Escape' && dom.langSwitch.classList.contains('open')) {
     event.preventDefault();
     setLangMenuOpen(false);
@@ -1018,6 +1024,10 @@ window.addEventListener('keydown', (event) => {
     downloadPreview();
   } else if (code === 'KeyM') {
     toggleRulerMode();
+  } else if (code === 'KeyD') {
+    toggleDuplicateAudit();
+  } else if (code === 'KeyI') {
+    toggleIntersectionAudit();
   } else if (code === 'KeyF') {
     enterWalkMode();
   } else if (code === 'Space') {

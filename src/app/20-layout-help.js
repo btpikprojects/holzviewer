@@ -202,6 +202,7 @@ function applyLanguage() {
     button.title = label;
     button.setAttribute('aria-label', label.split(' · ')[0]);
   });
+  if (typeof applyClashAuditLanguage === 'function') applyClashAuditLanguage();
 
   dom.walkTitle.textContent = t('walkTitle');
   dom.walkHelp.innerHTML = t('walkHelp');

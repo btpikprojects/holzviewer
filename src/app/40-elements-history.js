@@ -134,6 +134,7 @@ function updateVisibilitySummary() {
   dom.btnShowAllElements.disabled = hidden === 0;
   dom.btnElements.classList.toggle('has-hidden', hidden > 0);
   updatePanelMeta();
+  if (typeof scheduleClashAuditRefresh === 'function') scheduleClashAuditRefresh();
 }
 
 function setGroupCollapsed(group, collapsed) {
