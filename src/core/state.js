@@ -233,5 +233,8 @@ export const state = {
   unbatchedElements: [],
   batchSources: null,
   elementByBatch: null,
+  auditDuplicatesOn: false,
+  auditIntersectionsOn: false,
+  auditToleranceMm: 1,
 }
 
