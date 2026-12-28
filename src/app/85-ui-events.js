@@ -911,7 +911,11 @@ window.addEventListener('keydown', (event) => {
   if (state.libraryOpen) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      setLibraryOpen(false);
+      if (dom.libraryConfirmOverlay && !dom.libraryConfirmOverlay.hidden) {
+        dom.libraryConfirmCancel.click();
+      } else {
+        setLibraryOpen(false);
+      }
     }
     return;
   }

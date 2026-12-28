@@ -1,6 +1,6 @@
 import { state } from '../core/state.js';
 import { dom } from '../core/dom.js';
-import { t } from '../ui/i18n.js';
+import { language, t } from '../ui/i18n.js';
 import { toast } from '../ui/toast.js';
 import { KEYS, idbDelete, idbGet, idbPut } from '../security/idb.js';
 import { verifyKey } from '../security/crypto.js';
@@ -29,11 +29,24 @@ import {
   requestedProjectId,
   syncProjectUrl,
 } from '../core/share-link.js';
+import {
+  isTrashEntryExpired,
+  purgeExpiredTrash,
+  purgeTrashedProject,
+  restoreLibraryProject,
+  trashDaysLeft,
+  trashEntries,
+  trashLibraryProject,
+} from './project-trash.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const IMPORT_BUTTON_ID = 'btnImportProject';
 const freshThumbs = new Map();
 let pendingProjectId = null;
+let libraryTrashView = false;
+let libraryActionBusy = false;
+let pendingConfirm = null;
+let trashPurgeRunning = false;
 
 function setLibraryLockError(message) {
   dom.libraryLockError.textContent = message;
@@ -51,8 +64,8 @@ function setLibraryBusy(busy) {
  */
 export function syncImportButton() {
   const button = document.getElementById(IMPORT_BUTTON_ID);
-  if (!button) return;
-  button.hidden = !state.libraryUnlocked;
+  if (button) button.hidden = !state.libraryUnlocked;
+  updateLibraryTrashButton();
 }
 
 function createImportButton() {
@@ -79,6 +92,8 @@ function revokeThumbnails() {
 function showLibraryLock() {
   revokeThumbnails();
   closeImportDialog();
+  closeLibraryConfirm();
+  libraryTrashView = false;
   syncImportButton();
   dom.libraryGrid.replaceChildren();
   dom.libraryPassword.value = '';
@@ -99,19 +114,154 @@ function showLibraryContent() {
   dom.librarySubtitle.textContent = t('librarySubtitle');
   dom.btnLibraryLock.hidden = false;
   if (!dom.libraryGrid.childElementCount) renderLibrary(state.libraryProjects);
+  updateLibraryTrashButton();
+}
+
+function updateLibraryTrashButton() {
+  if (!dom.btnLibraryTrash) return;
+  const unlocked = state.libraryUnlocked === true;
+  const count = trashEntries(state.libraryCatalog).length;
+  dom.btnLibraryTrash.hidden = !unlocked;
+  dom.btnLibraryTrash.textContent = count > 0
+    ? `${t('libraryTrash')} · ${count}`
+    : t('libraryTrash');
+  const active = unlocked && libraryTrashView;
+  dom.btnLibraryTrash.classList.toggle('active', active);
+  dom.btnLibraryTrash.setAttribute('aria-pressed', String(active));
+  dom.btnLibraryTrash.title = t('libraryTrash');
+}
+
+function fillProjectThumb(image, project) {
+  const fresh = freshThumbs.get(project.id);
+  if (fresh) {
+    const url = URL.createObjectURL(fresh);
+    state.libraryThumbUrls.push(url);
+    image.src = url;
+  } else if (typeof project.thumbnail === 'string') {
+    image.src = project.thumbnail;
+  } else if (project.thumbnail?.path && state.libraryKey) {
+    decryptThumbnail(state.libraryKey, project).then((blob) => {
+      if (!image.isConnected) return;
+      const url = URL.createObjectURL(blob);
+      state.libraryThumbUrls.push(url);
+      image.src = url;
+    }).catch(() => { image.style.display = 'none'; });
+  } else {
+    image.style.display = 'none';
+  }
+}
+
+function createProjectThumb(project, { withStatus = false } = {}) {
+  const thumb = document.createElement('span');
+  thumb.className = 'project-thumb';
+
+  const image = document.createElement('img');
+  image.alt = project.name;
+  image.loading = 'lazy';
+  image.draggable = false;
+  image.addEventListener('error', () => { image.style.display = 'none'; });
+  fillProjectThumb(image, project);
+
+  const badge = document.createElement('span');
+  badge.className = project.baseProjectId ? 'project-badge facade' : 'project-badge';
+  badge.textContent = project.baseProjectId ? t('facadeBadge') : '3D';
+
+  thumb.append(image, badge);
+  if (withStatus) {
+    const status = document.createElement('span');
+    status.className = 'project-status';
+    const spinner = document.createElement('span');
+    spinner.className = 'project-spinner';
+    const statusLabel = document.createElement('span');
+    statusLabel.textContent = t('libraryLoading');
+    status.append(spinner, statusLabel);
+    thumb.append(status);
+  }
+  return thumb;
+}
+
+function projectDateLabel(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const locale = language === 'de' ? 'de-DE' : (language === 'en' ? 'en-GB' : 'ru-RU');
+  return date.toLocaleDateString(locale);
+}
+
+function trashMetaText(entry) {
+  const deletedAt = Number(entry.deletedAt);
+  if (!Number.isFinite(deletedAt)) return '';
+  const deleted = t('libraryTrashDeletedAt', { date: projectDateLabel(deletedAt) });
+  const days = trashDaysLeft(entry);
+  const left = days > 0 ? t('libraryTrashDaysLeft', { days }) : t('libraryTrashExpired');
+  return `${deleted} · ${left}`;
+}
+
+function createTrashCard(entry, activeIds) {
+  const card = document.createElement('div');
+  card.className = 'trash-card';
+  card.dataset.project = entry.id || entry.name;
+
+  const thumb = createProjectThumb(entry);
+
+  const name = document.createElement('span');
+  name.className = 'trash-name';
+  name.textContent = entry.name;
+  name.title = entry.name;
+
+  const meta = document.createElement('p');
+  meta.className = 'trash-meta';
+  meta.textContent = trashMetaText(entry);
+
+  const actions = document.createElement('div');
+  actions.className = 'trash-actions';
+
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.className = 'trash-btn trash-restore';
+  restore.textContent = t('libraryTrashRestore');
+  const baseMissing = Boolean(entry.baseProjectId && !activeIds.has(entry.baseProjectId));
+  restore.disabled = baseMissing || isTrashEntryExpired(entry);
+  if (baseMissing) restore.title = t('libraryTrashRestoreBaseFirst');
+  restore.addEventListener('click', () => { void restoreTrashedProject(entry); });
+
+  const purge = document.createElement('button');
+  purge.type = 'button';
+  purge.className = 'trash-btn trash-purge';
+  purge.textContent = t('libraryTrashPurge');
+  purge.addEventListener('click', () => confirmPurgeProject(entry));
+
+  actions.append(restore, purge);
+  card.append(thumb, name, meta, actions);
+  return card;
 }
 
 function renderLibrary(projects) {
   revokeThumbnails();
   dom.libraryGrid.replaceChildren();
-  dom.libraryEmpty.hidden = projects.length > 0;
+  const trashView = libraryTrashView === true;
+  const list = trashView
+    ? trashEntries(state.libraryCatalog)
+    : (Array.isArray(projects) ? projects : []);
+  dom.libraryGrid.classList.toggle('trash-view', trashView);
+  dom.libraryEmpty.hidden = list.length > 0;
+  dom.libraryEmptyTitle.textContent = trashView ? t('libraryTrashEmptyTitle') : t('libraryEmptyTitle');
+  dom.libraryEmptyText.textContent = trashView ? t('libraryTrashEmptyText') : t('libraryEmptyText');
 
   const libraryWindow = dom.libraryOverlay.querySelector('.library-window');
   if (libraryWindow) {
-    libraryWindow.style.maxWidth = Math.min(1120, Math.max(560, 260 + projects.length * 290)) + 'px';
+    libraryWindow.style.maxWidth = Math.min(1120, Math.max(560, 260 + list.length * 290)) + 'px';
   }
 
-  for (const project of projects) {
+  if (trashView) {
+    const activeIds = new Set((state.libraryProjects || []).map((entry) => entry.id));
+    for (const entry of list) {
+      dom.libraryGrid.append(createTrashCard(entry, activeIds));
+    }
+    updateLibraryTrashButton();
+    return;
+  }
+
+  for (const project of list) {
     const card = document.createElement('div');
     card.className = 'project-card';
     card.dataset.project = project.id || project.name;
@@ -120,46 +270,7 @@ function renderLibrary(projects) {
     card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', project.name);
 
-    const thumb = document.createElement('span');
-    thumb.className = 'project-thumb';
-
-    const image = document.createElement('img');
-    image.alt = project.name;
-    image.loading = 'lazy';
-    image.draggable = false;
-    image.addEventListener('error', () => { image.style.display = 'none'; });
-
-    const fresh = freshThumbs.get(project.id);
-    if (fresh) {
-      const url = URL.createObjectURL(fresh);
-      state.libraryThumbUrls.push(url);
-      image.src = url;
-    } else if (typeof project.thumbnail === 'string') {
-      image.src = project.thumbnail;
-    } else if (project.thumbnail?.path && state.libraryKey) {
-      decryptThumbnail(state.libraryKey, project).then((blob) => {
-        if (!image.isConnected) return;
-        const url = URL.createObjectURL(blob);
-        state.libraryThumbUrls.push(url);
-        image.src = url;
-      }).catch(() => { image.style.display = 'none'; });
-    } else {
-      image.style.display = 'none';
-    }
-
-    const badge = document.createElement('span');
-    badge.className = project.baseProjectId ? 'project-badge facade' : 'project-badge';
-    badge.textContent = project.baseProjectId ? t('facadeBadge') : '3D';
-
-    const status = document.createElement('span');
-    status.className = 'project-status';
-    const spinner = document.createElement('span');
-    spinner.className = 'project-spinner';
-    const statusLabel = document.createElement('span');
-    statusLabel.textContent = t('libraryLoading');
-    status.append(spinner, statusLabel);
-
-    thumb.append(image, badge, status);
+    const thumb = createProjectThumb(project, { withStatus: true });
 
     const nameRow = document.createElement('span');
     nameRow.className = 'project-name';
@@ -195,6 +306,17 @@ function renderLibrary(projects) {
       beginRename(card, project);
     });
 
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'project-delete';
+    remove.title = t('libraryDeleteProject');
+    remove.setAttribute('aria-label', `${t('libraryDeleteProject')}: ${project.name}`);
+    remove.append(trashIcon());
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      confirmTrashProject(project);
+    });
+
     const arrow = document.createElementNS(SVG_NAMESPACE, 'svg');
     arrow.setAttribute('viewBox', '0 0 24 24');
     arrow.setAttribute('fill', 'none');
@@ -206,11 +328,11 @@ function renderLibrary(projects) {
     const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
     arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
     arrow.append(arrowPath);
-    nameRow.append(name, link, rename, arrow);
+    nameRow.append(name, link, rename, remove, arrow);
 
     card.append(thumb, nameRow);
     card.addEventListener('click', (event) => {
-      if (event.target.closest('.project-link, .project-rename, .project-rename-input')) return;
+      if (event.target.closest('.project-link, .project-rename, .project-rename-input, .project-delete')) return;
       loadLibraryProject(card, project);
     });
     card.addEventListener('keydown', (event) => {
@@ -221,6 +343,7 @@ function renderLibrary(projects) {
     });
     dom.libraryGrid.append(card);
   }
+  updateLibraryTrashButton();
 }
 
 function pencilIcon() {
@@ -254,6 +377,186 @@ function linkIcon() {
   svg.append(first, second);
   return svg;
 }
+
+function trashIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of [
+    'M3 6h18',
+    'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2',
+    'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6',
+    'M10 11v6M14 11v6',
+  ]) {
+    const path = document.createElementNS(SVG_NAMESPACE, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function applyCatalogChange(result) {
+  if (!result?.catalog) return;
+  state.libraryCatalog = result.catalog;
+  state.libraryProjects = Array.isArray(result.catalog.projects) ? result.catalog.projects : [];
+  if (result.manifest) state.libraryManifest = result.manifest;
+}
+
+function libraryActionError(error) {
+  if (error?.code === 'BASE_NOT_FOUND') return t('libraryTrashRestoreBaseFirst');
+  if (error?.code === 'PROJECT_NOT_FOUND' || error?.code === 'TRASH_NOT_FOUND') {
+    return t('libraryProjectMissing');
+  }
+  if (error?.code === 'KEY_MISMATCH') return t('libraryActionLocked');
+  return error?.message || t('libraryActionFailed');
+}
+
+async function runLibraryAction(action) {
+  if (libraryActionBusy) return false;
+  if (!state.libraryKey) {
+    toast(t('libraryActionLocked'), 'warn', 4000);
+    return false;
+  }
+  libraryActionBusy = true;
+  try {
+    const token = await ensureImportToken();
+    const api = createGitHubImportClient({ token });
+    const result = await action(api);
+    if (!result) return false;
+    applyCatalogChange(result);
+    renderLibrary(state.libraryProjects);
+    return result;
+  } catch (error) {
+    console.warn('Library action failed', error);
+    toast(libraryActionError(error), 'warn', 6000);
+    return false;
+  } finally {
+    libraryActionBusy = false;
+  }
+}
+
+function closeLibraryConfirm() {
+  pendingConfirm = null;
+  if (!dom.libraryConfirmOverlay) return;
+  dom.libraryConfirmOverlay.hidden = true;
+  dom.libraryConfirmOverlay.setAttribute('aria-hidden', 'true');
+  if (dom.libraryConfirmOk) dom.libraryConfirmOk.disabled = false;
+  if (dom.libraryConfirmCancel) dom.libraryConfirmCancel.disabled = false;
+}
+
+function openLibraryConfirm({ title, text, okLabel, onConfirm }) {
+  pendingConfirm = onConfirm;
+  dom.libraryConfirmTitle.textContent = title;
+  dom.libraryConfirmText.textContent = text;
+  dom.libraryConfirmOk.textContent = okLabel;
+  dom.libraryConfirmOk.disabled = false;
+  dom.libraryConfirmCancel.disabled = false;
+  dom.libraryConfirmOverlay.hidden = false;
+  dom.libraryConfirmOverlay.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => dom.libraryConfirmCancel.focus({ preventScroll: true }));
+}
+
+function confirmTrashProject(project) {
+  const activeFacades = (state.libraryProjects || [])
+    .filter((entry) => entry.baseProjectId === project.id);
+  const text = activeFacades.length
+    ? t('libraryDeleteConfirmTextWithFacades', { name: project.name, count: activeFacades.length })
+    : t('libraryDeleteConfirmText', { name: project.name });
+  openLibraryConfirm({
+    title: t('libraryDeleteConfirmTitle'),
+    text,
+    okLabel: t('libraryDeleteConfirmAction'),
+    onConfirm: async () => {
+      const result = await runLibraryAction((api) => trashLibraryProject({
+        projectId: project.id,
+        key: state.libraryKey,
+        api,
+      }));
+      if (!result) return;
+      if (result.trashedIds?.includes(state.libraryProject?.id)) {
+        state.libraryProject = null;
+        app?.updateFileHeading?.();
+      }
+      toast(t('libraryTrashMoved', { name: project.name }), 'ok', 4200);
+    },
+  });
+}
+
+async function restoreTrashedProject(entry) {
+  const result = await runLibraryAction((api) => restoreLibraryProject({
+    projectId: entry.id,
+    key: state.libraryKey,
+    api,
+  }));
+  if (!result) return;
+  toast(t('libraryTrashRestored', { name: entry.name }), 'ok', 4200);
+}
+
+function confirmPurgeProject(entry) {
+  openLibraryConfirm({
+    title: t('libraryPurgeConfirmTitle'),
+    text: t('libraryPurgeConfirmText', { name: entry.name }),
+    okLabel: t('libraryPurgeConfirmAction'),
+    onConfirm: async () => {
+      const result = await runLibraryAction((api) => purgeTrashedProject({
+        projectId: entry.id,
+        key: state.libraryKey,
+        api,
+      }));
+      if (!result) return;
+      if (result.removedIds?.includes(state.libraryProject?.id)) {
+        state.libraryProject = null;
+        app?.updateFileHeading?.();
+      }
+      for (const id of result.removedIds || []) freshThumbs.delete(id);
+      toast(t('libraryTrashPurged', { name: entry.name }), 'ok', 4200);
+    },
+  });
+}
+
+function scheduleTrashExpiryPurge() {
+  if (trashPurgeRunning || !state.libraryUnlocked || !state.libraryKey) return;
+  const expired = trashEntries(state.libraryCatalog).some((entry) => isTrashEntryExpired(entry));
+  if (!expired) return;
+  trashPurgeRunning = true;
+  void (async () => {
+    try {
+      const token = await ensureImportToken();
+      const api = createGitHubImportClient({ token });
+      const result = await purgeExpiredTrash({ key: state.libraryKey, api });
+      if (!result) return;
+      applyCatalogChange(result);
+      renderLibrary(state.libraryProjects);
+      if (result.commitSha && result.removedIds?.length) {
+        toast(t('libraryTrashAutoPurged', { count: result.removedIds.length }), 'info', 4200);
+      }
+    } catch (error) {
+      console.warn('Could not purge expired trash', error);
+    } finally {
+      trashPurgeRunning = false;
+    }
+  })();
+}
+
+function applyLibraryLanguage() {
+  if (!dom.btnLibraryTrash) return;
+  updateLibraryTrashButton();
+  dom.libraryConfirmCancel.textContent = t('libraryConfirmCancel');
+  if (pendingConfirm) closeLibraryConfirm();
+  if (state.libraryUnlocked) {
+    renderLibrary(state.libraryProjects);
+  } else {
+    dom.libraryEmptyTitle.textContent = t('libraryEmptyTitle');
+    dom.libraryEmptyText.textContent = t('libraryEmptyText');
+  }
+}
+
+window.addEventListener('holz-language-changed', applyLibraryLanguage);
 
 function beginRename(card, project) {
   if (card.querySelector('.project-rename-input')) return;
@@ -358,10 +661,12 @@ async function unlockLibrary(password, remember) {
       console.warn('Could not persist the library key', error);
     }
 
+    libraryTrashView = false;
     dom.libraryPassword.value = '';
     showLibraryContent();
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
     if (pendingProjectId) await openPendingProject();
+    scheduleTrashExpiryPurge();
   } catch (error) {
     console.warn('Library unlock failed', error);
     if (error?.message === 'Wrong password') {
@@ -447,7 +752,14 @@ async function openPendingProject() {
   ));
   if (!project) {
     syncProjectUrl(null);
-    toast(t('libraryProjectMissing'), 'warn', 6000);
+    const trashed = trashEntries(state.libraryCatalog).find((entry) => (
+      entry.id === id || (!entry.id && entry.name === id)
+    ));
+    toast(
+      trashed ? t('libraryProjectInTrash') : t('libraryProjectMissing'),
+      'warn',
+      6000,
+    );
     return false;
   }
   setBootProgress(94, t('libraryLoading'), t('bootTitle'));
@@ -485,6 +797,7 @@ export async function refreshLibraryFromServer() {
 
   renderLibrary(projects);
   showLibraryContent();
+  scheduleTrashExpiryPurge();
   return projects;
 }
 
@@ -504,8 +817,12 @@ async function openLibrary() {
     return;
   }
 
-  if (state.libraryUnlocked) showLibraryContent();
-  else showLibraryLock();
+  if (state.libraryUnlocked) {
+    showLibraryContent();
+    scheduleTrashExpiryPurge();
+  } else {
+    showLibraryLock();
+  }
 
   app.ruler?.exitRulerMode?.();
   setLibraryOpen(true);
@@ -531,6 +848,7 @@ function setLibraryOpen(open) {
     });
   } else {
     closeImportDialog();
+    closeLibraryConfirm();
     if (dom.libraryOverlay.contains(document.activeElement)) {
       dom.btnLibrary.focus({ preventScroll: true });
     }
@@ -602,6 +920,23 @@ export function initLibrary(instance) {
     event.preventDefault();
     unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
   });
+  dom.btnLibraryTrash.addEventListener('click', () => {
+    if (!state.libraryUnlocked) return;
+    libraryTrashView = !libraryTrashView;
+    renderLibrary(state.libraryProjects);
+  });
+  dom.libraryConfirmCancel.addEventListener('click', closeLibraryConfirm);
+  dom.libraryConfirmOverlay.addEventListener('click', (event) => {
+    if (event.target === dom.libraryConfirmOverlay) closeLibraryConfirm();
+  });
+  dom.libraryConfirmOk.addEventListener('click', async () => {
+    const action = pendingConfirm;
+    if (!action) return;
+    dom.libraryConfirmOk.disabled = true;
+    dom.libraryConfirmCancel.disabled = true;
+    await action();
+    closeLibraryConfirm();
+  });
   dom.btnLibraryLock.addEventListener('click', lockLibrary);
   dom.libraryRemember.addEventListener('change', async () => {
     try {
@@ -661,12 +996,17 @@ async function bootstrap() {
   }
 
   if (state.libraryUnlocked) {
+    libraryTrashView = false;
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
     if (pendingProjectId) {
       const opened = await openPendingProject();
-      if (opened) return;
+      if (opened) {
+        scheduleTrashExpiryPurge();
+        return;
+      }
     }
     showLibraryContent();
+    scheduleTrashExpiryPurge();
   } else {
     showLibraryLock();
   }

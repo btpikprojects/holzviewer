@@ -390,5 +390,6 @@ function applyLanguage() {
   updateSelectionBar();
   rebuildBeamBadges();
   syncCameraLanguage();
+  window.dispatchEvent(new CustomEvent('holz-language-changed'));
 }
 

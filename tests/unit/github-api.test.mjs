@@ -215,6 +215,21 @@ test('createTree posts a base tree with blob entries and returns the tree sha', 
   });
 });
 
+test('createTree marks entries with a null sha for deletion', async () => {
+  const { calls, fetchImpl } = createFetch(jsonResponse(201, { sha: 'tree-sha' }));
+  const client = clientWith(fetchImpl);
+
+  await client.createTree('base-tree', [
+    { path: 'library/p-1/000.bin', sha: null },
+    { path: 'library/catalog.bin', sha: 'blob-2' },
+  ]);
+
+  assert.deepEqual(bodyOf(calls[0]).tree, [
+    { path: 'library/p-1/000.bin', mode: '100644', type: 'blob', sha: null },
+    { path: 'library/catalog.bin', mode: '100644', type: 'blob', sha: 'blob-2' },
+  ]);
+});
+
 test('createTree keeps a 422 response as GITHUB_ERROR rather than a ref conflict', async () => {
   const client = clientWith(async () => jsonResponse(422, { message: 'Invalid tree' }));
 

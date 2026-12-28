@@ -56,6 +56,33 @@ bottom file card and page title show the library project name for library
 projects and the model file name for locally opened files; renaming the current
 project or saving a facade project updates the displayed name.
 
+## Project deletion and trash
+
+Each library card has a delete button (trash icon). Deleting never removes the
+project immediately: it is moved to the trash (`catalog.trash`) in one commit.
+Deleting a base project also moves all active facade projects that reference
+it to the trash in the same commit. Files stay in the repository while the
+project is in the trash.
+
+The **Корзина** (trash) button in the library header switches the grid to the
+trash view. Each trashed card shows the deletion date and remaining days and
+offers:
+
+- **Восстановить** (restore / re-import into the library) — puts the project
+  back into the active catalog with its original files and thumbnail. A
+  trashed facade project can only be restored after its base project is active
+  again; the button is disabled with a hint until then.
+- **Удалить навсегда** (delete forever) — removes the trashed entry together
+  with its project files and encrypted thumbnail (unreferenced `library/…`
+  paths are deleted from the git tree in the same commit). Purging a base
+  project also purges its trashed facade projects.
+
+Trashed projects are kept for 30 days. When the library is unlocked (or opened
+while unlocked), expired entries are purged automatically through the saved
+import token in a single commit; if no token is available the entries stay
+visible with an expired-retention label and can be purged manually. Trashing,
+restoring and purging also clean up expired entries in the same commit.
+
 ## Importing projects
 
 Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed. Opening a saved project with a facade keeps the loading screen up (with a progress ring and the current metal element) until every facade element of the project has been fetched and rebuilt.

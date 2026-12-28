@@ -13,9 +13,9 @@ export async function waitForLibrary(page) {
   await page.waitForFunction(() => globalThis.document.body.classList.contains('library-open'));
 }
 
-export async function installSyntheticLibrary(page, projects = []) {
+export async function installSyntheticLibrary(page, projects = [], { trash = [] } = {}) {
   await page.goto('/');
-  return page.evaluate(async ({ password, salt, projects: seeded }) => {
+  return page.evaluate(async ({ password, salt, projects: seeded, trash: seededTrash }) => {
     const cryptoModule = await import('/src/security/crypto.js');
     const encryption = {
       kdf: 'PBKDF2-SHA256',
@@ -32,7 +32,7 @@ export async function installSyntheticLibrary(page, projects = []) {
 
     const encryptedCatalog = await cryptoModule.encryptJson(
       key,
-      { version: 3, projects: seeded },
+      { version: 3, projects: seeded, trash: seededTrash },
       'library-catalog-v3',
     );
     const manifest = {
@@ -44,7 +44,7 @@ export async function installSyntheticLibrary(page, projects = []) {
       manifest,
       catalogBase64: cryptoModule.toBase64(encryptedCatalog.data),
     };
-  }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT, projects });
+  }, { password: TEST_PASSWORD, salt: TEST_LIBRARY_SALT, projects, trash });
 }
 
 export async function installLibraryRoutes(page, library, { largeCatalog = false } = {}) {
@@ -60,6 +60,7 @@ export async function installLibraryRoutes(page, library, { largeCatalog = false
     blobPayloads: [],
     rawBodies: [],
     treePaths: [],
+    deletedPaths: [],
     pagesStatus: 'building',
     verifyStatus: 200,
     adminTokenRecord: null,
@@ -207,6 +208,11 @@ export async function installLibraryRoutes(page, library, { largeCatalog = false
       state.commitSha = body.sha;
       state.treeSha = `tree-of-${body.sha}`;
       for (const entry of state.pendingTree) {
+        if (entry.sha === null) {
+          state.blobPaths.delete(entry.path);
+          state.deletedPaths.push(entry.path);
+          continue;
+        }
         const base64 = state.blobs.get(entry.sha);
         if (!base64) continue;
         state.blobPaths.set(entry.path, entry.sha);

@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e13'/%3E%3Cpath d='M16 6l8 4.5v11L16 26l-8-4.5v-11L16 6Z' fill='none' stroke='%23d7ff63' stroke-width='1.4'/%3E%3Cpath d='m8 10.5 8 4.5 8-4.5M16 15v11' fill='none' stroke='%23d7ff63' stroke-width='1.1' opacity='.6'/%3E%3C/svg%3E">
 <title>ParkPlan Studio — 3D превью</title>
-<link rel="stylesheet" href="styles/app.bundle.css?v=25a304687d">
+<link rel="stylesheet" href="styles/app.bundle.css?v=f79819ac5f">
 </head>
 <body>
 
@@ -392,6 +392,7 @@
         <p class="library-subtitle" id="librarySubtitle">Выберите проект — модель загрузится в просмотрщик.</p>
       </div>
       <div class="library-head-actions">
+        <button class="library-lock-action" id="btnLibraryTrash" type="button" hidden aria-pressed="false">Корзина</button>
         <button class="library-lock-action" id="btnLibraryLock" type="button" hidden>Lock</button>
         <button class="library-close" id="btnLibraryClose" type="button" aria-label="Закрыть библиотеку">
           <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-close"/></svg>
@@ -422,6 +423,18 @@
     <div class="library-empty" id="libraryEmpty" hidden>
       <strong id="libraryEmptyTitle">Пока нет проектов</strong>
       <span id="libraryEmptyText">Добавьте папки с DAE и текстурами в Projects.</span>
+    </div>
+  </div>
+</section>
+
+<section class="facade-offset-overlay" id="libraryConfirmOverlay" hidden aria-hidden="true">
+  <div class="facade-offset-window library-confirm-window" role="dialog" aria-modal="true" aria-labelledby="libraryConfirmTitle" aria-describedby="libraryConfirmText">
+    <p class="library-eyebrow" id="libraryConfirmEyebrow">ParkPlan Studio · Library</p>
+    <h3 id="libraryConfirmTitle">Удалить проект?</h3>
+    <p id="libraryConfirmText"></p>
+    <div class="facade-offset-actions">
+      <button class="facade-offset-cancel" id="libraryConfirmCancel" type="button">Отмена</button>
+      <button class="facade-offset-apply" id="libraryConfirmOk" type="button">Удалить</button>
     </div>
   </div>
 </section>
@@ -1099,6 +1112,6 @@
   </div>
 </div>
 
-<script type="module" src="src/main.js?v=25a304687d"></script>
+<script type="module" src="src/main.js?v=f79819ac5f"></script>
 </body>
 </html>

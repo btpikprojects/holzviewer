@@ -163,11 +163,13 @@ export function createGitHubImportClient({
   }
 
   async function createTree(baseTree, entries) {
+    // A null sha removes the path from the resulting tree (used when trashed
+    // projects are purged permanently).
     const tree = Array.from(entries || [], (entry) => ({
       path: entry.path,
       mode: '100644',
       type: 'blob',
-      sha: entry.sha,
+      sha: entry.sha === null ? null : entry.sha,
     }));
     const data = await request(`${repository}/git/trees`, {
       method: 'POST',
