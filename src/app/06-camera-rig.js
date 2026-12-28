@@ -545,6 +545,7 @@ function cameraPickPlacedAt(clientX, clientY) {
 }
 
 function handleCameraSceneSelection(clientX, clientY) {
+  if (state.viewOnly) return false;
   const record = cameraPickPlacedAt(clientX, clientY);
   if (record) {
     selectCameraObject(record.id);
@@ -680,7 +681,7 @@ function deleteCameraObject(id) {
 }
 
 function deleteSelectedCameraObject() {
-  if (!state.cameraSelected) return null;
+  if (state.viewOnly || !state.cameraSelected) return null;
   return deleteCameraObject(state.cameraSelected);
 }
 
@@ -784,6 +785,7 @@ function cancelCameraPlacement() {
 }
 
 function startCameraPlacement(itemId, options = {}) {
+  if (state.viewOnly) return false;
   const item = getCameraItem(itemId);
   if (!item) return false;
   cancelCameraPlacement();
@@ -1350,6 +1352,7 @@ function renderCameraLibrary() {
 }
 
 function setCameraLibraryOpen(open) {
+  if (open && state.viewOnly) return;
   const next = Boolean(open);
   if (state.cameraLibraryOpen === next) {
     if (next) renderCameraLibrary();

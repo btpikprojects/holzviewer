@@ -481,6 +481,8 @@ test.describe('admin saved token', () => {
 
     await expect(page.locator('#importTokenStatus')).toContainText('Saved token loaded');
     await expect(page.locator('#importToken')).toHaveValue('');
+    await expect(page.locator('#importToken')).toHaveAttribute('data-saved', '1');
+    await expect(page.locator('#importToken')).toHaveAttribute('placeholder', /Saved token active/);
     await page.locator('#importTokenCheck').click();
     await expect(page.locator('#importTokenStatus')).toContainText('btpikprojects/holzviewer');
     expect(requests).toContain(`Bearer ${TEST_TOKEN}`);

@@ -635,6 +635,7 @@ function updateSidewalkHud() {
 }
 
 function enterSidewalkMode() {
+  if (state.viewOnly) return;
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3000);
     return;

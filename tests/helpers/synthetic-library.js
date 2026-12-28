@@ -64,6 +64,8 @@ export async function installLibraryRoutes(page, library, { largeCatalog = false
     pagesStatus: 'building',
     verifyStatus: 200,
     adminTokenRecord: null,
+    tokenRequests: 0,
+    apiDelayMs: 0,
     setPages(status) {
       this.pagesStatus = status;
     },
@@ -112,6 +114,7 @@ export async function installLibraryRoutes(page, library, { largeCatalog = false
   }));
 
   await page.route(/\/library\/admin-token\.json(\?.*)?$/, (route) => {
+    state.tokenRequests += 1;
     if (!state.adminTokenRecord) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({
       status: 200,
@@ -126,6 +129,10 @@ export async function installLibraryRoutes(page, library, { largeCatalog = false
     if (method === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: cors, body: '' });
       return;
+    }
+
+    if (state.apiDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.apiDelayMs));
     }
 
     const path = new URL(request.url()).pathname;

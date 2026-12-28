@@ -136,6 +136,40 @@ test('projects move to trash, restore and purge permanently with their files', a
   expect(github.deletedPaths.some((path) => path.includes('object-b'))).toBe(false);
 });
 
+test('trashing updates the grid immediately and shows a busy indicator while saving', async ({ page }) => {
+  test.setTimeout(120000);
+  await useRussian(page);
+  const library = await installSyntheticLibrary(page, [
+    makeBase('object-a', 'Объект Альфа'),
+    makeBase('object-b', 'Объект Бета'),
+  ]);
+  const github = await installLibraryRoutes(page, library);
+  github.adminTokenRecord = await adminTokenRecord();
+  await unlockSyntheticLibrary(page);
+  await expect(page.locator('.project-card')).toHaveCount(2);
+
+  github.apiDelayMs = 500;
+  await page.locator('.project-card[data-project="object-a"] .project-delete').click();
+  await expect(page.locator('#libraryConfirmOverlay')).toBeVisible();
+  await page.locator('#libraryConfirmOk').click();
+
+  // The confirmation closes and the card moves before the delayed GitHub
+  // commit (several hundred ms per request) can finish.
+  await expect(page.locator('#libraryConfirmOverlay')).toBeHidden({ timeout: 1000 });
+  await expect(page.locator('.project-card')).toHaveCount(1, { timeout: 1000 });
+  await expect(page.locator('.project-card[data-project="object-b"]')).toBeVisible();
+  await expect(page.locator('#libraryBusy')).toBeVisible({ timeout: 1000 });
+  await expect(page.locator('#libraryBusyText')).toHaveText('Перемещение…');
+
+  await expect(page.locator('#toast')).toContainText('перемещён в корзину', { timeout: 20000 });
+  await expect(page.locator('#libraryBusy')).toBeHidden();
+  await expect(page.locator('#btnLibraryTrash')).toContainText('Корзина · 1');
+
+  await page.locator('#btnLibraryTrash').click();
+  await expect(page.locator('.trash-card')).toHaveCount(1);
+  await expect(page.locator('.trash-card[data-project="object-a"]')).toBeVisible();
+});
+
 test('expired trash entries are purged automatically when the library unlocks', async ({ page }) => {
   test.setTimeout(120000);
   await useRussian(page);

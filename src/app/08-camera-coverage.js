@@ -439,5 +439,6 @@ function setCameraCoverage(enabled) {
 }
 
 function toggleCameraCoverage() {
+  if (state.viewOnly) return false;
   return setCameraCoverage(!state.cameraCoverage);
 }

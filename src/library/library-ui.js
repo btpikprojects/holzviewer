@@ -3,7 +3,7 @@ import { dom } from '../core/dom.js';
 import { language, t } from '../ui/i18n.js';
 import { toast } from '../ui/toast.js';
 import { KEYS, idbDelete, idbGet, idbPut } from '../security/idb.js';
-import { verifyKey } from '../security/crypto.js';
+import { exportRawKey, importDecryptKey, verifyKey } from '../security/crypto.js';
 import {
   decryptCatalogWithKey,
   decryptThumbnail,
@@ -25,8 +25,11 @@ import { renameLibraryProject } from './rename-project.js';
 import { initFacadeSave } from './facade-save-ui.js';
 import {
   buildProjectLink,
+  buildViewLink,
   copyText,
+  encodeViewToken,
   requestedProjectId,
+  requestedViewLink,
   syncProjectUrl,
 } from '../core/share-link.js';
 import {
@@ -42,7 +45,9 @@ import {
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const IMPORT_BUTTON_ID = 'btnImportProject';
 const freshThumbs = new Map();
+const decryptedThumbCache = new Map();
 let pendingProjectId = null;
+let pendingViewLink = null;
 let libraryTrashView = false;
 let libraryActionBusy = false;
 let pendingConfirm = null;
@@ -64,8 +69,51 @@ function setLibraryBusy(busy) {
  */
 export function syncImportButton() {
   const button = document.getElementById(IMPORT_BUTTON_ID);
-  if (button) button.hidden = !state.libraryUnlocked;
+  if (button) button.hidden = !state.libraryUnlocked || state.viewOnly;
   updateLibraryTrashButton();
+}
+
+function setViewOnly(active) {
+  state.viewOnly = active === true;
+  document.body.classList.toggle('view-only', state.viewOnly);
+  if (!state.viewOnly) state.viewLinkToken = null;
+}
+
+/**
+ * Returns the view-only token for the current library key. In a view-only tab
+ * the token from the URL fragment is reused; a normal unlocked tab exports the
+ * key once and caches it for the rest of the session.
+ */
+async function currentViewLinkToken() {
+  if (state.viewLinkToken) return state.viewLinkToken;
+  const key = state.libraryKey;
+  if (!key) return null;
+  try {
+    const token = encodeViewToken(await exportRawKey(key));
+    state.viewLinkToken = token;
+    return token;
+  } catch (error) {
+    console.warn('Could not export the library key for a view link', error);
+    return null;
+  }
+}
+
+async function copyProjectViewLink(projectId) {
+  const id = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!id) return false;
+  const token = await currentViewLinkToken();
+  if (!token) {
+    toast(t('viewLinkUnavailable'), 'warn', 5200);
+    return false;
+  }
+  const url = buildViewLink(location.href, id, token);
+  const ok = await copyText(url);
+  toast(
+    ok ? t('viewLinkCopied') : t('libraryLinkCopyFailed'),
+    ok ? 'ok' : 'warn',
+    3000,
+  );
+  return ok;
 }
 
 function createImportButton() {
@@ -111,15 +159,15 @@ function showLibraryContent() {
   syncImportButton();
   dom.libraryLock.hidden = true;
   dom.libraryGrid.hidden = false;
-  dom.librarySubtitle.textContent = t('librarySubtitle');
-  dom.btnLibraryLock.hidden = false;
+  dom.librarySubtitle.textContent = state.viewOnly ? t('viewOnlySubtitle') : t('librarySubtitle');
+  dom.btnLibraryLock.hidden = !state.libraryUnlocked || state.viewOnly;
   if (!dom.libraryGrid.childElementCount) renderLibrary(state.libraryProjects);
   updateLibraryTrashButton();
 }
 
 function updateLibraryTrashButton() {
   if (!dom.btnLibraryTrash) return;
-  const unlocked = state.libraryUnlocked === true;
+  const unlocked = state.libraryUnlocked === true && state.viewOnly !== true;
   const count = trashEntries(state.libraryCatalog).length;
   dom.btnLibraryTrash.hidden = !unlocked;
   dom.btnLibraryTrash.textContent = count > 0
@@ -140,7 +188,16 @@ function fillProjectThumb(image, project) {
   } else if (typeof project.thumbnail === 'string') {
     image.src = project.thumbnail;
   } else if (project.thumbnail?.path && state.libraryKey) {
+    const cacheKey = `${project.id}|${project.thumbnail.path}|${project.thumbnail.iv || ''}`;
+    const cached = decryptedThumbCache.get(cacheKey);
+    if (cached) {
+      const url = URL.createObjectURL(cached);
+      state.libraryThumbUrls.push(url);
+      image.src = url;
+      return;
+    }
     decryptThumbnail(state.libraryKey, project).then((blob) => {
+      decryptedThumbCache.set(cacheKey, blob);
       if (!image.isConnected) return;
       const url = URL.createObjectURL(blob);
       state.libraryThumbUrls.push(url);
@@ -261,6 +318,7 @@ function renderLibrary(projects) {
     return;
   }
 
+  const readOnly = state.viewOnly === true;
   for (const project of list) {
     const card = document.createElement('div');
     card.className = 'project-card';
@@ -278,45 +336,6 @@ function renderLibrary(projects) {
     name.className = 'project-name-text';
     name.textContent = project.name;
 
-    const link = document.createElement('button');
-    link.type = 'button';
-    link.className = 'project-link';
-    link.title = t('libraryCopyLink');
-    link.setAttribute('aria-label', `${t('libraryCopyLink')}: ${project.name}`);
-    link.append(linkIcon());
-    link.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      const url = buildProjectLink(location.href, project.id || project.name);
-      const ok = await copyText(url);
-      toast(
-        ok ? t('libraryLinkCopied') : t('libraryLinkCopyFailed'),
-        ok ? 'ok' : 'warn',
-        3000,
-      );
-    });
-
-    const rename = document.createElement('button');
-    rename.type = 'button';
-    rename.className = 'project-rename';
-    rename.title = 'Rename project';
-    rename.setAttribute('aria-label', `Rename ${project.name}`);
-    rename.append(pencilIcon());
-    rename.addEventListener('click', (event) => {
-      event.stopPropagation();
-      beginRename(card, project);
-    });
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'project-delete';
-    remove.title = t('libraryDeleteProject');
-    remove.setAttribute('aria-label', `${t('libraryDeleteProject')}: ${project.name}`);
-    remove.append(trashIcon());
-    remove.addEventListener('click', (event) => {
-      event.stopPropagation();
-      confirmTrashProject(project);
-    });
-
     const arrow = document.createElementNS(SVG_NAMESPACE, 'svg');
     arrow.setAttribute('viewBox', '0 0 24 24');
     arrow.setAttribute('fill', 'none');
@@ -328,11 +347,66 @@ function renderLibrary(projects) {
     const arrowPath = document.createElementNS(SVG_NAMESPACE, 'path');
     arrowPath.setAttribute('d', 'M7 17 17 7M8 7h9v9');
     arrow.append(arrowPath);
-    nameRow.append(name, link, rename, remove, arrow);
+
+    if (readOnly) {
+      nameRow.append(name, arrow);
+    } else {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'project-link';
+      link.title = t('libraryCopyLink');
+      link.setAttribute('aria-label', `${t('libraryCopyLink')}: ${project.name}`);
+      link.append(linkIcon());
+      link.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        const url = buildProjectLink(location.href, project.id || project.name);
+        const ok = await copyText(url);
+        toast(
+          ok ? t('libraryLinkCopied') : t('libraryLinkCopyFailed'),
+          ok ? 'ok' : 'warn',
+          3000,
+        );
+      });
+
+      const viewLink = document.createElement('button');
+      viewLink.type = 'button';
+      viewLink.className = 'project-view-link';
+      viewLink.title = t('viewLinkCopy');
+      viewLink.setAttribute('aria-label', `${t('viewLinkCopy')}: ${project.name}`);
+      viewLink.append(eyeIcon());
+      viewLink.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void copyProjectViewLink(project.id || project.name);
+      });
+
+      const rename = document.createElement('button');
+      rename.type = 'button';
+      rename.className = 'project-rename';
+      rename.title = 'Rename project';
+      rename.setAttribute('aria-label', `Rename ${project.name}`);
+      rename.append(pencilIcon());
+      rename.addEventListener('click', (event) => {
+        event.stopPropagation();
+        beginRename(card, project);
+      });
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'project-delete';
+      remove.title = t('libraryDeleteProject');
+      remove.setAttribute('aria-label', `${t('libraryDeleteProject')}: ${project.name}`);
+      remove.append(trashIcon());
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        confirmTrashProject(project);
+      });
+
+      nameRow.append(name, link, viewLink, rename, remove, arrow);
+    }
 
     card.append(thumb, nameRow);
     card.addEventListener('click', (event) => {
-      if (event.target.closest('.project-link, .project-rename, .project-rename-input, .project-delete')) return;
+      if (event.target.closest('.project-link, .project-view-link, .project-rename, .project-rename-input, .project-delete')) return;
       loadLibraryProject(card, project);
     });
     card.addEventListener('keydown', (event) => {
@@ -358,6 +432,16 @@ function pencilIcon() {
   const path = document.createElementNS(SVG_NAMESPACE, 'path');
   path.setAttribute('d', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z');
   svg.append(path);
+  return svg;
+}
+
+function eyeIcon() {
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NAMESPACE, 'use');
+  use.setAttribute('href', '#i-eye');
+  svg.append(use);
   return svg;
 }
 
@@ -416,28 +500,133 @@ function libraryActionError(error) {
   return error?.message || t('libraryActionFailed');
 }
 
-async function runLibraryAction(action) {
-  if (libraryActionBusy) return false;
+function updateLibraryBusyUi(busy, labelKey = '') {
+  if (dom.libraryOverlay) dom.libraryOverlay.classList.toggle('library-busy', busy);
+  if (!dom.libraryBusy) return;
+  dom.libraryBusy.hidden = !busy;
+  dom.libraryBusyText.textContent = busy ? t(labelKey) : '';
+}
+
+function restoreLibraryState(previous) {
+  state.libraryCatalog = previous.catalog;
+  state.libraryProjects = previous.projects;
+  state.libraryManifest = previous.manifest;
+}
+
+function optimisticTrashCatalog(catalog, projectId) {
+  const projects = Array.isArray(catalog?.projects) ? catalog.projects : [];
+  const project = projects.find((entry) => entry.id === projectId);
+  if (!project) return null;
+  const ids = new Set([project.id]);
+  if (!project.baseProjectId) {
+    for (const entry of projects) {
+      if (entry.baseProjectId === project.id) ids.add(entry.id);
+    }
+  }
+  const moved = projects
+    .filter((entry) => ids.has(entry.id))
+    .map((entry) => ({ ...entry, deletedAt: Date.now() }));
+  const trash = trashEntries(catalog);
+  return {
+    ...catalog,
+    projects: projects.filter((entry) => !ids.has(entry.id)),
+    trash: [...trash.filter((entry) => !ids.has(entry.id)), ...moved],
+  };
+}
+
+function optimisticRestoreCatalog(catalog, projectId) {
+  const trash = trashEntries(catalog);
+  const entry = trash.find((item) => item.id === projectId);
+  if (!entry) return null;
+  const projects = Array.isArray(catalog?.projects) ? catalog.projects : [];
+  if (entry.baseProjectId && !projects.some((item) => item.id === entry.baseProjectId)) return null;
+  const { deletedAt, ...restored } = entry;
+  return {
+    ...catalog,
+    projects: [...projects, restored],
+    trash: trash.filter((item) => item.id !== projectId),
+  };
+}
+
+function optimisticPurgeCatalog(catalog, projectId) {
+  const trash = trashEntries(catalog);
+  const entry = trash.find((item) => item.id === projectId);
+  if (!entry) return null;
+  const ids = new Set([entry.id]);
+  if (!entry.baseProjectId) {
+    for (const item of trash) {
+      if (item.baseProjectId === entry.id) ids.add(item.id);
+    }
+  }
+  return { ...catalog, trash: trash.filter((item) => !ids.has(item.id)) };
+}
+
+/**
+ * Runs a library mutation with an immediate optimistic UI update and a visible
+ * busy indicator while the GitHub commit is in flight. The previous state is
+ * restored if the commit fails.
+ */
+async function runLibraryAction(action, { optimistic = null, busyKey = 'libraryActionBusyTrash' } = {}) {
+  if (state.viewOnly || libraryActionBusy) return false;
   if (!state.libraryKey) {
     toast(t('libraryActionLocked'), 'warn', 4000);
     return false;
   }
+  const previous = {
+    catalog: state.libraryCatalog,
+    projects: state.libraryProjects,
+    manifest: state.libraryManifest,
+  };
   libraryActionBusy = true;
+  updateLibraryBusyUi(true, busyKey);
+
+  let optimisticApplied = false;
+  if (typeof optimistic === 'function' && state.libraryCatalog) {
+    try {
+      const nextCatalog = optimistic(state.libraryCatalog);
+      if (nextCatalog) {
+        state.libraryCatalog = nextCatalog;
+        state.libraryProjects = Array.isArray(nextCatalog.projects) ? nextCatalog.projects : [];
+        optimisticApplied = true;
+        renderLibrary(state.libraryProjects);
+      }
+    } catch (error) {
+      console.warn('Could not apply the optimistic library change', error);
+      optimisticApplied = false;
+    }
+  }
+
   try {
     const token = await ensureImportToken();
     const api = createGitHubImportClient({ token });
     const result = await action(api);
-    if (!result) return false;
+    if (!result) {
+      if (optimisticApplied) {
+        restoreLibraryState(previous);
+        renderLibrary(state.libraryProjects);
+      }
+      return false;
+    }
     applyCatalogChange(result);
     renderLibrary(state.libraryProjects);
     return result;
   } catch (error) {
     console.warn('Library action failed', error);
+    if (optimisticApplied) {
+      restoreLibraryState(previous);
+      renderLibrary(state.libraryProjects);
+    }
     toast(libraryActionError(error), 'warn', 6000);
     return false;
   } finally {
     libraryActionBusy = false;
+    updateLibraryBusyUi(false);
   }
+}
+
+function preloadImportToken() {
+  if (state.viewOnly || !state.libraryUnlocked || !state.libraryKey) return;
+  void ensureImportToken().catch(() => {});
 }
 
 function closeLibraryConfirm() {
@@ -462,6 +651,7 @@ function openLibraryConfirm({ title, text, okLabel, onConfirm }) {
 }
 
 function confirmTrashProject(project) {
+  if (state.viewOnly) return;
   const activeFacades = (state.libraryProjects || [])
     .filter((entry) => entry.baseProjectId === project.id);
   const text = activeFacades.length
@@ -476,7 +666,10 @@ function confirmTrashProject(project) {
         projectId: project.id,
         key: state.libraryKey,
         api,
-      }));
+      }), {
+        optimistic: (catalog) => optimisticTrashCatalog(catalog, project.id),
+        busyKey: 'libraryActionBusyTrash',
+      });
       if (!result) return;
       if (result.trashedIds?.includes(state.libraryProject?.id)) {
         state.libraryProject = null;
@@ -488,16 +681,21 @@ function confirmTrashProject(project) {
 }
 
 async function restoreTrashedProject(entry) {
+  if (state.viewOnly) return;
   const result = await runLibraryAction((api) => restoreLibraryProject({
     projectId: entry.id,
     key: state.libraryKey,
     api,
-  }));
+  }), {
+    optimistic: (catalog) => optimisticRestoreCatalog(catalog, entry.id),
+    busyKey: 'libraryActionBusyRestore',
+  });
   if (!result) return;
   toast(t('libraryTrashRestored', { name: entry.name }), 'ok', 4200);
 }
 
 function confirmPurgeProject(entry) {
+  if (state.viewOnly) return;
   openLibraryConfirm({
     title: t('libraryPurgeConfirmTitle'),
     text: t('libraryPurgeConfirmText', { name: entry.name }),
@@ -507,20 +705,28 @@ function confirmPurgeProject(entry) {
         projectId: entry.id,
         key: state.libraryKey,
         api,
-      }));
+      }), {
+        optimistic: (catalog) => optimisticPurgeCatalog(catalog, entry.id),
+        busyKey: 'libraryActionBusyPurge',
+      });
       if (!result) return;
       if (result.removedIds?.includes(state.libraryProject?.id)) {
         state.libraryProject = null;
         app?.updateFileHeading?.();
       }
-      for (const id of result.removedIds || []) freshThumbs.delete(id);
+      for (const id of result.removedIds || []) {
+        freshThumbs.delete(id);
+        for (const cacheKey of [...decryptedThumbCache.keys()]) {
+          if (cacheKey.startsWith(`${id}|`)) decryptedThumbCache.delete(cacheKey);
+        }
+      }
       toast(t('libraryTrashPurged', { name: entry.name }), 'ok', 4200);
     },
   });
 }
 
 function scheduleTrashExpiryPurge() {
-  if (trashPurgeRunning || !state.libraryUnlocked || !state.libraryKey) return;
+  if (state.viewOnly || trashPurgeRunning || !state.libraryUnlocked || !state.libraryKey) return;
   const expired = trashEntries(state.libraryCatalog).some((entry) => isTrashEntryExpired(entry));
   if (!expired) return;
   trashPurgeRunning = true;
@@ -547,6 +753,9 @@ function applyLibraryLanguage() {
   if (!dom.btnLibraryTrash) return;
   updateLibraryTrashButton();
   dom.libraryConfirmCancel.textContent = t('libraryConfirmCancel');
+  dom.librarySubtitle.textContent = state.viewOnly
+    ? t('viewOnlySubtitle')
+    : (state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle'));
   if (pendingConfirm) closeLibraryConfirm();
   if (state.libraryUnlocked) {
     renderLibrary(state.libraryProjects);
@@ -559,7 +768,7 @@ function applyLibraryLanguage() {
 window.addEventListener('holz-language-changed', applyLibraryLanguage);
 
 function beginRename(card, project) {
-  if (card.querySelector('.project-rename-input')) return;
+  if (state.viewOnly || card.querySelector('.project-rename-input')) return;
   const nameRow = card.querySelector('.project-name');
   if (!nameRow) return;
 
@@ -597,6 +806,7 @@ function beginRename(card, project) {
 }
 
 async function commitRename(project, value, input) {
+  if (state.viewOnly) return;
   const name = String(value || '').trim();
   input.disabled = true;
   if (!name || name === project.name) {
@@ -642,13 +852,14 @@ async function commitRename(project, value, input) {
 }
 
 async function unlockLibrary(password, remember) {
-  if (state.libraryUnlocking || !password) return;
+  if (state.viewOnly || state.libraryUnlocking || !password) return;
 
   setLibraryBusy(true);
   setLibraryLockError('');
 
   try {
     const result = await unlockCatalog(state.libraryManifest, password);
+    setViewOnly(false);
     state.libraryKey = result.key;
     state.libraryCatalog = result.catalog;
     state.libraryProjects = result.projects;
@@ -666,6 +877,7 @@ async function unlockLibrary(password, remember) {
     showLibraryContent();
     if (isEncryptedCatalog(state.libraryManifest)) pruneCache(state.libraryProjects);
     if (pendingProjectId) await openPendingProject();
+    preloadImportToken();
     scheduleTrashExpiryPurge();
   } catch (error) {
     console.warn('Library unlock failed', error);
@@ -819,6 +1031,7 @@ async function openLibrary() {
 
   if (state.libraryUnlocked) {
     showLibraryContent();
+    preloadImportToken();
     scheduleTrashExpiryPurge();
   } else {
     showLibraryLock();
@@ -850,17 +1063,19 @@ function setLibraryOpen(open) {
     closeImportDialog();
     closeLibraryConfirm();
     if (dom.libraryOverlay.contains(document.activeElement)) {
-      dom.btnLibrary.focus({ preventScroll: true });
+      if (state.viewOnly) document.activeElement?.blur?.();
+      else dom.btnLibrary.focus({ preventScroll: true });
     }
   }
 }
 
 async function lockLibrary() {
-  if (state.libraryLoading) return;
+  if (state.viewOnly || state.libraryLoading) return;
   state.libraryKey = null;
   state.libraryCatalog = null;
   state.libraryProjects = [];
   state.libraryUnlocked = false;
+  state.viewLinkToken = null;
   dom.libraryPassword.value = '';
   dom.libraryRemember.checked = false;
   dom.libraryGrid.replaceChildren();
@@ -888,6 +1103,7 @@ export function initLibrary(instance) {
     fetchManifest,
     refreshLibraryFromServer,
     syncImportButton,
+    copyViewLink: copyProjectViewLink,
   };
 
   initLibraryImport({
@@ -910,6 +1126,7 @@ export function initLibrary(instance) {
   createImportButton();
   syncImportButton();
   pendingProjectId = requestedProjectId();
+  pendingViewLink = requestedViewLink();
 
   dom.btnLibrary.addEventListener('click', openLibrary);
   dom.btnLibraryClose.addEventListener('click', () => setLibraryOpen(false));
@@ -921,7 +1138,7 @@ export function initLibrary(instance) {
     unlockLibrary(dom.libraryPassword.value, dom.libraryRemember.checked);
   });
   dom.btnLibraryTrash.addEventListener('click', () => {
-    if (!state.libraryUnlocked) return;
+    if (!state.libraryUnlocked || state.viewOnly) return;
     libraryTrashView = !libraryTrashView;
     renderLibrary(state.libraryProjects);
   });
@@ -932,13 +1149,12 @@ export function initLibrary(instance) {
   dom.libraryConfirmOk.addEventListener('click', async () => {
     const action = pendingConfirm;
     if (!action) return;
-    dom.libraryConfirmOk.disabled = true;
-    dom.libraryConfirmCancel.disabled = true;
-    await action();
     closeLibraryConfirm();
+    await action();
   });
   dom.btnLibraryLock.addEventListener('click', lockLibrary);
   dom.libraryRemember.addEventListener('change', async () => {
+    if (state.viewOnly) return;
     try {
       if (dom.libraryRemember.checked && state.libraryKey) await idbPut(KEYS, 'libraryKey', state.libraryKey);
       if (!dom.libraryRemember.checked) await idbDelete(KEYS, 'libraryKey');
@@ -949,11 +1165,71 @@ export function initLibrary(instance) {
 
   bootstrap().catch((error) => {
     console.warn('Library is unavailable', error);
+    if (state.viewOnly) {
+      state.libraryKey = null;
+      state.libraryCatalog = null;
+      state.libraryUnlocked = false;
+      state.viewLinkToken = null;
+      setViewOnly(false);
+    }
     showLibraryLock();
     setLibraryLockError(t('libraryError'));
     if (!state.hasModel) setLibraryOpen(true);
     else finishBootProgress(t('bootReady'));
   });
+}
+
+function clearInvalidViewHash() {
+  try {
+    const url = new URL(location.href);
+    if (!url.hash) return;
+    history.replaceState(history.state, '', `${url.pathname}${url.search}`);
+  } catch {
+    // History may be unavailable in embedded contexts.
+  }
+}
+
+/**
+ * Verifies the key embedded in a view-only link against the manifest and loads
+ * the catalog with decrypt-only permissions. Returns the error text when the
+ * link is malformed or does not match the current library key.
+ */
+async function tryViewOnlyUnlock(link) {
+  if (!link?.bytes) return t('viewLinkInvalid');
+  let key = null;
+  if (state.libraryManifest.encryption) {
+    try {
+      key = await importDecryptKey(link.bytes);
+      if (!(await verifyKey(key, state.libraryManifest.encryption))) {
+        return t('viewLinkInvalid');
+      }
+    } catch {
+      return t('viewLinkInvalid');
+    }
+  }
+  state.libraryKey = key;
+  state.libraryUnlocked = true;
+  state.viewLinkToken = link.token;
+  setViewOnly(true);
+  if (isEncryptedCatalog(state.libraryManifest)) {
+    try {
+      const catalog = await decryptCatalogWithKey(state.libraryManifest, key);
+      state.libraryCatalog = catalog;
+      state.libraryProjects = Array.isArray(catalog.projects) ? catalog.projects : [];
+    } catch (error) {
+      console.warn('Could not decrypt the view-only library catalog', error);
+      state.libraryKey = null;
+      state.libraryCatalog = null;
+      state.libraryUnlocked = false;
+      state.viewLinkToken = null;
+      setViewOnly(false);
+      state.libraryProjects = Array.isArray(state.libraryManifest.projects)
+        ? state.libraryManifest.projects
+        : [];
+      return t('viewLinkInvalid');
+    }
+  }
+  return null;
 }
 
 async function bootstrap() {
@@ -963,6 +1239,24 @@ async function bootstrap() {
   state.libraryProjects = Array.isArray(state.libraryManifest.projects)
     ? state.libraryManifest.projects
     : [];
+
+  let viewLinkError = null;
+  if (pendingViewLink) {
+    viewLinkError = await tryViewOnlyUnlock(pendingViewLink);
+    pendingViewLink = null;
+    if (state.viewOnly) {
+      libraryTrashView = false;
+      if (pendingProjectId) {
+        const opened = await openPendingProject();
+        if (opened) return;
+      }
+      showLibraryContent();
+      if (!state.hasModel) setLibraryOpen(true);
+      else finishBootProgress(t('bootReady'));
+      return;
+    }
+    clearInvalidViewHash();
+  }
 
   if (!state.libraryManifest.encryption) {
     state.libraryUnlocked = true;
@@ -978,7 +1272,10 @@ async function bootstrap() {
 
     if (remembered) {
       try {
-        if (await verifyKey(remembered, state.libraryManifest.encryption)) {
+        // Keys remembered by older versions are not extractable and therefore
+        // cannot produce view-only links; ask for the password once again.
+        if (remembered.extractable === true
+          && await verifyKey(remembered, state.libraryManifest.encryption)) {
           if (isEncryptedCatalog(state.libraryManifest)) {
             const catalog = await decryptCatalogWithKey(state.libraryManifest, remembered);
             state.libraryCatalog = catalog;
@@ -1001,14 +1298,17 @@ async function bootstrap() {
     if (pendingProjectId) {
       const opened = await openPendingProject();
       if (opened) {
+        preloadImportToken();
         scheduleTrashExpiryPurge();
         return;
       }
     }
     showLibraryContent();
+    preloadImportToken();
     scheduleTrashExpiryPurge();
   } else {
     showLibraryLock();
+    if (viewLinkError) setLibraryLockError(viewLinkError);
   }
 
   if (!state.hasModel) setLibraryOpen(true);

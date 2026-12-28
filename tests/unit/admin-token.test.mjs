@@ -132,3 +132,47 @@ test('fetchAdminTokenRecord returns null on 404 and parses a record', async () =
   assert.match(calls[0].url, /library\/admin-token\.json\?ts=7/);
   assert.equal(calls[0].init.cache, 'no-store');
 });
+
+test('fetchAdminTokenRecord prefers raw GitHub on github.io', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200, json: async () => ({ version: 2 }) };
+  };
+
+  assert.deepEqual(
+    await fetchAdminTokenRecord({ fetchImpl, cacheBust: 11, hostname: 'btpikprojects.github.io' }),
+    { version: 2 },
+  );
+  assert.equal(
+    calls[0].url,
+    'https://raw.githubusercontent.com/btpikprojects/holzviewer/main/library/admin-token.json?ts=11',
+  );
+  assert.equal(calls[0].init.cache, 'no-store');
+  assert.equal(calls.length, 1);
+});
+
+test('fetchAdminTokenRecord falls back to the Pages copy when raw fails', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (calls.length === 1) return { ok: false, status: 404, json: async () => null };
+    if (calls.length === 2) return { ok: true, status: 200, json: async () => ({ version: 2 }) };
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  assert.deepEqual(
+    await fetchAdminTokenRecord({ fetchImpl, cacheBust: 12, hostname: 'btpikprojects.github.io' }),
+    { version: 2 },
+  );
+  assert.match(calls[0], /^https:\/\/raw\.githubusercontent\.com\/btpikprojects\/holzviewer\/main\/library\/admin-token\.json\?ts=12$/);
+  assert.match(calls[1], /^library\/admin-token\.json\?ts=12$/);
+
+  assert.equal(
+    await fetchAdminTokenRecord({ fetchImpl, cacheBust: 13, hostname: 'btpikprojects.github.io' }),
+    null,
+  );
+  assert.equal(calls.length, 4);
+  assert.match(calls[2], /^https:\/\/raw\.githubusercontent\.com\//);
+  assert.match(calls[3], /^library\/admin-token\.json\?ts=13$/);
+});

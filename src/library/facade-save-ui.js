@@ -40,7 +40,7 @@ export function initFacadeSave({
 }
 
 export function openFacadeSaveDialog() {
-  if (busy) return;
+  if (state.viewOnly || busy) return;
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3200);
     return;
@@ -100,7 +100,7 @@ export function closeFacadeSaveDialog() {
 
 async function handleSubmit(event) {
   event.preventDefault();
-  if (busy) return;
+  if (state.viewOnly || busy) return;
 
   const name = dom.facadeSaveName.value.trim();
   let facade = null;

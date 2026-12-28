@@ -104,6 +104,8 @@ export const state = {
   libraryUnlocked: false,
   libraryUnlocking: false,
   libraryLoading: false,
+  viewOnly: false,
+  viewLinkToken: null,
   libraryProject: null,
   pendingLibraryProject: null,
   libraryDbPromise: null,

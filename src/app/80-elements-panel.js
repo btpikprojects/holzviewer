@@ -1314,6 +1314,10 @@ function mergeFileSets(baseFiles, extraFiles) {
 }
 
 async function handleFiles(rawFiles, context = {}) {
+  if (state.viewOnly && !context.libraryProject) {
+    toast(t('viewOnlyBlocked'), 'warn', 3600);
+    return false;
+  }
   if (state.loading) {
     toast('Подождите, предыдущая модель ещё открывается.', 'info', 3000);
     return;

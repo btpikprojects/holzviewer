@@ -17,6 +17,18 @@ export function fromBase64(value) {
   return bytes;
 }
 
+export function toBase64Url(bytes) {
+  return toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function fromBase64Url(value) {
+  const text = String(value || '').trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(text)) throw new Error('Invalid base64url value');
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/')
+    .padEnd(Math.ceil(text.length / 4) * 4, '=');
+  return fromBase64(padded);
+}
+
 export function randomBytes(length) {
   return crypto.getRandomValues(new Uint8Array(length));
 }
@@ -47,8 +59,34 @@ export async function deriveKey(password, config) {
     },
     baseKey,
     { name: 'AES-GCM', length: 256 },
-    false,
+    true,
     ['decrypt', 'encrypt'],
+  );
+}
+
+/**
+ * Exports the raw AES key so it can be embedded in a view-only link fragment.
+ */
+export async function exportRawKey(key) {
+  const raw = await crypto.subtle.exportKey('raw', key);
+  const bytes = new Uint8Array(raw);
+  if (bytes.length !== 32) throw new Error('Unexpected AES key length');
+  return bytes;
+}
+
+/**
+ * Imports a raw AES key with decrypt-only permissions. View-only links use
+ * this so nothing in that tab can encrypt or write library data.
+ */
+export async function importDecryptKey(raw) {
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw || []);
+  if (bytes.length !== 32) throw new Error('Unexpected AES key length');
+  return crypto.subtle.importKey(
+    'raw',
+    bytes,
+    { name: 'AES-GCM' },
+    false,
+    ['decrypt'],
   );
 }
 

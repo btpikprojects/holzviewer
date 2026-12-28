@@ -1,13 +1,14 @@
 import {
+  decryptJson,
   encryptJson,
   textBytes,
   toBase64,
   verifyKey,
 } from '../security/crypto.js';
 import { LibraryImportError } from './import/import-errors.js';
-import { readCatalog, readManifest } from './import/import-controller.js';
 
 const PROJECTS_PATH = 'library/projects.json';
+const CATALOG_PATH = 'library/catalog.bin';
 const CATALOG_AAD = 'library-catalog-v3';
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 200;
@@ -77,6 +78,48 @@ function collectExpired(catalog, now, keepId = null) {
   };
 }
 
+/**
+ * Fetches the manifest and catalog bytes concurrently at the base commit
+ * (one network roundtrip less than reading them one after another).
+ */
+async function readManifestAndCatalogBytes(api, commitSha) {
+  const [manifestBytes, catalogBytes] = await Promise.all([
+    api.getFile(PROJECTS_PATH, commitSha),
+    api.getFile(CATALOG_PATH, commitSha),
+  ]);
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+  } catch {
+    throw new LibraryImportError(
+      'GITHUB_ERROR',
+      'The library manifest at the base commit could not be parsed.',
+    );
+  }
+  if (!manifest?.catalog?.iv) {
+    throw new LibraryImportError(
+      'GITHUB_ERROR',
+      'The library manifest does not describe an encrypted catalog.',
+    );
+  }
+  return { manifest, catalogBytes };
+}
+
+async function readDecryptedCatalog(api, commitSha, manifest, catalogBytes, key) {
+  let bytes = catalogBytes;
+  if (manifest.catalog.path && manifest.catalog.path !== CATALOG_PATH) {
+    bytes = await api.getFile(manifest.catalog.path, commitSha);
+  }
+  try {
+    return await decryptJson(key, manifest.catalog.iv, bytes, CATALOG_AAD);
+  } catch {
+    throw new LibraryImportError(
+      'GITHUB_ERROR',
+      'The library catalog at the base commit could not be decrypted.',
+    );
+  }
+}
+
 async function commitCatalogChange({ key, api, message, apply }) {
   if (!key) {
     throw new LibraryImportError(
@@ -90,14 +133,20 @@ async function commitCatalogChange({ key, api, message, apply }) {
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const base = await api.getBase();
-    const manifest = await readManifest(api, base.commitSha);
+    const { manifest, catalogBytes } = await readManifestAndCatalogBytes(api, base.commitSha);
     if (!(await verifyKey(key, manifest.encryption))) {
       throw new LibraryImportError(
         'KEY_MISMATCH',
         'The unlocked library key does not match the library on GitHub.',
       );
     }
-    const catalog = await readCatalog(api, base.commitSha, manifest, key);
+    const catalog = await readDecryptedCatalog(
+      api,
+      base.commitSha,
+      manifest,
+      catalogBytes,
+      key,
+    );
     const plan = await apply(catalog);
     const result = plan.result || {};
     if (!plan.catalog || plan.changed === false) {
@@ -115,12 +164,13 @@ async function commitCatalogChange({ key, api, message, apply }) {
       ...manifest,
       catalog: { ...manifest.catalog, iv: encrypted.iv },
     };
+    const [catalogSha, manifestSha] = await Promise.all([
+      api.createBlob(toBase64(encrypted.data)),
+      api.createBlob(toBase64(textBytes(JSON.stringify(nextManifest, null, 2)))),
+    ]);
     const entries = [
-      { path: manifest.catalog.path, sha: await api.createBlob(toBase64(encrypted.data)) },
-      {
-        path: PROJECTS_PATH,
-        sha: await api.createBlob(toBase64(textBytes(JSON.stringify(nextManifest, null, 2)))),
-      },
+      { path: manifest.catalog.path, sha: catalogSha },
+      { path: PROJECTS_PATH, sha: manifestSha },
     ];
     for (const path of plan.deletePaths || []) {
       entries.push({ path, sha: null });

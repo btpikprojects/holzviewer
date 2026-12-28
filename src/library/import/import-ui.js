@@ -17,8 +17,11 @@ import { textBytes, toBase64 } from '../../security/crypto.js';
 import { createProjectThumbnail, createPlaceholderThumbnail } from './import-thumbnail.js';
 import { importProjectToLibrary } from './import-controller.js';
 import { createImportWorkerPool } from './import-worker-client.js';
+import { state } from '../../core/state.js';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const TOKEN_PLACEHOLDER = 'github_pat_…';
+const TOKEN_PLACEHOLDER_SAVED = 'Saved token active — leave empty to use it';
 const TEXT_SCAN_LIMIT = 64 * 1024 * 1024;
 const NAME_PREVIEW_DELAY = 350;
 const PAGES_POLL_INTERVAL = 5000;
@@ -62,6 +65,7 @@ export function initLibraryImport(nextOptions = {}) {
  * gates the encrypted-copy download and replacement.
  */
 export function openImportDialog() {
+  if (state.viewOnly) return;
   ensureDialog();
   if (!elements.root.hidden) return;
 
@@ -320,6 +324,7 @@ function currentToken() {
 async function loadSavedToken() {
   const run = ++tokenRun;
   if (!elements) return;
+  if (!savedToken) setTokenStatus('Loading the saved token…', 'busy');
 
   let record;
   try {
@@ -360,7 +365,7 @@ async function loadSavedToken() {
       if (run !== tokenRun) return;
       savedToken = normalizeGitHubToken(value);
       elements.loadSaved.hidden = true;
-      setTokenStatus('Saved token loaded.', 'ok');
+      setTokenStatus('Saved token loaded — imports use it automatically.', 'ok');
       return;
     } catch {
       if (run !== tokenRun) return;
@@ -386,7 +391,7 @@ async function loadSavedToken() {
     const read = await readAdminTokenRecord(record, passphrase);
     if (run !== tokenRun) return;
     savedToken = normalizeGitHubToken(read.token);
-    setTokenStatus('Saved token loaded.', 'ok');
+    setTokenStatus('Saved token loaded — imports use it automatically.', 'ok');
   } catch {
     if (run !== tokenRun) return;
     savedToken = '';
@@ -399,6 +404,7 @@ async function loadSavedToken() {
  * It uses the same v2 auto copy as imports and never touches the dialog DOM.
  */
 export async function ensureImportToken() {
+  if (state.viewOnly) throw new Error('Import is unavailable in view-only mode.');
   if (savedToken) return savedToken;
 
   const libraryKey = options.getKey?.() ?? null;
@@ -872,10 +878,18 @@ function updateStartState() {
   elements.start.disabled = !canStart();
 }
 
+function updateTokenIndicator() {
+  if (!elements) return;
+  const active = Boolean(savedToken);
+  elements.token.dataset.saved = active ? '1' : '0';
+  elements.token.placeholder = active ? TOKEN_PLACEHOLDER_SAVED : TOKEN_PLACEHOLDER;
+}
+
 function setTokenStatus(message, kind) {
   if (!elements) return;
   elements.tokenStatus.textContent = message;
   elements.tokenStatus.className = `import-token-status${kind ? ` ${kind}` : ''}`;
+  updateTokenIndicator();
 }
 
 function setStatus(message) {
@@ -1023,7 +1037,8 @@ function buildTokenRow() {
   input.spellcheck = false;
   input.setAttribute('autocapitalize', 'off');
   input.setAttribute('autocorrect', 'off');
-  input.placeholder = 'github_pat_…';
+  input.placeholder = TOKEN_PLACEHOLDER;
+  input.dataset.saved = '0';
 
   const check = document.createElement('button');
   check.id = 'importTokenCheck';

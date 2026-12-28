@@ -134,20 +134,64 @@ export async function decryptAutoAdminToken(record, libraryKey) {
   return token;
 }
 
+const RAW_LIBRARY_BASE = 'https://raw.githubusercontent.com/btpikprojects/holzviewer/main/';
+
+/**
+ * On GitHub Pages the deployed copy can keep serving a stale file for up to
+ * ten minutes after the token is replaced. Raw GitHub updates immediately, so
+ * on the deployed site it is tried first and the Pages path stays a fallback.
+ */
+function tokenRecordUrls(cacheBust, hostname) {
+  const relative = `${ADMIN_TOKEN_PATH}?ts=${encodeURIComponent(cacheBust)}`;
+  if (!/(^|\.)github\.io$/i.test(String(hostname || ''))) return [relative];
+  const raw = `${RAW_LIBRARY_BASE}${ADMIN_TOKEN_PATH}?ts=${encodeURIComponent(cacheBust)}`;
+  return [raw, relative];
+}
+
 /**
  * Reads the public record from the site itself. The cache-busting query makes a
  * freshly committed file visible before the CDN would otherwise refresh it.
  */
-export async function fetchAdminTokenRecord({ fetchImpl = fetch, cacheBust = Date.now() } = {}) {
-  const response = await fetchImpl(
-    `${ADMIN_TOKEN_PATH}?ts=${encodeURIComponent(cacheBust)}`,
-    { cache: 'no-store' },
-  );
-  if (response?.status === 404) return null;
-  if (response && response.ok === false) {
-    const error = new Error('The saved token file is unavailable.');
-    error.status = response.status;
-    throw error;
+export async function fetchAdminTokenRecord({
+  fetchImpl = fetch,
+  cacheBust = Date.now(),
+  hostname = globalThis.location?.hostname,
+} = {}) {
+  const urls = tokenRecordUrls(cacheBust, hostname);
+  let lastError = null;
+
+  for (let index = 0; index < urls.length; index += 1) {
+    const url = urls[index];
+    const last = index === urls.length - 1;
+    let response;
+    try {
+      response = await fetchImpl(url, { cache: 'no-store' });
+    } catch (error) {
+      lastError = error;
+      if (!last) continue;
+      throw error;
+    }
+
+    if (response?.status === 404) {
+      if (last) return null;
+      continue;
+    }
+    if (response && response.ok === false) {
+      const error = new Error('The saved token file is unavailable.');
+      error.status = response.status;
+      lastError = error;
+      if (!last) continue;
+      throw error;
+    }
+
+    try {
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+      if (!last) continue;
+      throw error;
+    }
   }
-  return response.json();
+
+  throw lastError || new Error('The saved token file is unavailable.');
 }

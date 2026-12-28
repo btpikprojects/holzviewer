@@ -100,6 +100,7 @@ function sidewalkDisplayName(spec) {
 function sidewalkEditAllowed() {
   return Boolean(
     state.hasModel
+    && !state.viewOnly
     && !state.walkMode
     && !state.facadeMode
     && !state.rulerMode
@@ -333,6 +334,7 @@ function clearSidewalkSelection() {
 }
 
 function selectSidewalk(id) {
+  if (state.viewOnly) return;
   const spec = sidewalkById(id);
   if (!spec || spec.visible === false) return;
   clearFacadeSelection();

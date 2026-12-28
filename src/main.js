@@ -3122,6 +3122,7 @@ function updateSidewalkHud() {
 }
 
 function enterSidewalkMode() {
+  if (state.viewOnly) return;
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3000);
     return;
@@ -5428,6 +5429,7 @@ function cameraPickPlacedAt(clientX, clientY) {
 }
 
 function handleCameraSceneSelection(clientX, clientY) {
+  if (state.viewOnly) return false;
   const record = cameraPickPlacedAt(clientX, clientY);
   if (record) {
     selectCameraObject(record.id);
@@ -5563,7 +5565,7 @@ function deleteCameraObject(id) {
 }
 
 function deleteSelectedCameraObject() {
-  if (!state.cameraSelected) return null;
+  if (state.viewOnly || !state.cameraSelected) return null;
   return deleteCameraObject(state.cameraSelected);
 }
 
@@ -5667,6 +5669,7 @@ function cancelCameraPlacement() {
 }
 
 function startCameraPlacement(itemId, options = {}) {
+  if (state.viewOnly) return false;
   const item = getCameraItem(itemId);
   if (!item) return false;
   cancelCameraPlacement();
@@ -6233,6 +6236,7 @@ function renderCameraLibrary() {
 }
 
 function setCameraLibraryOpen(open) {
+  if (open && state.viewOnly) return;
   const next = Boolean(open);
   if (state.cameraLibraryOpen === next) {
     if (next) renderCameraLibrary();
@@ -7219,6 +7223,7 @@ function handleCameraFeedsClick(event) {
 }
 
 function setCameraViewOpen(open, options = {}) {
+  if (open && state.viewOnly) return;
   const next = Boolean(open);
   if (next) {
     cancelCameraPlacement();
@@ -7701,6 +7706,7 @@ function setCameraCoverage(enabled) {
 }
 
 function toggleCameraCoverage() {
+  if (state.viewOnly) return false;
   return setCameraCoverage(!state.cameraCoverage);
 }
 
@@ -9162,6 +9168,7 @@ function sidewalkDisplayName(spec) {
 function sidewalkEditAllowed() {
   return Boolean(
     state.hasModel
+    && !state.viewOnly
     && !state.walkMode
     && !state.facadeMode
     && !state.rulerMode
@@ -9395,6 +9402,7 @@ function clearSidewalkSelection() {
 }
 
 function selectSidewalk(id) {
+  if (state.viewOnly) return;
   const spec = sidewalkById(id);
   if (!spec || spec.visible === false) return;
   clearFacadeSelection();
@@ -10158,16 +10166,27 @@ function updateFileSub() {
 }
 
 function updateProjectLinkUi() {
-  if (!dom.btnProjectLink) return;
   const project = state.libraryProject;
   const linkable = Boolean(state.hasModel && project?.id);
-  dom.btnProjectLink.hidden = !linkable;
-  const label = t('libraryCopyLink');
-  dom.btnProjectLink.title = label;
-  dom.btnProjectLink.setAttribute(
-    'aria-label',
-    linkable && project?.name ? `${label}: ${project.name}` : label,
-  );
+  if (dom.btnProjectLink) {
+    const showDirect = linkable && !state.viewOnly;
+    dom.btnProjectLink.hidden = !showDirect;
+    const label = t('libraryCopyLink');
+    dom.btnProjectLink.title = label;
+    dom.btnProjectLink.setAttribute(
+      'aria-label',
+      showDirect && project?.name ? `${label}: ${project.name}` : label,
+    );
+  }
+  if (dom.btnViewLink) {
+    dom.btnViewLink.hidden = !linkable;
+    const label = t('viewLinkCopy');
+    dom.btnViewLink.title = label;
+    dom.btnViewLink.setAttribute(
+      'aria-label',
+      linkable && project?.name ? `${label}: ${project.name}` : label,
+    );
+  }
 }
 
 /**
@@ -10315,7 +10334,9 @@ function applyLanguage() {
   dom.btnLibrary.title = t('library');
   dom.btnLibrary.setAttribute('aria-label', t('library'));
   dom.libraryTitle.textContent = t('libraryTitle');
-  dom.librarySubtitle.textContent = state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle');
+  dom.librarySubtitle.textContent = state.viewOnly
+    ? t('viewOnlySubtitle')
+    : (state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle'));
   dom.btnLibraryClose.setAttribute('aria-label', t('libraryClose'));
   dom.btnLibraryLock.textContent = t('libraryLockAction');
   dom.btnLibraryLock.setAttribute('aria-label', t('libraryLockAction'));
@@ -15151,6 +15172,10 @@ function mergeFileSets(baseFiles, extraFiles) {
 }
 
 async function handleFiles(rawFiles, context = {}) {
+  if (state.viewOnly && !context.libraryProject) {
+    toast(t('viewOnlyBlocked'), 'warn', 3600);
+    return false;
+  }
   if (state.loading) {
     toast('Подождите, предыдущая модель ещё открывается.', 'info', 3000);
     return;
@@ -15303,10 +15328,22 @@ function onResize() {
 /* ---------- UI events ---------- */
 
 for (const button of $$('[data-open]')) {
-  button.addEventListener('click', () => dom.fileInput.click());
+  button.addEventListener('click', () => {
+    if (state.viewOnly) {
+      toast(t('viewOnlyBlocked'), 'warn', 3600);
+      return;
+    }
+    dom.fileInput.click();
+  });
 }
 for (const button of $$('[data-open-folder]')) {
-  button.addEventListener('click', () => dom.folderInput.click());
+  button.addEventListener('click', () => {
+    if (state.viewOnly) {
+      toast(t('viewOnlyBlocked'), 'warn', 3600);
+      return;
+    }
+    dom.folderInput.click();
+  });
 }
 
 dom.fileInput.addEventListener('change', (event) => {
@@ -15340,6 +15377,14 @@ if (dom.btnProjectLink) {
       ok ? 'ok' : 'warn',
       3000,
     );
+  });
+}
+
+if (dom.btnViewLink) {
+  dom.btnViewLink.addEventListener('click', async () => {
+    const projectId = state.libraryProject?.id;
+    if (!projectId) return;
+    await app.library?.copyViewLink?.(projectId);
   });
 }
 
@@ -15658,6 +15703,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   }
   if (event.isPrimary && event.button === 0
     && !state.facadeMode && !state.rulerMode && !state.hideMode
+    && !state.viewOnly
     && startSidewalkEditDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -15672,29 +15718,31 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if ((!state.hasModel && !state.cameraPlacement) || !event.isPrimary || event.button !== 0) return;
-  if (startFacadeBaseDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeWallDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeRoofDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeElevationDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeRotationDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
+  if (!state.viewOnly) {
+    if (startFacadeBaseDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeWallDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeRoofDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeElevationDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeRotationDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
   }
   canvasPress = {
     id: event.pointerId,
@@ -15711,13 +15759,13 @@ window.addEventListener('pointermove', (event) => {
     return;
   }
   if (event.target === dom.canvas && !canvasPress) {
-    if (typeof updateSidewalkHover === 'function') {
+    if (!state.viewOnly && typeof updateSidewalkHover === 'function') {
       updateSidewalkHover(event.clientX, event.clientY);
     }
   } else if (typeof clearSidewalkHandleHover === 'function') {
     clearSidewalkHandleHover();
   }
-  if (!state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
+  if (!state.viewOnly && !state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
@@ -15865,7 +15913,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
+  if (!state.viewOnly && !state.facadeMode && !state.rulerMode && !state.hideMode) {
     if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
   }
 
@@ -15879,7 +15927,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (!state.hideMode) {
+  if (!state.hideMode && !state.viewOnly) {
     const pickedSidewalk = typeof pickSidewalkSpecAt === 'function'
       ? pickSidewalkSpecAt(event.clientX, event.clientY)
       : null;
@@ -16299,7 +16347,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
-  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable) {
+  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable && !state.viewOnly) {
     event.preventDefault();
     deleteSelectedCameraObject();
     return;
@@ -16312,6 +16360,7 @@ window.addEventListener('keydown', (event) => {
 
   if ((event.key === 'Delete' || event.key === 'Backspace')
     && state.facadeSelected
+    && !state.viewOnly
     && !state.facadeOpen
     && dom.facadeOffsetOverlay.hidden
     && dom.facadeSaveOverlay.hidden) {
@@ -16322,6 +16371,7 @@ window.addEventListener('keydown', (event) => {
 
   if ((event.key === 'Delete' || event.key === 'Backspace')
     && state.selectedSidewalkId != null
+    && !state.viewOnly
     && !state.facadeMode
     && !state.sidewalkMode) {
     event.preventDefault();
@@ -16371,6 +16421,7 @@ function isFileDrag(event) {
 window.addEventListener('dragenter', (event) => {
   if (!isFileDrag(event)) return;
   event.preventDefault();
+  if (state.viewOnly) return;
   dragDepth++;
   document.body.classList.add('dragging');
 });
@@ -16378,6 +16429,10 @@ window.addEventListener('dragenter', (event) => {
 window.addEventListener('dragover', (event) => {
   if (!isFileDrag(event)) return;
   event.preventDefault();
+  if (state.viewOnly) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    return;
+  }
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
 });
 
@@ -16395,6 +16450,10 @@ window.addEventListener('drop', async (event) => {
   event.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dragging');
+  if (state.viewOnly) {
+    toast(t('viewOnlyBlocked'), 'warn', 3600);
+    return;
+  }
   if (!event.dataTransfer) return;
   const files = await collectDroppedFiles(event.dataTransfer);
   if (files.length) handleFiles(files);
@@ -20285,6 +20344,7 @@ function facadeRowAllowsBlendeHandles(row) {
 }
 
 function selectFacadeSheet(sheet, options = {}) {
+  if (state.viewOnly) return;
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
   if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
@@ -20376,6 +20436,7 @@ function syncFacadeContextMenuLabels() {
 }
 
 function openFacadeContextMenu(clientX, clientY, rowIndex) {
+  if (state.viewOnly) return false;
   const row = state.facadeRows?.[rowIndex];
   if (!row || !dom.facadeContextMenu) return false;
   facadeContextTarget = { rowIndex };
@@ -20436,6 +20497,7 @@ function runFacadeContextAction(action) {
 }
 
 function handleFacadeContextMenuAt(clientX, clientY, rowIndex = null) {
+  if (state.viewOnly) return false;
   if (Number.isInteger(rowIndex)) return openFacadeContextMenu(clientX, clientY, rowIndex);
   if (!state.facadeRows?.length) return false;
   const sheet = pickFacadeSheetAt(clientX, clientY);
@@ -25354,6 +25416,7 @@ async function ensureFacadeElement(element = null) {
 }
 
 async function enterFacadeMode() {
+  if (state.viewOnly) return;
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3000);
     return;
@@ -28129,6 +28192,7 @@ function cancelFacadeWallCut() {
 }
 
 function handleFacadeClick(clientX, clientY, options = {}) {
+  if (state.viewOnly) return;
   if (state.facadeCutMode) {
     handleFacadeWallCutClick(clientX, clientY);
     return;
@@ -32315,6 +32379,7 @@ function updateFacadeCursor(clientX, clientY) {
 }
 
 function setFacadeOpen(open) {
+  if (open && state.viewOnly) return;
   if (state.facadeOpen === open) return;
   state.facadeOpen = open;
   document.body.classList.toggle('facade-open', open);
@@ -32892,6 +32957,7 @@ function applyFacadeOffset() {
 }
 
 async function openFacadeLibrary() {
+  if (state.viewOnly) return;
   if (state.facadeMode) exitFacadeMode();
   setLibraryOpen(false);
   try {

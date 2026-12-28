@@ -5,6 +5,8 @@ import {
   deriveKey,
   encryptBytes,
   encryptJson,
+  exportRawKey,
+  importDecryptKey,
   randomBytes,
   textBytes,
   toBase64,
@@ -31,4 +33,28 @@ test('password verification accepts the right key and rejects the wrong one', as
   const configWithCheck = { ...settings, check: { iv: check.iv, data: toBase64(check.data) } };
   assert.equal(await verifyKey(key, configWithCheck), true);
   assert.equal(await verifyKey(wrong, configWithCheck), false);
+});
+
+test('derived keys export to raw bytes and import as decrypt-only keys', async () => {
+  const settings = config();
+  const key = await deriveKey('export me', settings);
+  assert.equal(key.extractable, true);
+
+  const raw = await exportRawKey(key);
+  assert.equal(raw.length, 32);
+
+  const payload = { version: 3, projects: [{ id: 'project-a' }] };
+  const { iv, data } = await encryptJson(key, payload, 'library-catalog-v3');
+  const check = await encryptBytes(key, textBytes('holzviewer-check-v1'), 'library-check');
+  const readOnly = await importDecryptKey(raw);
+  assert.equal(readOnly.extractable, false);
+  assert.deepEqual(Array.from(readOnly.usages), ['decrypt']);
+
+  assert.deepEqual(await decryptJson(readOnly, iv, data, 'library-catalog-v3'), payload);
+  assert.equal(
+    await verifyKey(readOnly, { ...settings, check: { iv: check.iv, data: toBase64(check.data) } }),
+    true,
+  );
+  await assert.rejects(encryptJson(readOnly, payload, 'library-catalog-v3'));
+  await assert.rejects(importDecryptKey(new Uint8Array(16)));
 });

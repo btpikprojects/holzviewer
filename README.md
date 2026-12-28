@@ -37,9 +37,10 @@ Viewer feature code is split into ordered source parts in `src/app/` and concate
 
 ## Project links and project names
 
-Every library card has a copy-link button (chain icon next to rename), and the
-bottom file card has the same button whenever the open model came from the
-library. A link is the current page URL with `?project=<project id>`.
+Every library card has a copy-link button (chain icon next to rename) and a
+view-only link button (eye icon), and the bottom file card has the same two
+buttons whenever the open model came from the library. A direct link is the
+current page URL with `?project=<project id>`.
 
 Opening a `?project=<id>` link:
 
@@ -55,6 +56,32 @@ when a library project opens and cleared when a local file is opened. The
 bottom file card and page title show the library project name for library
 projects and the model file name for locally opened files; renaming the current
 project or saving a facade project updates the displayed name.
+
+### View-only links
+
+The eye button copies a read-only link of the form
+`?project=<project id>#view=<base64url library key>`. The key lives in the URL
+fragment, so the browser never sends it to GitHub Pages or any other server.
+
+Opening a view-only link needs no password: the page imports the key as a
+decrypt-only AES-GCM key, verifies it against `library/projects.json`, decrypts
+the catalog and opens the requested project (facade projects restore their base
+model and saved facade automatically). In this mode:
+
+- available: orbit/zoom, ruler, Elements panel, hide-mode, wireframe, grid,
+  walk mode, preview download, clash audits, help, graphics settings and
+  language;
+- unavailable and hidden: Library, Import, Facade editor, Sidewalk editor,
+  Cameras, "Open model" buttons and drag-and-drop file loading; facade rows and
+  sidewalks cannot be selected, edited or deleted.
+
+Security note: all library projects share one encryption key, so the `#view`
+token is cryptographically equivalent to the library key for decryption - it
+lets anyone who has the link decrypt the library files through the public
+repository, even though the UI limits that tab to viewing the linked project.
+The token cannot encrypt or commit anything (the imported key only allows
+`decrypt`). Share view-only links only with people who may see the library
+contents, and treat a leaked link like a leaked library password.
 
 ## Project deletion and trash
 
@@ -83,6 +110,13 @@ import token in a single commit; if no token is available the entries stay
 visible with an expired-retention label and can be purged manually. Trashing,
 restoring and purging also clean up expired entries in the same commit.
 
+Trash actions update the grid immediately (optimistically) and show a
+"Перемещение… / Восстановление… / Удаление…" indicator in the library header
+while the GitHub commit is in flight; if the commit fails the previous catalog
+is restored and an error toast is shown. The commit reads the manifest and
+catalog in parallel and creates both encrypted blobs in parallel, and decrypted
+thumbnails are cached for the session so re-rendering the grid is instant.
+
 ## Importing projects
 
 Unlock the library and use **Import**. The dialog encrypts the project in the browser with the unlocked library key and commits it to `main` through the GitHub API; no plaintext model, texture or thumbnail is ever uploaded. The library password is not involved and is not changed. Opening a saved project with a facade keeps the loading screen up (with a progress ring and the current metal element) until every facade element of the project has been fetched and rebuilt.
@@ -93,7 +127,7 @@ The token must be a fine-grained personal access token for `btpikprojects/holzvi
 - **Metadata:** Read
 - **Pages:** Read (optional; without it the import falls back to the manual refresh button)
 
-The token is saved permanently in `library/admin-token.json` in two encrypted copies. The `auto` copy is encrypted with the unlocked library key, so the token works for every library user without a password; the site decrypts it into memory for imports and never displays the plaintext. The `data` copy is encrypted with a separate admin passphrase (at least 12 characters), which is required only to **download the encrypted token** and to **replace** it. The site never stores the passphrase.
+The token is saved permanently in `library/admin-token.json` in two encrypted copies. The `auto` copy is encrypted with the unlocked library key, so the token works for every library user without a password; the site decrypts it into memory for imports and never displays the plaintext. The import dialog loads this copy automatically when the library is unlocked and marks the empty token field with a green highlight and the placeholder "Saved token active — leave empty to use it" (the token value itself is never written to the DOM). On `*.github.io` the file is read from `raw.githubusercontent.com` first, falling back to the Pages copy, so a freshly replaced token is picked up before the Pages/CDN cache expires. The `data` copy is encrypted with a separate admin passphrase (at least 12 characters), which is required only to **download the encrypted token** and to **replace** it. The site never stores the passphrase.
 
 **Download encrypted token** verifies the passphrase and returns only the admin-encrypted JSON. Paste it into the local decryptor program with the same passphrase to see the token. The downloaded file, like the repository file, contains no plaintext. The `auto` copy is protected only by the library password, so anyone who knows that password can decrypt the token; keep the token scoped to this repository and rotate it if it may have leaked. An invalid or read-only token stops the import before any upload.
 
@@ -117,6 +151,8 @@ The library uses:
 - a `Lock` button that clears the in-memory key, decrypted thumbnail object URLs, password field and remembered key
 
 `library/projects.json` contains only KDF parameters and the catalog pointer. Before unlock the UI shows only the lock form.
+
+View-only links embed the raw library key in the URL fragment (see "View-only links" above). That tab imports a decrypt-only key, hides every editing and import control, and blocks file loading and facade/sidewalk/camera edits; the library key itself is unchanged.
 
 The library password is managed outside this repository. Only encrypted assets, KDF parameters and the catalog pointer are stored here.
 

@@ -102,16 +102,27 @@ function updateFileSub() {
 }
 
 function updateProjectLinkUi() {
-  if (!dom.btnProjectLink) return;
   const project = state.libraryProject;
   const linkable = Boolean(state.hasModel && project?.id);
-  dom.btnProjectLink.hidden = !linkable;
-  const label = t('libraryCopyLink');
-  dom.btnProjectLink.title = label;
-  dom.btnProjectLink.setAttribute(
-    'aria-label',
-    linkable && project?.name ? `${label}: ${project.name}` : label,
-  );
+  if (dom.btnProjectLink) {
+    const showDirect = linkable && !state.viewOnly;
+    dom.btnProjectLink.hidden = !showDirect;
+    const label = t('libraryCopyLink');
+    dom.btnProjectLink.title = label;
+    dom.btnProjectLink.setAttribute(
+      'aria-label',
+      showDirect && project?.name ? `${label}: ${project.name}` : label,
+    );
+  }
+  if (dom.btnViewLink) {
+    dom.btnViewLink.hidden = !linkable;
+    const label = t('viewLinkCopy');
+    dom.btnViewLink.title = label;
+    dom.btnViewLink.setAttribute(
+      'aria-label',
+      linkable && project?.name ? `${label}: ${project.name}` : label,
+    );
+  }
 }
 
 /**
@@ -259,7 +270,9 @@ function applyLanguage() {
   dom.btnLibrary.title = t('library');
   dom.btnLibrary.setAttribute('aria-label', t('library'));
   dom.libraryTitle.textContent = t('libraryTitle');
-  dom.librarySubtitle.textContent = state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle');
+  dom.librarySubtitle.textContent = state.viewOnly
+    ? t('viewOnlySubtitle')
+    : (state.libraryUnlocked ? t('librarySubtitle') : t('libraryLockedSubtitle'));
   dom.btnLibraryClose.setAttribute('aria-label', t('libraryClose'));
   dom.btnLibraryLock.textContent = t('libraryLockAction');
   dom.btnLibraryLock.setAttribute('aria-label', t('libraryLockAction'));

@@ -1,10 +1,22 @@
 /* ---------- UI events ---------- */
 
 for (const button of $$('[data-open]')) {
-  button.addEventListener('click', () => dom.fileInput.click());
+  button.addEventListener('click', () => {
+    if (state.viewOnly) {
+      toast(t('viewOnlyBlocked'), 'warn', 3600);
+      return;
+    }
+    dom.fileInput.click();
+  });
 }
 for (const button of $$('[data-open-folder]')) {
-  button.addEventListener('click', () => dom.folderInput.click());
+  button.addEventListener('click', () => {
+    if (state.viewOnly) {
+      toast(t('viewOnlyBlocked'), 'warn', 3600);
+      return;
+    }
+    dom.folderInput.click();
+  });
 }
 
 dom.fileInput.addEventListener('change', (event) => {
@@ -38,6 +50,14 @@ if (dom.btnProjectLink) {
       ok ? 'ok' : 'warn',
       3000,
     );
+  });
+}
+
+if (dom.btnViewLink) {
+  dom.btnViewLink.addEventListener('click', async () => {
+    const projectId = state.libraryProject?.id;
+    if (!projectId) return;
+    await app.library?.copyViewLink?.(projectId);
   });
 }
 
@@ -356,6 +376,7 @@ dom.canvas.addEventListener('pointerdown', (event) => {
   }
   if (event.isPrimary && event.button === 0
     && !state.facadeMode && !state.rulerMode && !state.hideMode
+    && !state.viewOnly
     && startSidewalkEditDrag(event.clientX, event.clientY)) {
     event.preventDefault();
     return;
@@ -370,29 +391,31 @@ dom.canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   if ((!state.hasModel && !state.cameraPlacement) || !event.isPrimary || event.button !== 0) return;
-  if (startFacadeBaseDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeWallDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeRoofDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeElevationDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeRotationDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
-  }
-  if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
-    event.preventDefault();
-    return;
+  if (!state.viewOnly) {
+    if (startFacadeBaseDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeWallDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeRoofDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeElevationDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeRotationDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    if (startFacadeBlendeDrag(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
   }
   canvasPress = {
     id: event.pointerId,
@@ -409,13 +432,13 @@ window.addEventListener('pointermove', (event) => {
     return;
   }
   if (event.target === dom.canvas && !canvasPress) {
-    if (typeof updateSidewalkHover === 'function') {
+    if (!state.viewOnly && typeof updateSidewalkHover === 'function') {
       updateSidewalkHover(event.clientX, event.clientY);
     }
   } else if (typeof clearSidewalkHandleHover === 'function') {
     clearSidewalkHandleHover();
   }
-  if (!state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
+  if (!state.viewOnly && !state.sidewalkMode && !state.facadeBaseDrag && !state.facadeBlendeDrag && !state.facadeWallDrag
     && !state.facadeRoofDrag && !state.facadeElevationDrag && !state.facadeRotationDrag) {
     updateFacadeBlendeHover(event.clientX, event.clientY);
     updateFacadeBaseHover(event.clientX, event.clientY);
@@ -563,7 +586,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (!state.facadeMode && !state.rulerMode && !state.hideMode) {
+  if (!state.viewOnly && !state.facadeMode && !state.rulerMode && !state.hideMode) {
     if (handleCameraSceneSelection(event.clientX, event.clientY)) return;
   }
 
@@ -577,7 +600,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
-  if (!state.hideMode) {
+  if (!state.hideMode && !state.viewOnly) {
     const pickedSidewalk = typeof pickSidewalkSpecAt === 'function'
       ? pickSidewalkSpecAt(event.clientX, event.clientY)
       : null;
@@ -997,7 +1020,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
 
-  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable) {
+  if ((event.key === 'Delete' || event.key === 'Backspace') && state.cameraSelected && !shortcutIsEditable && !state.viewOnly) {
     event.preventDefault();
     deleteSelectedCameraObject();
     return;
@@ -1010,6 +1033,7 @@ window.addEventListener('keydown', (event) => {
 
   if ((event.key === 'Delete' || event.key === 'Backspace')
     && state.facadeSelected
+    && !state.viewOnly
     && !state.facadeOpen
     && dom.facadeOffsetOverlay.hidden
     && dom.facadeSaveOverlay.hidden) {
@@ -1020,6 +1044,7 @@ window.addEventListener('keydown', (event) => {
 
   if ((event.key === 'Delete' || event.key === 'Backspace')
     && state.selectedSidewalkId != null
+    && !state.viewOnly
     && !state.facadeMode
     && !state.sidewalkMode) {
     event.preventDefault();
@@ -1069,6 +1094,7 @@ function isFileDrag(event) {
 window.addEventListener('dragenter', (event) => {
   if (!isFileDrag(event)) return;
   event.preventDefault();
+  if (state.viewOnly) return;
   dragDepth++;
   document.body.classList.add('dragging');
 });
@@ -1076,6 +1102,10 @@ window.addEventListener('dragenter', (event) => {
 window.addEventListener('dragover', (event) => {
   if (!isFileDrag(event)) return;
   event.preventDefault();
+  if (state.viewOnly) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    return;
+  }
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
 });
 
@@ -1093,6 +1123,10 @@ window.addEventListener('drop', async (event) => {
   event.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dragging');
+  if (state.viewOnly) {
+    toast(t('viewOnlyBlocked'), 'warn', 3600);
+    return;
+  }
   if (!event.dataTransfer) return;
   const files = await collectDroppedFiles(event.dataTransfer);
   if (files.length) handleFiles(files);

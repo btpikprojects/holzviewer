@@ -1,0 +1,26 @@
+/* Read-only project links: keep viewing tools, remove editing and file loading. */
+
+body.view-only #btnLibrary,
+body.view-only #btnFacade,
+body.view-only #btnSidewalk,
+body.view-only #btnCameras,
+body.view-only #btnCameraView,
+body.view-only #btnCameraCoverage,
+body.view-only .open-btn,
+body.view-only [data-open],
+body.view-only [data-open-folder],
+body.view-only #btnFixMaterials,
+body.view-only #btnProjectLink,
+body.view-only #btnImportProject,
+body.view-only #btnLibraryTrash,
+body.view-only #btnLibraryLock,
+body.view-only .project-link,
+body.view-only .project-view-link,
+body.view-only .project-rename,
+body.view-only .project-delete {
+  display: none !important;
+}
+
+body.view-only .drop-layer {
+  display: none !important;
+}

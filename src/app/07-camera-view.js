@@ -828,6 +828,7 @@ function handleCameraFeedsClick(event) {
 }
 
 function setCameraViewOpen(open, options = {}) {
+  if (open && state.viewOnly) return;
   const next = Boolean(open);
   if (next) {
     cancelCameraPlacement();

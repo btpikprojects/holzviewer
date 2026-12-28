@@ -226,6 +226,7 @@ function facadeRowAllowsBlendeHandles(row) {
 }
 
 function selectFacadeSheet(sheet, options = {}) {
+  if (state.viewOnly) return;
   if (state.facadeCutMode) return;
   if (!sheet || !isFacadeSheetVisible(sheet) || !sheet.mesh?.parent) return;
   if (typeof clearSidewalkSelection === 'function') clearSidewalkSelection();
@@ -317,6 +318,7 @@ function syncFacadeContextMenuLabels() {
 }
 
 function openFacadeContextMenu(clientX, clientY, rowIndex) {
+  if (state.viewOnly) return false;
   const row = state.facadeRows?.[rowIndex];
   if (!row || !dom.facadeContextMenu) return false;
   facadeContextTarget = { rowIndex };
@@ -377,6 +379,7 @@ function runFacadeContextAction(action) {
 }
 
 function handleFacadeContextMenuAt(clientX, clientY, rowIndex = null) {
+  if (state.viewOnly) return false;
   if (Number.isInteger(rowIndex)) return openFacadeContextMenu(clientX, clientY, rowIndex);
   if (!state.facadeRows?.length) return false;
   const sheet = pickFacadeSheetAt(clientX, clientY);
@@ -5295,6 +5298,7 @@ async function ensureFacadeElement(element = null) {
 }
 
 async function enterFacadeMode() {
+  if (state.viewOnly) return;
   if (!state.hasModel) {
     toast(t('facadeNoModel'), 'warn', 3000);
     return;
@@ -8070,6 +8074,7 @@ function cancelFacadeWallCut() {
 }
 
 function handleFacadeClick(clientX, clientY, options = {}) {
+  if (state.viewOnly) return;
   if (state.facadeCutMode) {
     handleFacadeWallCutClick(clientX, clientY);
     return;
@@ -12256,6 +12261,7 @@ function updateFacadeCursor(clientX, clientY) {
 }
 
 function setFacadeOpen(open) {
+  if (open && state.viewOnly) return;
   if (state.facadeOpen === open) return;
   state.facadeOpen = open;
   document.body.classList.toggle('facade-open', open);
@@ -12833,6 +12839,7 @@ function applyFacadeOffset() {
 }
 
 async function openFacadeLibrary() {
+  if (state.viewOnly) return;
   if (state.facadeMode) exitFacadeMode();
   setLibraryOpen(false);
   try {
