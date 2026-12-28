@@ -1870,11 +1870,22 @@ export const COUNT_WORDS = {
   en: { element: ['element', 'elements'], type: ['type', 'types'], mesh: ['mesh', 'meshes'] }
 }
 
+function hasViewLinkHash() {
+  try {
+    return /(^#|&)view=/.test(globalThis.location?.hash || '');
+  } catch {
+    return false;
+  }
+}
+
 export let language = (() => {
   try {
     const saved = localStorage.getItem('daeStudioLang');
     if (saved === 'ru' || saved === 'de' || saved === 'en') return saved;
   } catch {}
+  // View-only project links are shared with customers in Germany: default to
+  // German regardless of the browser locale until the user picks a language.
+  if (hasViewLinkHash()) return 'de';
   const code = (navigator.language || 'ru').slice(0, 2);
   return code === 'de' || code === 'en' ? code : 'ru';
 })();

@@ -993,7 +993,7 @@ async function initGraphicsSettings() {
   state.hdrEnabled = enabled;
   state.hdrPreset = savedPreset === 'custom' ? 'custom' : normalizeHdrPresetId(savedPreset);
   state.hdrCustomName = readSettingString(SETTINGS_CUSTOM_HDR_NAME_KEY, '');
-  state.directionalLightEnabled = readSettingBool(SETTINGS_DIRECTIONAL_KEY, true);
+  state.directionalLightEnabled = readSettingBool(SETTINGS_DIRECTIONAL_KEY, false);
   state.shadowsEnabled = readSettingBool(SETTINGS_SHADOWS_KEY, false);
   state.ssaoEnabled = readSettingBool(SETTINGS_SSAO_KEY, false);
   updateShadowState();

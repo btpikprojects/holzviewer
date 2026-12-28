@@ -66,7 +66,9 @@ fragment, so the browser never sends it to GitHub Pages or any other server.
 Opening a view-only link needs no password: the page imports the key as a
 decrypt-only AES-GCM key, verifies it against `library/projects.json`, decrypts
 the catalog and opens the requested project (facade projects restore their base
-model and saved facade automatically). In this mode:
+model and saved facade automatically). When no language has been chosen on that
+browser yet, view-only links default to German (`de`) regardless of browser
+locale; the language menu still switches and remembers RU/DE/EN. In this mode:
 
 - available: orbit/zoom, ruler, Elements panel, hide-mode, wireframe, grid,
   walk mode, preview download, clash audits, help, graphics settings and
@@ -255,7 +257,7 @@ The gear button in the top bar opens a compact graphics panel:
   catcher on the ground and the decorative contact shadow hidden while active.
 - **SSAO** enables the screen-space ambient occlusion pass.
 
-Defaults are HDR on (`studio-small-03`), directional light on, shadows off and
+Defaults are HDR on (`studio-small-03`), directional light off, shadows off and
 SSAO off. Selections persist in `localStorage`; the custom HDR has a 64 MB
 compressed / 4096×2048 decoded limit.
 

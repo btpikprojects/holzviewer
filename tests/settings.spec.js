@@ -212,7 +212,14 @@ test('settings upload applies a custom HDR file', async ({ page }) => {
 test('soft shadows apply before and after model load', async ({ page }) => {
   test.setTimeout(120000);
   await openDebug(page);
+  expect(await page.evaluate(() => globalThis.__holzDebug.state.directionalLightEnabled)).toBe(false);
   await page.locator('#btnSettings').click();
+  await page.locator('#settingsDirectionalToggle').click();
+  await page.waitForFunction(
+    () => globalThis.__holzDebug.state.directionalLightEnabled === true,
+    null,
+    { timeout: 15000 },
+  );
   await page.locator('#settingsShadowsToggle').click();
   expect(await page.evaluate(() => globalThis.__holzDebug.state.shadowsEnabled)).toBe(true);
 

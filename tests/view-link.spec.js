@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test';
 import {
   ORIGIN,
+  TEST_LIBRARY_SALT,
+  TEST_PASSWORD,
   installLibraryRoutes,
   installSyntheticLibrary,
   unlockSyntheticLibrary,
 } from './helpers/synthetic-library.js';
+import { deriveKey, exportRawKey } from '../src/security/crypto.js';
+import { encodeViewToken } from '../src/core/share-link.js';
 
 const THUMB = 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27/%3E';
 
@@ -122,6 +126,27 @@ test('the filebar view-link button copies a view-only link for the open project'
   await expect(page.locator('#toast')).toContainText('Ссылка для просмотра скопирована');
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toMatch(/^http:\/\/127\.0\.0\.1:8123\/\?project=object-a#view=[A-Za-z0-9_-]{43}$/);
+});
+
+test('a view-only link defaults to German when no language was chosen', async ({ page }) => {
+  test.setTimeout(120000);
+  const library = await installSyntheticLibrary(page, [makeProject()]);
+  await installLibraryRoutes(page, library);
+  const key = await deriveKey(TEST_PASSWORD, {
+    salt: TEST_LIBRARY_SALT,
+    iterations: 600000,
+  });
+  const token = encodeViewToken(await exportRawKey(key));
+
+  await page.goto(`/?project=object-a#view=${token}`);
+  await expect(page.locator('body')).toHaveClass(/has-model/, { timeout: 60000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.locator('#btnViewLink')).toHaveAttribute('title', 'Betrachtungslink kopieren');
+
+  await page.locator('#langCurrent').click();
+  await page.locator('.lang-option[data-lang="ru"]').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await expect(page.locator('#btnViewLink')).toHaveAttribute('title', 'Скопировать ссылку для просмотра');
 });
 
 test('an invalid view token shows an error instead of opening the project', async ({ page }) => {

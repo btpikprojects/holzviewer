@@ -182,7 +182,7 @@ export const state = {
   hdrEnvironmentLoaded: false,
   hdrLoading: false,
   hdrError: '',
-  directionalLightEnabled: true,
+  directionalLightEnabled: false,
   shadowsEnabled: false,
   ssaoEnabled: false,
   facadeColorTarget: null,
